@@ -17,6 +17,7 @@ use crate::theme::PaletteExt;
 use crate::theme::metrics::FIND_FILES_ROW_HEIGHT;
 
 use super::find_files::match_text;
+use telaio_editor::SyntaxColors;
 
 /// A row of the list: a file, or one of its matches.
 #[derive(Clone, Copy)]
@@ -134,8 +135,10 @@ impl FindResultsView {
                         &matched.text,
                         &matched.range,
                         true,
+                        result.line_spans(line),
                         None,
                         false,
+                        &SyntaxColors::new(&cx.theme().highlight_theme, &palette),
                         &palette,
                     )))
                     .on_click(cx.listener(move |_, _, _, cx| {

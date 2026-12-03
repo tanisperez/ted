@@ -43,15 +43,18 @@ use telaio_ui::components::{CheckState, PrimaryButton, SecondaryButton, TriCheck
 use super::explorer::file_icon;
 use crate::state::file_icon::file_kind;
 use crate::state::find_files::{
-    FileResult, FindFiles, MAX_MATCHES, Row, Scope, list_height, place, row_parts, window_width,
+    FileResult, FindFiles, MAX_MATCHES, Part, Row, Scope, context_syntax, list_height, pieces,
+    place, window_width,
 };
 use crate::theme::PaletteExt;
 use crate::theme::metrics::{
     FIND_FILES_ROW_HEIGHT, FIND_FILES_TOP, FIND_FILES_WIDTH, RADIUS_DIALOG,
 };
 
+use telaio_editor::SyntaxColors;
 use telaio_editor::views::field::Field;
 use telaio_editor::views::find::{ToggleCase, ToggleRegex, ToggleWholeWord, toggle};
+use telaio_syntax::{Highlight, Language};
 
 actions!(
     find_files,
@@ -572,10 +575,18 @@ fn search_batch(
             continue;
         }
         found += matches.len();
+        // The colors of each match, from the lines around it: a few lines to parse, here in
+        // the background, never the whole file.
+        let language = Language::detect(path);
+        let syntax = matches
+            .iter()
+            .map(|matched| context_syntax(language, &matched.context))
+            .collect();
         results.push(FileResult {
             path: path.clone(),
             relative: relative.clone(),
             matches,
+            syntax,
         });
     }
     (results, next)
@@ -922,7 +933,8 @@ impl Render for FindFilesView {
                     "find-files-rows",
                     rows,
                     cx.processor(|view, range: std::ops::Range<usize>, _window, cx| {
-                        range.map(|row| view.render_row(row, cx)).collect()
+                        let colors = SyntaxColors::new(&cx.theme().highlight_theme, &cx.palette());
+                        range.map(|row| view.render_row(row, &colors, cx)).collect()
                     }),
                 )
                 .track_scroll(&self.list_scroll)
@@ -1169,7 +1181,7 @@ const OPEN_TAB_HINT: &str = "Ctrl+Enter";
 impl FindFilesView {
     /// One row of the results: a file (its icon, name, folder and count, a click folds it), or a
     /// match (its line number and its line).
-    fn render_row(&self, row: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&self, row: usize, colors: &SyntaxColors, cx: &mut Context<Self>) -> AnyElement {
         let palette = cx.palette();
         let hover = palette.hover;
         match self.state.row(row) {
@@ -1227,8 +1239,8 @@ impl FindFilesView {
                     }))
                     .into_any_element()
             }
-            Some(Row::Match(..)) => {
-                let Some((_, matched)) = self.state.match_at(row) else {
+            Some(Row::Match(_, index)) => {
+                let Some((result, matched)) = self.state.match_at(row) else {
                     return div().h(px(FIND_FILES_ROW_HEIGHT)).into_any_element();
                 };
                 let selected = self.state.selected == Some(row);
@@ -1238,8 +1250,10 @@ impl FindFilesView {
                     &matched.text,
                     &matched.range,
                     true,
+                    result.line_spans(index as usize),
                     replacement.as_deref(),
                     selected,
+                    colors,
                     &palette,
                 );
                 h_flex()
@@ -1344,37 +1358,52 @@ impl FindFilesView {
                 .into_any_element();
         };
         let replacement = self.preview_replacement(&matched.text[matched.range.clone()], cx);
-        let lines = matched.context.iter().map(|(number, text)| {
-            let current = *number == matched.line;
-            let content = match current {
-                true => match_text(
-                    &matched.text,
-                    &matched.range,
-                    false,
-                    replacement.as_deref(),
-                    true,
-                    &palette,
-                ),
-                false => StyledText::new(text.clone()).into_any_element(),
-            };
-            h_flex()
-                .h(px(PREVIEW_LINE_HEIGHT))
-                .when(current, |line| line.bg(palette.hover))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(52.0))
-                        .pr(px(14.0))
-                        .text_right()
-                        .text_color(if current {
-                            palette.fg
-                        } else {
-                            palette.fg_subtle
-                        })
-                        .child((number + 1).to_string()),
-                )
-                .child(div().flex_1().min_w_0().truncate().child(content))
-        });
+        let colors = SyntaxColors::new(&cx.theme().highlight_theme, &palette);
+        let index = self
+            .state
+            .selected
+            .and_then(|row| match self.state.row(row) {
+                Some(Row::Match(_, index)) => Some(index as usize),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let lines = matched
+            .context
+            .iter()
+            .enumerate()
+            .map(|(line, (number, text))| {
+                let current = *number == matched.line;
+                let content = match current {
+                    true => match_text(
+                        &matched.text,
+                        &matched.range,
+                        false,
+                        file.line_spans(index),
+                        replacement.as_deref(),
+                        true,
+                        &colors,
+                        &palette,
+                    ),
+                    false => syntax_text(text, file.context_spans(index, line), &colors),
+                };
+                h_flex()
+                    .h(px(PREVIEW_LINE_HEIGHT))
+                    .when(current, |line| line.bg(palette.hover))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(52.0))
+                            .pr(px(14.0))
+                            .text_right()
+                            .text_color(if current {
+                                palette.fg
+                            } else {
+                                palette.fg_subtle
+                            })
+                            .child((number + 1).to_string()),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(content))
+            });
         v_flex()
             .child(
                 h_flex()
@@ -1423,34 +1452,40 @@ impl FindFilesView {
     }
 }
 
-/// The text of a match's line: the match tinted (strong when `strong`), or, with a
-/// `replacement`, the old text struck through and the new one in green. `trim` leaves the
-/// indentation out, for the rows of the list.
+/// The text of a match's line, in its syntax colors: the match tinted (strong when `strong`),
+/// or, with a `replacement`, the old text struck through and the new one in green. `trim` leaves
+/// the indentation out, for the rows of the list. `syntax` is the line's spans.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn match_text(
     text: &str,
     range: &std::ops::Range<usize>,
     trim: bool,
+    syntax: &[(std::ops::Range<usize>, Highlight)],
     replacement: Option<&str>,
     strong: bool,
+    colors: &SyntaxColors,
     palette: &crate::theme::Palette,
 ) -> AnyElement {
-    let (before, matched, after) = match trim {
-        true => row_parts(text, range),
-        false => (
-            text[..range.start.min(text.len())].to_string(),
-            text[range.start.min(text.len())..range.end.min(text.len())].to_string(),
-            text[range.end.min(text.len())..].to_string(),
-        ),
-    };
-    let mut shown = before.clone();
-    let mut highlights = Vec::new();
-    let start = shown.len();
-    shown.push_str(&matched);
-    match replacement {
-        Some(new) => {
-            highlights.push((
-                start..shown.len(),
-                HighlightStyle {
+    let (shown, pieces) = pieces(text, range, trim, syntax, replacement);
+    let highlights: Vec<_> = pieces
+        .into_iter()
+        .filter_map(|piece| {
+            let color = piece.highlight.and_then(|highlight| colors.get(highlight));
+            let style = match piece.part {
+                Part::Plain => HighlightStyle {
+                    color: Some(color?),
+                    ..Default::default()
+                },
+                Part::Match => HighlightStyle {
+                    color,
+                    background_color: Some(if strong {
+                        palette.accent.opacity(0.45)
+                    } else {
+                        palette.warning.opacity(0.24)
+                    }),
+                    ..Default::default()
+                },
+                Part::Old => HighlightStyle {
                     color: Some(palette.fg_subtle),
                     strikethrough: Some(StrikethroughStyle {
                         thickness: px(1.0),
@@ -1458,35 +1493,40 @@ pub(crate) fn match_text(
                     }),
                     ..Default::default()
                 },
-            ));
-            let new_start = shown.len();
-            shown.push_str(new);
-            highlights.push((
-                new_start..shown.len(),
-                HighlightStyle {
+                Part::New => HighlightStyle {
                     background_color: Some(palette.success.opacity(0.2)),
                     ..Default::default()
                 },
-            ));
-        }
-        None => highlights.push((
-            start..shown.len(),
-            HighlightStyle {
-                background_color: Some(if strong {
-                    palette.accent.opacity(0.45)
-                } else {
-                    palette.warning.opacity(0.24)
-                }),
-                ..Default::default()
-            },
-        )),
-    }
-    shown.push_str(&after);
-    let highlights: Vec<_> = highlights
-        .into_iter()
-        .filter(|(range, _)| !range.is_empty())
+            };
+            Some((piece.range, style))
+        })
         .collect();
     StyledText::new(shown)
+        .with_highlights(highlights)
+        .into_any_element()
+}
+
+/// A line of the preview in its syntax colors.
+fn syntax_text(
+    text: &str,
+    syntax: &[(std::ops::Range<usize>, Highlight)],
+    colors: &SyntaxColors,
+) -> AnyElement {
+    let highlights: Vec<_> = syntax
+        .iter()
+        .filter(|(range, _)| range.end <= text.len())
+        .filter_map(|(range, highlight)| {
+            let color = colors.get(*highlight)?;
+            Some((
+                range.clone(),
+                HighlightStyle {
+                    color: Some(color),
+                    ..Default::default()
+                },
+            ))
+        })
+        .collect();
+    StyledText::new(text.to_string())
         .with_highlights(highlights)
         .into_any_element()
 }

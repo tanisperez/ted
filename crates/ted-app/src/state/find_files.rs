@@ -9,6 +9,10 @@
 //! The list groups the matches by file: a row for each file, which folds its matches away, then a
 //! row for each match. Only match rows can be selected. The size and the place of the window are
 //! worked out here too ([`window_width`], [`list_height`], [`place`]), so they can be tested.
+//!
+//! Each match carries the syntax colors of its lines, worked out in the background with the
+//! search from the lines around it ([`context_syntax`]), and [`pieces`] splits a line as drawn
+//! into the parts to style: syntax, the match, and the old and new text of a replace.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -16,7 +20,8 @@ use std::path::PathBuf;
 
 use rust_i18n::t;
 use ted_workspace::{FileMask, LineMatch};
-use telaio_text::{QueryError, SearchOptions, SearchQuery};
+use telaio_syntax::{Highlight, Language, SyntaxTree, highlight_log_line};
+use telaio_text::{Buffer, QueryError, SearchOptions, SearchQuery};
 
 use crate::state::locale::plural;
 
@@ -44,6 +49,12 @@ pub enum Row {
     Match(u32, u32),
 }
 
+/// The syntax spans of one line: byte ranges of its text and their class.
+pub type LineSpans = Vec<(Range<usize>, Highlight)>;
+
+/// The most bytes of context parsed for the colors of one match.
+const MAX_CONTEXT_BYTES: usize = 64 * 1024;
+
 /// The matches of one file.
 #[derive(Debug, Clone)]
 pub struct FileResult {
@@ -51,6 +62,9 @@ pub struct FileResult {
     /// The path shown, relative to the folder (`/` separated), or the full one outside it.
     pub relative: String,
     pub matches: Vec<LineMatch>,
+    /// For each match, the syntax spans of each of its context lines (as
+    /// [`LineMatch::context`]). Empty for a match without colors.
+    pub syntax: Vec<Vec<LineSpans>>,
 }
 
 impl FileResult {
@@ -62,6 +76,186 @@ impl FileResult {
     /// The folder of the file, relative (`crates/ted-app/src`), empty at the top.
     pub fn dir(&self) -> &str {
         self.relative.rsplit_once('/').map_or("", |(dir, _)| dir)
+    }
+
+    /// The syntax spans of context line `line` of match `index`, empty when it has none.
+    pub fn context_spans(&self, index: usize, line: usize) -> &[(Range<usize>, Highlight)] {
+        self.syntax
+            .get(index)
+            .and_then(|lines| lines.get(line))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// The syntax spans of the line of match `index`, as [`LineMatch::text`]. Empty when that
+    /// text was cut from a long line, so the spans of the whole line do not fit it.
+    pub fn line_spans(&self, index: usize) -> &[(Range<usize>, Highlight)] {
+        let Some(matched) = self.matches.get(index) else {
+            return &[];
+        };
+        match matched
+            .context
+            .iter()
+            .position(|(number, text)| *number == matched.line && *text == matched.text)
+        {
+            Some(line) => self.context_spans(index, line),
+            None => &[],
+        }
+    }
+}
+
+/// The syntax spans of each of `lines` (the context of a match), in `language`. A language with
+/// a grammar is parsed from the lines joined, so the lines color each other; logs and the line
+/// based formats are colored line by line. Empty for plain text. Blocking: run it in the
+/// background.
+pub fn context_syntax(language: Language, lines: &[(usize, String)]) -> Vec<LineSpans> {
+    if language == Language::Log {
+        return lines
+            .iter()
+            .map(|(_, text)| spans_of(highlight_log_line(text)))
+            .collect();
+    }
+    if let Some(highlight) = language.line_highlighter() {
+        return lines
+            .iter()
+            .map(|(_, text)| spans_of(highlight(text)))
+            .collect();
+    }
+    if !language.has_grammar() || lines.is_empty() {
+        return Vec::new();
+    }
+    let mut text = String::new();
+    let mut starts = Vec::with_capacity(lines.len());
+    for (_, line) in lines {
+        starts.push(text.len());
+        text.push_str(line);
+        text.push('\n');
+    }
+    let buffer = Buffer::from_text(&text);
+    let Some(tree) = SyntaxTree::parse(language, &buffer, None, MAX_CONTEXT_BYTES) else {
+        return Vec::new();
+    };
+    let mut spans = vec![Vec::new(); lines.len()];
+    for span in tree.highlights(&buffer, 0..text.len()) {
+        let first = starts.partition_point(|&start| start <= span.range.start) - 1;
+        for (index, &start) in starts.iter().enumerate().skip(first) {
+            if start >= span.range.end {
+                break;
+            }
+            let from = span.range.start.max(start) - start;
+            let to = (span.range.end - start).min(lines[index].1.len());
+            if from < to {
+                spans[index].push((from..to, span.highlight));
+            }
+        }
+    }
+    spans
+}
+
+fn spans_of(spans: Vec<telaio_syntax::HighlightSpan>) -> LineSpans {
+    spans
+        .into_iter()
+        .map(|span| (span.range, span.highlight))
+        .collect()
+}
+
+/// What a piece of a drawn line is, besides its syntax color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Plain,
+    /// The match.
+    Match,
+    /// The match that a replace takes out, struck through.
+    Old,
+    /// The text a replace puts in.
+    New,
+}
+
+/// A piece of a line as drawn: its byte range in the drawn text, its syntax class and its part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    pub range: Range<usize>,
+    pub highlight: Option<Highlight>,
+    pub part: Part,
+}
+
+/// The line `text` as drawn, with the match at `range`: the indentation left out with `trim`,
+/// and `replacement` put after the match when a replace shows. Returns the drawn text and its
+/// pieces, in order and without gaps, where the syntax class or the part changes. `syntax`
+/// holds sorted, non-overlapping byte ranges of `text`.
+pub fn pieces(
+    text: &str,
+    range: &Range<usize>,
+    trim: bool,
+    syntax: &[(Range<usize>, Highlight)],
+    replacement: Option<&str>,
+) -> (String, Vec<Piece>) {
+    let len = text.len();
+    let indent = match trim {
+        true => len - text.trim_start().len(),
+        false => 0,
+    };
+    let start = range.start.min(len).max(indent);
+    let end = range.end.clamp(start, len);
+    let mut shown = String::with_capacity(len - indent + replacement.map_or(0, str::len));
+    let mut pieces = Vec::new();
+    // Adds `text[from..to]` cut where the syntax changes, as `part`.
+    let add = |pieces: &mut Vec<Piece>, shown: &mut String, from: usize, to: usize, part: Part| {
+        let mut at = from;
+        for (span, highlight) in syntax {
+            if span.end <= at || at >= to {
+                continue;
+            }
+            if span.start >= to {
+                break;
+            }
+            if span.start > at {
+                push(pieces, shown, &text[at..span.start], None, part);
+                at = span.start;
+            }
+            let until = span.end.min(to);
+            push(pieces, shown, &text[at..until], Some(*highlight), part);
+            at = until;
+        }
+        if at < to {
+            push(pieces, shown, &text[at..to], None, part);
+        }
+    };
+    add(&mut pieces, &mut shown, indent, start, Part::Plain);
+    match replacement {
+        Some(new) => {
+            add(&mut pieces, &mut shown, start, end, Part::Old);
+            push(&mut pieces, &mut shown, new, None, Part::New);
+        }
+        None => add(&mut pieces, &mut shown, start, end, Part::Match),
+    }
+    add(&mut pieces, &mut shown, end, len, Part::Plain);
+    (shown, pieces)
+}
+
+/// Appends `text` to `shown` as one piece, joined to the last one when it is styled the same.
+fn push(
+    pieces: &mut Vec<Piece>,
+    shown: &mut String,
+    text: &str,
+    highlight: Option<Highlight>,
+    part: Part,
+) {
+    if text.is_empty() {
+        return;
+    }
+    let from = shown.len();
+    shown.push_str(text);
+    match pieces.last_mut() {
+        Some(last)
+            if last.highlight == highlight && last.part == part && last.range.end == from =>
+        {
+            last.range.end = shown.len();
+        }
+        _ => pieces.push(Piece {
+            range: from..shown.len(),
+            highlight,
+            part,
+        }),
     }
 }
 
@@ -347,19 +541,6 @@ pub fn place(
     (x, y)
 }
 
-/// `text` split for a row: before the match, the match and after it, with the indentation of
-/// the line left out.
-pub fn row_parts(text: &str, range: &Range<usize>) -> (String, String, String) {
-    let trimmed = text.len() - text.trim_start().len();
-    let start = range.start.max(trimmed).min(text.len());
-    let end = range.end.clamp(start, text.len());
-    (
-        text[trimmed.min(start)..start].to_string(),
-        text[start..end].to_string(),
-        text[end..].to_string(),
-    )
-}
-
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
@@ -381,6 +562,7 @@ mod tests {
             path: PathBuf::from(format!("/root/{name}")),
             relative: name.to_string(),
             matches: (0..lines).map(line).collect(),
+            syntax: Vec::new(),
         }
     }
 
@@ -517,15 +699,71 @@ mod tests {
         assert_eq!(find.summary(), "Invalid pattern");
     }
 
+    fn piece(range: Range<usize>, highlight: Option<Highlight>, part: Part) -> Piece {
+        Piece {
+            range,
+            highlight,
+            part,
+        }
+    }
+
     #[test]
-    fn row_parts_leave_the_indentation_out() {
+    fn pieces_leave_the_indentation_out_and_keep_the_colors() {
+        let syntax = [(4..6, Highlight::Keyword), (7..11, Highlight::Function)];
+        let (shown, got) = pieces("    fn find()", &(7..11), true, &syntax, None);
+        assert_eq!(shown, "fn find()");
         assert_eq!(
-            row_parts("    find it", &(4..8)),
-            ("".to_string(), "find".to_string(), " it".to_string())
+            got,
+            vec![
+                piece(0..2, Some(Highlight::Keyword), Part::Plain),
+                piece(2..3, None, Part::Plain),
+                piece(3..7, Some(Highlight::Function), Part::Match),
+                piece(7..9, None, Part::Plain),
+            ]
         );
+    }
+
+    #[test]
+    fn pieces_of_a_replace_put_the_new_text_after_the_old() {
+        let syntax = [(0..3, Highlight::Keyword), (4..12, Highlight::String)];
+        let (shown, got) = pieces("let \"status\";", &(5..11), false, &syntax, Some("estado"));
+        assert_eq!(shown, "let \"statusestado\";");
         assert_eq!(
-            row_parts("a find", &(2..6)),
-            ("a ".to_string(), "find".to_string(), String::new())
+            got,
+            vec![
+                piece(0..3, Some(Highlight::Keyword), Part::Plain),
+                piece(3..4, None, Part::Plain),
+                piece(4..5, Some(Highlight::String), Part::Plain),
+                piece(5..11, Some(Highlight::String), Part::Old),
+                piece(11..17, None, Part::New),
+                piece(17..18, Some(Highlight::String), Part::Plain),
+                piece(18..19, None, Part::Plain),
+            ]
         );
+    }
+
+    #[test]
+    fn the_context_is_colored_as_one_text() {
+        let lines = [
+            (0, "/* a".to_string()),
+            (1, "   comment */".to_string()),
+            (2, "fn main() {}".to_string()),
+        ];
+        let spans = context_syntax(Language::Rust, &lines);
+        assert_eq!(spans.len(), 3);
+        // The second line is inside the comment opened on the first.
+        assert_eq!(spans[1], vec![(0..13, Highlight::Comment)]);
+        assert!(spans[2].contains(&(0..2, Highlight::Keyword)));
+        assert!(context_syntax(Language::PlainText, &lines).is_empty());
+    }
+
+    #[test]
+    fn a_cut_line_has_no_colors() {
+        let mut result = file("a.rs", 1);
+        result.matches[0].context = vec![(0, "    find it".to_string())];
+        result.syntax = vec![vec![vec![(4..8, Highlight::Function)]]];
+        assert_eq!(result.line_spans(0), &[(4..8, Highlight::Function)]);
+        result.matches[0].text = "find it".to_string();
+        assert!(result.line_spans(0).is_empty());
     }
 }
