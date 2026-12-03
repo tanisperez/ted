@@ -103,6 +103,63 @@ impl FileResult {
     }
 }
 
+/// A rectangle of the window: its top left corner and its size, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// The edges a resize moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Edges {
+    pub left: bool,
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
+}
+
+/// `start` with its `edges` moved by `(dx, dy)`, never smaller than `min` (width, height) and
+/// kept [`EDGE`] inside an area of `area` size. The opposite edges stay where they were.
+pub fn resize(
+    start: Rect,
+    edges: Edges,
+    (dx, dy): (f32, f32),
+    min: (f32, f32),
+    area: (f32, f32),
+) -> Rect {
+    let (mut left, mut top) = (start.x, start.y);
+    let (mut right, mut bottom) = (start.x + start.width, start.y + start.height);
+    if edges.left {
+        left = (left + dx).min(right - min.0).max(EDGE);
+    }
+    if edges.right {
+        right = (right + dx).max(left + min.0).min(area.0 - EDGE);
+    }
+    if edges.top {
+        top = (top + dy).min(bottom - min.1).max(EDGE);
+    }
+    if edges.bottom {
+        bottom = (bottom + dy).max(top + min.1).min(area.1 - EDGE);
+    }
+    Rect {
+        x: left,
+        y: top,
+        width: right - left,
+        height: bottom - top,
+    }
+}
+
+/// The preview's height after the divider above it moved `dy` down from where the drag began,
+/// with the preview `start` high and the list `list` high: what one gains the other loses, the
+/// preview at least `min_preview` and the list at least `min_list`.
+pub fn split(start: f32, list: f32, dy: f32, min_preview: f32, min_list: f32) -> f32 {
+    let most = start + (list - min_list).max(0.0);
+    (start - dy).min(most).max(min_preview)
+}
+
 /// The syntax spans of each of `lines` (the context of a match), in `language`. A language with
 /// a grammar is parsed from the lines joined, so the lines color each other; logs and the line
 /// based formats are colored line by line. Empty for plain text. Blocking: run it in the
@@ -650,6 +707,55 @@ mod tests {
             place(None, (400.0, 1000.0), (800.0, 600.0), 64.0),
             (200.0, 8.0)
         );
+    }
+
+    #[test]
+    fn a_resize_keeps_the_minimum_and_the_area() {
+        let start = Rect {
+            x: 100.0,
+            y: 100.0,
+            width: 600.0,
+            height: 400.0,
+        };
+        let corner = Edges {
+            right: true,
+            bottom: true,
+            ..Edges::default()
+        };
+        let grown = resize(start, corner, (50.0, 30.0), (520.0, 300.0), (1400.0, 900.0));
+        assert_eq!((grown.x, grown.width, grown.height), (100.0, 650.0, 430.0));
+        // Past the area: stops at its edge.
+        let big = resize(
+            start,
+            corner,
+            (2000.0, 2000.0),
+            (520.0, 300.0),
+            (1400.0, 900.0),
+        );
+        assert_eq!((big.width, big.height), (1292.0, 792.0));
+        // The left edge moves the corner and keeps the right edge in place.
+        let left = Edges {
+            left: true,
+            ..Edges::default()
+        };
+        let narrow = resize(start, left, (200.0, 0.0), (520.0, 300.0), (1400.0, 900.0));
+        assert_eq!((narrow.x, narrow.width), (180.0, 520.0));
+        let top = Edges {
+            top: true,
+            ..Edges::default()
+        };
+        let up = resize(start, top, (0.0, -500.0), (520.0, 300.0), (1400.0, 900.0));
+        assert_eq!((up.y, up.height), (8.0, 492.0));
+    }
+
+    #[test]
+    fn the_divider_trades_height_between_the_list_and_the_preview() {
+        // Up 40: the preview grows by 40.
+        assert_eq!(split(117.0, 300.0, -40.0, 54.0, 86.0), 157.0);
+        // Down past the minimum of the preview.
+        assert_eq!(split(117.0, 300.0, 200.0, 54.0, 86.0), 54.0);
+        // Up past what the list can give.
+        assert_eq!(split(117.0, 300.0, -500.0, 54.0, 86.0), 331.0);
     }
 
     #[test]

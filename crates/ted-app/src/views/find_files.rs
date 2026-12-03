@@ -9,7 +9,9 @@
 //!
 //! The window never leaves the app's window: a drag stops at its edges, and a smaller window
 //! pushes it back in. A double click on the header puts it back in its place. Its height follows
-//! the results, up to the room left in the window.
+//! the results, up to the room left in the window, until its edges or corners resize it (a
+//! double click on one gives it back its own size). The divider between the list and the preview
+//! trades height between them; the preview then reads the lines that fit around the match.
 //!
 //! Enter opens the selected match in its file and closes the window (unless pinned); `Ctrl+Enter`
 //! leaves the results in a tab (`views/find_results.rs`); the arrows and Page Up and Down move
@@ -36,15 +38,17 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use ted_workspace::{ExplorerFilter, FileMask, find_lines, index_files, read_text};
+use ted_workspace::{
+    CONTEXT_LINES, ExplorerFilter, FileMask, find_lines, index_files, lines_around, read_text,
+};
 use telaio_text::{Buffer, SearchQuery};
 use telaio_ui::components::{CheckState, PrimaryButton, SecondaryButton, TriCheckbox};
 
 use super::explorer::file_icon;
 use crate::state::file_icon::file_kind;
 use crate::state::find_files::{
-    FileResult, FindFiles, MAX_MATCHES, Part, Row, Scope, context_syntax, list_height, pieces,
-    place, window_width,
+    Edges, FileResult, FindFiles, LineSpans, MAX_MATCHES, Part, Rect, Row, Scope, context_syntax,
+    list_height, pieces, place, resize, split, window_width,
 };
 use crate::theme::PaletteExt;
 use crate::theme::metrics::{
@@ -104,6 +108,57 @@ const PREVIEW_PADDING: f32 = 6.0;
 const FOOTER_HEIGHT: f32 = 44.0;
 /// The message shown instead of the list and the preview (no search, no results, searching).
 const MESSAGE_HEIGHT: f32 = 78.0;
+/// Height of the lines of the preview at first: [`PREVIEW_LINES`] lines.
+const DEFAULT_PREVIEW_HEIGHT: f32 = PREVIEW_LINE_HEIGHT * PREVIEW_LINES + 2.0 * PREVIEW_PADDING;
+/// The least the divider leaves to the preview: two lines.
+const MIN_PREVIEW_HEIGHT: f32 = PREVIEW_LINE_HEIGHT * 2.0 + 2.0 * PREVIEW_PADDING;
+/// The fewest rows a resize or the divider leaves to the list.
+const MIN_LIST_ROWS: f32 = 2.0;
+/// The narrowest the window can be resized to.
+const MIN_WIDTH: f32 = 520.0;
+/// Thickness of the edges that resize the window, and size of its corners.
+const EDGE_HANDLE: f32 = 6.0;
+const CORNER_HANDLE: f32 = 10.0;
+
+/// What a drag moves.
+#[derive(Debug, Clone, Copy)]
+enum DragKind {
+    /// The window, by its header.
+    Move,
+    /// These edges of the window.
+    Resize(Edges),
+    /// The divider between the list and the preview.
+    Split,
+}
+
+/// A drag under way, with what it started from.
+#[derive(Debug, Clone, Copy)]
+struct Drag {
+    kind: DragKind,
+    /// The pointer when it was pressed.
+    start: Point<Pixels>,
+    /// The window as it was drawn then.
+    rect: Rect,
+    /// The preview's and the list's heights then.
+    preview: f32,
+    list: f32,
+    /// The pointer moved since.
+    moved: bool,
+}
+
+/// A span of a line in its syntax color.
+type LineSpan = (std::ops::Range<usize>, Highlight);
+
+/// The preview's lines of one match: its file, its line and how many lines show.
+type PreviewKey = (PathBuf, usize, usize);
+
+/// Lines read from the file for a preview taller than the context a match keeps.
+struct PreviewLines {
+    key: PreviewKey,
+    /// Empty when the file could not be read: the match's own context shows instead.
+    lines: Vec<(usize, String)>,
+    syntax: Vec<LineSpans>,
+}
 
 /// Registers the window's key bindings.
 pub fn bind_keys(cx: &mut App) {
@@ -173,12 +228,22 @@ pub struct FindFilesView {
     /// Where the window was dragged to (its top left corner in the app's window), `None` for
     /// its own place. Kept for the session, and pushed inside the window when shown.
     origin: Option<Point<Pixels>>,
-    /// Where the window was drawn last, inside the app's window.
-    placed: Point<Pixels>,
-    /// While the header is dragged: the pointer's distance from the window's corner.
-    grab: Option<Point<Pixels>>,
-    /// The pointer moved the window since the header was pressed.
-    dragged: bool,
+    /// The size the window was resized to (width, height), `None` for its own: then its height
+    /// follows the results.
+    size: Option<(f32, f32)>,
+    /// Height of the lines of the preview, set with the divider above it.
+    preview_height: f32,
+    /// The window as drawn last, inside the app's window, and the height of its list.
+    drawn: Rect,
+    drawn_list: f32,
+    /// The size of the area and the least size of the window, as drawn last.
+    drawn_area: (f32, f32),
+    min_size: (f32, f32),
+    /// The drag under way: of the header, an edge or a corner, or the divider.
+    drag: Option<Drag>,
+    /// The preview's lines read from the file, and the ones being read.
+    preview_lines: Option<PreviewLines>,
+    preview_loading: Option<PreviewKey>,
     /// The area the window moves in (the app's window), as painted last.
     area: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// How many rows the list showed last, for Page Up and Page Down.
@@ -237,9 +302,20 @@ impl FindFilesView {
             list_scroll: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             origin: None,
-            placed: Point::default(),
-            grab: None,
-            dragged: false,
+            size: None,
+            preview_height: DEFAULT_PREVIEW_HEIGHT,
+            drawn: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 0.0,
+            },
+            drawn_list: 0.0,
+            drawn_area: (0.0, 0.0),
+            min_size: (MIN_WIDTH, 0.0),
+            drag: None,
+            preview_lines: None,
+            preview_loading: None,
             area: Rc::new(Cell::new(None)),
             page_rows: 10,
             _subscriptions: subscriptions,
@@ -289,6 +365,8 @@ impl FindFilesView {
     /// Starts the search over, after [`DEBOUNCE`].
     fn search(&mut self, cx: &mut Context<Self>) {
         let (generation, compiled) = self.state.restart();
+        self.preview_lines = None;
+        self.preview_loading = None;
         cx.notify();
         let Some((query, mask)) = compiled else {
             return;
@@ -377,6 +455,226 @@ impl FindFilesView {
             self.list_scroll
                 .scroll_to_item(row, ScrollStrategy::Nearest);
         }
+    }
+
+    /// Starts dragging `kind` from the pointer at `position`.
+    fn start_drag(&mut self, kind: DragKind, position: Point<Pixels>) {
+        self.drag = Some(Drag {
+            kind,
+            start: position,
+            rect: self.drawn,
+            preview: self.preview_height,
+            list: self.drawn_list,
+            moved: false,
+        });
+    }
+
+    /// The pointer moved to `position` while dragging.
+    fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(mut drag) = self.drag else {
+            return;
+        };
+        let (dx, dy) = (
+            f32::from(position.x - drag.start.x),
+            f32::from(position.y - drag.start.y),
+        );
+        if !drag.moved && dx == 0.0 && dy == 0.0 {
+            return;
+        }
+        drag.moved = true;
+        match drag.kind {
+            DragKind::Move => {
+                self.origin = Some(point(px(drag.rect.x + dx), px(drag.rect.y + dy)));
+            }
+            DragKind::Resize(edges) => {
+                let rect = resize(drag.rect, edges, (dx, dy), self.min_size, self.drawn_area);
+                self.origin = Some(point(px(rect.x), px(rect.y)));
+                self.size = Some((rect.width, rect.height));
+            }
+            DragKind::Split => {
+                // The window keeps its height: what the preview gains, the list loses.
+                if self.size.is_none() {
+                    self.size = Some((drag.rect.width, drag.rect.height));
+                    self.origin = Some(point(px(drag.rect.x), px(drag.rect.y)));
+                }
+                let min_list = (MIN_LIST_ROWS * FIND_FILES_ROW_HEIGHT + 2.0 * LIST_PADDING + 1.0)
+                    .min(drag.list);
+                self.preview_height =
+                    split(drag.preview, drag.list, dy, MIN_PREVIEW_HEIGHT, min_list);
+            }
+        }
+        // A shorter list keeps the selected row in sight.
+        if !matches!(drag.kind, DragKind::Move) {
+            self.reveal_selected();
+        }
+        self.drag = Some(drag);
+        cx.notify();
+    }
+
+    /// A double click on what `kind` drags: the header puts the window back in its place, an
+    /// edge gives it back its own size, the divider gives the preview its first height.
+    fn reset(&mut self, kind: DragKind) {
+        self.drag = None;
+        match kind {
+            DragKind::Move => self.origin = None,
+            DragKind::Resize(_) => self.size = None,
+            DragKind::Split => self.preview_height = DEFAULT_PREVIEW_HEIGHT,
+        }
+    }
+
+    /// The edges and corners that resize the window: bands over its border, half outside it,
+    /// drawn after it so they are on top.
+    fn render_handles(&mut self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let edges = |left, right, top, bottom| Edges {
+            left,
+            right,
+            top,
+            bottom,
+        };
+        let sides = [
+            ("find-files-left", edges(true, false, false, false)),
+            ("find-files-right", edges(false, true, false, false)),
+            ("find-files-top", edges(false, false, true, false)),
+            ("find-files-bottom", edges(false, false, false, true)),
+            ("find-files-top-left", edges(true, false, true, false)),
+            ("find-files-top-right", edges(false, true, true, false)),
+            ("find-files-bottom-left", edges(true, false, false, true)),
+            ("find-files-bottom-right", edges(false, true, false, true)),
+        ];
+        sides
+            .into_iter()
+            .map(|(id, which)| {
+                let Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                } = self.drawn;
+                let half = EDGE_HANDLE / 2.0;
+                // Each band: its left, top, width and height.
+                let (left, top, w, h) = match (which.left, which.right, which.top, which.bottom) {
+                    (true, _, false, false) => (
+                        x - half,
+                        y + CORNER_HANDLE,
+                        EDGE_HANDLE,
+                        height - 2.0 * CORNER_HANDLE,
+                    ),
+                    (_, true, false, false) => (
+                        x + width - half,
+                        y + CORNER_HANDLE,
+                        EDGE_HANDLE,
+                        height - 2.0 * CORNER_HANDLE,
+                    ),
+                    // The top edge is thin inside, to leave the header to the drag of the window.
+                    (false, false, true, _) => (
+                        x + CORNER_HANDLE,
+                        y - half,
+                        width - 2.0 * CORNER_HANDLE,
+                        half + 2.0,
+                    ),
+                    (false, false, _, true) => (
+                        x + CORNER_HANDLE,
+                        y + height - half,
+                        width - 2.0 * CORNER_HANDLE,
+                        EDGE_HANDLE,
+                    ),
+                    (true, _, true, _) => (x - half, y - half, CORNER_HANDLE, CORNER_HANDLE),
+                    (_, true, true, _) => (
+                        x + width - CORNER_HANDLE + half,
+                        y - half,
+                        CORNER_HANDLE,
+                        CORNER_HANDLE,
+                    ),
+                    (true, ..) => (
+                        x - half,
+                        y + height - CORNER_HANDLE + half,
+                        CORNER_HANDLE,
+                        CORNER_HANDLE,
+                    ),
+                    _ => (
+                        x + width - CORNER_HANDLE + half,
+                        y + height - CORNER_HANDLE + half,
+                        CORNER_HANDLE,
+                        CORNER_HANDLE,
+                    ),
+                };
+                div()
+                    .id(id)
+                    .absolute()
+                    .occlude()
+                    .cursor(edge_cursor(which))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            match event.click_count {
+                                2.. => this.reset(DragKind::Resize(which)),
+                                _ => this.start_drag(DragKind::Resize(which), event.position),
+                            }
+                            cx.notify();
+                        }),
+                    )
+                    .left(px(left))
+                    .top(px(top))
+                    .w(px(w))
+                    .h(px(h))
+            })
+            .collect()
+    }
+
+    /// How many lines the preview shows, and how many of them go before the match.
+    fn preview_line_count(&self) -> (usize, usize) {
+        let count = ((self.preview_height - 2.0 * PREVIEW_PADDING) / PREVIEW_LINE_HEIGHT)
+            .floor()
+            .max(1.0) as usize;
+        (count, (count - 1) / 2)
+    }
+
+    /// Reads, in the background, the lines the preview shows around the selected match when
+    /// they are more than the match keeps, with their colors. A read of another match, or of
+    /// another height, drops this one.
+    fn load_preview(&mut self, cx: &mut Context<Self>) {
+        let Some((file, matched)) = self.state.current() else {
+            return;
+        };
+        let (count, before) = self.preview_line_count();
+        let after = count - 1 - before;
+        if before <= CONTEXT_LINES && after <= CONTEXT_LINES {
+            return;
+        }
+        let key = (file.path.clone(), matched.line, count);
+        if self
+            .preview_lines
+            .as_ref()
+            .is_some_and(|lines| lines.key == key)
+            || self.preview_loading.as_ref() == Some(&key)
+        {
+            return;
+        }
+        self.preview_loading = Some(key.clone());
+        let buffer = self.open_buffers.get(&file.path).cloned();
+        let (path, line) = (file.path.clone(), matched.line);
+        cx.spawn(async move |this, cx| {
+            let (lines, syntax) = cx
+                .background_spawn(async move {
+                    let Some(buffer) = buffer.or_else(|| read_text(&path)) else {
+                        return (Vec::new(), Vec::new());
+                    };
+                    let lines = lines_around(&buffer, line, before, after);
+                    let syntax = context_syntax(Language::detect(&path), &lines);
+                    (lines, syntax)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.preview_loading.as_ref() != Some(&key) {
+                    return;
+                }
+                view.preview_loading = None;
+                view.preview_lines = Some(PreviewLines { key, lines, syntax });
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// A click on a file row: folds or unfolds its matches.
@@ -613,26 +911,54 @@ impl Render for FindFilesView {
             false => FIELD_HEIGHT,
         };
         let top_part = 2.0 + HEADER_HEIGHT + fields_height + TOOLBAR_HEIGHT;
-        let preview_height = 1.0
-            + PREVIEW_HEADER_HEIGHT
-            + PREVIEW_LINE_HEIGHT * PREVIEW_LINES
-            + 2.0 * PREVIEW_PADDING;
-        let list_rows_height = match rows {
-            0 => 0.0,
-            _ => list_height(
-                rows,
-                FIND_FILES_ROW_HEIGHT,
-                2.0 * LIST_PADDING + 1.0,
-                area_height,
-                FIND_FILES_TOP,
-                top_part + preview_height + FOOTER_HEIGHT,
-            ),
+        let fixed = top_part + FOOTER_HEIGHT;
+        let min_list = MIN_LIST_ROWS * FIND_FILES_ROW_HEIGHT + 2.0 * LIST_PADDING + 1.0;
+        let edge = crate::state::find_files::EDGE;
+        // A window resized smaller than its list and its preview takes the height from the
+        // preview once the list is at its least.
+        if let Some((_, height)) = self.size {
+            let room = height.min(area_height - 2.0 * edge)
+                - fixed
+                - min_list
+                - 1.0
+                - PREVIEW_HEADER_HEIGHT;
+            self.preview_height = self.preview_height.min(room).max(MIN_PREVIEW_HEIGHT);
+        }
+        let preview_total = 1.0 + PREVIEW_HEADER_HEIGHT + self.preview_height;
+        let (width, list_rows_height, message_height) = match self.size {
+            // Its own size: as wide as it fits, and as tall as its results.
+            None => {
+                let list = match rows {
+                    0 => 0.0,
+                    _ => list_height(
+                        rows,
+                        FIND_FILES_ROW_HEIGHT,
+                        2.0 * LIST_PADDING + 1.0,
+                        area_height,
+                        FIND_FILES_TOP,
+                        fixed + preview_total,
+                    ),
+                };
+                (
+                    window_width(FIND_FILES_WIDTH, area_width),
+                    list,
+                    MESSAGE_HEIGHT,
+                )
+            }
+            // A size of its own: the list takes what the rest leaves.
+            Some((width, height)) => {
+                let height = height.min(area_height - 2.0 * edge);
+                (
+                    width.min(area_width - 2.0 * edge),
+                    (height - fixed - preview_total).max(min_list),
+                    (height - fixed - 1.0).max(MESSAGE_HEIGHT),
+                )
+            }
         };
         let height = match rows {
-            0 => top_part + 1.0 + MESSAGE_HEIGHT + FOOTER_HEIGHT,
-            _ => top_part + list_rows_height + preview_height + FOOTER_HEIGHT,
+            0 => fixed + 1.0 + message_height,
+            _ => fixed + list_rows_height + preview_total,
         };
-        let width = window_width(FIND_FILES_WIDTH, area_width);
         let (x, y) = place(
             self.origin
                 .map(|origin| (f32::from(origin.x), f32::from(origin.y))),
@@ -640,9 +966,21 @@ impl Render for FindFilesView {
             (area_width, area_height),
             FIND_FILES_TOP,
         );
-        self.placed = point(px(x), px(y));
+        self.drawn = Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        self.drawn_list = list_rows_height;
+        self.drawn_area = (area_width, area_height);
+        self.min_size = (
+            MIN_WIDTH,
+            fixed + min_list + 1.0 + PREVIEW_HEADER_HEIGHT + MIN_PREVIEW_HEIGHT,
+        );
         self.page_rows =
             (((list_rows_height - 2.0 * LIST_PADDING) / FIND_FILES_ROW_HEIGHT) as usize).max(1);
+        self.load_preview(cx);
 
         let header = h_flex()
             .id("find-files-header")
@@ -666,10 +1004,7 @@ impl Render for FindFilesView {
                                     .update(cx, |input, cx| input.focus(window, cx));
                             });
                         }
-                        _ => {
-                            this.grab = Some(event.position - this.placed);
-                            this.dragged = false;
-                        }
+                        _ => this.start_drag(DragKind::Move, event.position),
                     }
                     cx.notify();
                 }),
@@ -927,7 +1262,7 @@ impl Render for FindFilesView {
             );
 
         let body = match rows {
-            0 => self.render_message(cx).into_any_element(),
+            0 => self.render_message(message_height, cx).into_any_element(),
             _ => {
                 let list = uniform_list(
                     "find-files-rows",
@@ -939,7 +1274,49 @@ impl Render for FindFilesView {
                 )
                 .track_scroll(&self.list_scroll)
                 .size_full();
+                // The divider: a band over the line between the list and the preview, drawn
+                // after both so it is on top.
+                let splitting = matches!(
+                    self.drag,
+                    Some(Drag {
+                        kind: DragKind::Split,
+                        ..
+                    })
+                );
+                let accent = palette.accent;
+                let divider = div()
+                    .id("find-files-divider")
+                    .group("find-files-divider")
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(list_rows_height - 3.0))
+                    .h(px(7.0))
+                    .occlude()
+                    .cursor(CursorStyle::ResizeUpDown)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            match event.click_count {
+                                2.. => this.reset(DragKind::Split),
+                                _ => this.start_drag(DragKind::Split, event.position),
+                            }
+                            cx.notify();
+                        }),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .top(px(2.0))
+                            .h(px(2.0))
+                            .when(splitting, |line| line.bg(accent))
+                            .group_hover("find-files-divider", move |style| style.bg(accent)),
+                    );
                 v_flex()
+                    .relative()
                     .child(
                         div()
                             .h(px(list_rows_height))
@@ -949,6 +1326,7 @@ impl Render for FindFilesView {
                             .child(list),
                     )
                     .child(self.render_preview(&mono, cx))
+                    .child(divider)
                     .into_any_element()
             }
         };
@@ -1062,8 +1440,25 @@ impl Render for FindFilesView {
             .on_action(cx.listener(|this, _: &ToggleRegex, _, cx| {
                 this.toggle_option(|options| options.regex ^= true, cx)
             }))
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                if !this.state.pinned && this.grab.is_none() {
+            .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                // The edges that resize it reach a little outside: a press there is not out.
+                let Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                } = this.drawn;
+                let corner = this.area.get().map(|area| area.origin).unwrap_or_default();
+                let (px_, py_) = (
+                    f32::from(event.position.x - corner.x),
+                    f32::from(event.position.y - corner.y),
+                );
+                let half = EDGE_HANDLE / 2.0;
+                let on_edge = px_ >= x - half
+                    && px_ <= x + width + half
+                    && py_ >= y - half
+                    && py_ <= y + height + half;
+                if !this.state.pinned && this.drag.is_none() && !on_edge {
                     this.close(cx);
                 }
             }))
@@ -1088,32 +1483,26 @@ impl Render for FindFilesView {
         .absolute()
         .size_full();
 
-        // While the header is dragged, a layer over everything, the window included, follows
-        // the pointer: under the window it would miss the moves the window covers.
-        let drag = self.grab.is_some().then(|| {
+        // While something is dragged, a layer over everything, the window included, follows the
+        // pointer: under the window it would miss the moves the window covers.
+        let drag = self.drag.map(|drag| {
             div()
                 .id("find-files-drag")
                 .absolute()
                 .inset_0()
                 .occlude()
-                .cursor_move()
+                .cursor(drag_cursor(drag.kind))
                 .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                    if let Some(grab) = this.grab {
-                        let origin = event.position - grab;
-                        if origin != this.placed {
-                            this.origin = Some(origin);
-                            this.dragged = true;
-                            cx.notify();
-                        }
-                    }
+                    this.drag_to(event.position, cx);
                 }))
-                // The second press of a double click on the header lands here.
+                // The second press of a double click lands here.
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                        if event.click_count >= 2 {
-                            this.origin = None;
-                            this.dragged = false;
+                        if event.click_count >= 2
+                            && let Some(drag) = this.drag
+                        {
+                            this.reset(drag.kind);
                             cx.notify();
                         }
                     }),
@@ -1121,11 +1510,15 @@ impl Render for FindFilesView {
                 .on_mouse_up(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
-                        this.grab = None;
                         // Keeps where it was drawn, inside the window, not where the pointer
                         // went past the edge. A click that did not move it changes nothing.
-                        if std::mem::take(&mut this.dragged) {
-                            this.origin = Some(this.placed);
+                        if let Some(Drag {
+                            kind: DragKind::Move,
+                            moved: true,
+                            ..
+                        }) = this.drag.take()
+                        {
+                            this.origin = Some(point(px(this.drawn.x), px(this.drawn.y)));
                         }
                         // The keys (arrows, Enter, Escape) keep working after a drag.
                         this.query_input
@@ -1139,7 +1532,27 @@ impl Render for FindFilesView {
             .inset_0()
             .child(measure)
             .child(panel)
+            .children(self.render_handles(cx))
             .children(drag)
+    }
+}
+
+/// The pointer while `kind` is dragged.
+fn drag_cursor(kind: DragKind) -> CursorStyle {
+    match kind {
+        DragKind::Move => CursorStyle::ClosedHand,
+        DragKind::Split => CursorStyle::ResizeUpDown,
+        DragKind::Resize(edges) => edge_cursor(edges),
+    }
+}
+
+/// The pointer over the edges `edges`.
+fn edge_cursor(edges: Edges) -> CursorStyle {
+    match (edges.left || edges.right, edges.top || edges.bottom) {
+        (true, false) => CursorStyle::ResizeLeftRight,
+        (false, _) => CursorStyle::ResizeUpDown,
+        (true, true) if edges.left == edges.top => CursorStyle::ResizeUpLeftDownRight,
+        (true, true) => CursorStyle::ResizeUpRightDownLeft,
     }
 }
 
@@ -1306,7 +1719,7 @@ impl FindFilesView {
     }
 
     /// What shows instead of the list when there is none: searching, no results, or how to start.
-    fn render_message(&self, cx: &mut Context<Self>) -> Div {
+    fn render_message(&self, height: f32, cx: &mut Context<Self>) -> Div {
         let palette = cx.palette();
         let (icon, text) = if self.state.searching {
             (Some(IconName::LoaderCircle), t!("find_files.searching"))
@@ -1316,7 +1729,7 @@ impl FindFilesView {
             (None, t!("find_files.type_to_search"))
         };
         h_flex()
-            .h(px(1.0 + MESSAGE_HEIGHT))
+            .h(px(1.0 + height))
             .items_center()
             .justify_center()
             .gap(px(8.0))
@@ -1342,10 +1755,7 @@ impl FindFilesView {
         let palette = cx.palette();
         let Some((file, matched)) = self.state.current() else {
             return div()
-                .h(px(1.0
-                    + PREVIEW_HEADER_HEIGHT
-                    + PREVIEW_LINE_HEIGHT * PREVIEW_LINES
-                    + 2.0 * PREVIEW_PADDING))
+                .h(px(1.0 + PREVIEW_HEADER_HEIGHT + self.preview_height))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1367,43 +1777,63 @@ impl FindFilesView {
                 _ => None,
             })
             .unwrap_or_default();
-        let lines = matched
-            .context
-            .iter()
-            .enumerate()
-            .map(|(line, (number, text))| {
-                let current = *number == matched.line;
-                let content = match current {
-                    true => match_text(
-                        &matched.text,
-                        &matched.range,
-                        false,
-                        file.line_spans(index),
-                        replacement.as_deref(),
-                        true,
-                        &colors,
-                        &palette,
-                    ),
-                    false => syntax_text(text, file.context_spans(index, line), &colors),
-                };
-                h_flex()
-                    .h(px(PREVIEW_LINE_HEIGHT))
-                    .when(current, |line| line.bg(palette.hover))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(52.0))
-                            .pr(px(14.0))
-                            .text_right()
-                            .text_color(if current {
-                                palette.fg
-                            } else {
-                                palette.fg_subtle
-                            })
-                            .child((number + 1).to_string()),
-                    )
-                    .child(div().flex_1().min_w_0().truncate().child(content))
-            });
+        // The lines read for this height when there are, else the context the match keeps.
+        let (count, before) = self.preview_line_count();
+        let after = count - 1 - before;
+        let read = self.preview_lines.as_ref().filter(|read| {
+            read.key == (file.path.clone(), matched.line, count) && !read.lines.is_empty()
+        });
+        let shown: Vec<(&(usize, String), &[LineSpan])> = match read {
+            Some(read) => read
+                .lines
+                .iter()
+                .enumerate()
+                .map(|(line, text)| (text, read.syntax.get(line).map_or(&[][..], Vec::as_slice)))
+                .collect(),
+            None => matched
+                .context
+                .iter()
+                .enumerate()
+                .filter(|(_, (number, _))| {
+                    number + before >= matched.line && *number <= matched.line + after
+                })
+                .map(|(line, text)| (text, file.context_spans(index, line)))
+                .collect(),
+        };
+        let lines = shown.into_iter().map(|((number, text), spans)| {
+            let current = *number == matched.line;
+            let content = match current {
+                true => match_text(
+                    &matched.text,
+                    &matched.range,
+                    false,
+                    // The spans fit the text only when the line was not cut around the match.
+                    if *text == matched.text { spans } else { &[] },
+                    replacement.as_deref(),
+                    true,
+                    &colors,
+                    &palette,
+                ),
+                false => syntax_text(text, spans, &colors),
+            };
+            h_flex()
+                .h(px(PREVIEW_LINE_HEIGHT))
+                .when(current, |line| line.bg(palette.hover))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(52.0))
+                        .pr(px(14.0))
+                        .text_right()
+                        .text_color(if current {
+                            palette.fg
+                        } else {
+                            palette.fg_subtle
+                        })
+                        .child((number + 1).to_string()),
+                )
+                .child(div().flex_1().min_w_0().truncate().child(content))
+        });
         v_flex()
             .child(
                 h_flex()
@@ -1438,9 +1868,8 @@ impl FindFilesView {
             )
             .child(
                 v_flex()
-                    .h(px(
-                        PREVIEW_LINE_HEIGHT * PREVIEW_LINES + 2.0 * PREVIEW_PADDING
-                    ))
+                    .h(px(self.preview_height))
+                    .overflow_hidden()
                     .py(px(PREVIEW_PADDING))
                     .bg(palette.bg)
                     .font_family(mono.clone())

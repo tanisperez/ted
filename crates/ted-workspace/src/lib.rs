@@ -16,8 +16,8 @@ mod watch;
 
 pub use editorconfig::{EDITORCONFIG, create_editorconfig, find_editorconfig};
 pub use find_files::{
-    CONTEXT_LINES, FileMask, LineMatch, MAX_LINE_BYTES, MAX_SEARCHED_FILE, find_lines, read_text,
-    replace_in_file,
+    CONTEXT_LINES, FileMask, LineMatch, MAX_LINE_BYTES, MAX_SEARCHED_FILE, find_lines,
+    lines_around, read_text, replace_in_file,
 };
 pub use index::{FileIndex, index_files};
 pub use list::{DirEntry, EntryKind, ExplorerFilter, ListError, list_dir, natural_cmp};

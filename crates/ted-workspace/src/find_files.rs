@@ -116,15 +116,7 @@ pub fn find_lines(query: &SearchQuery, buffer: &Buffer, limit: usize) -> Vec<Lin
             let full = buffer.line(line).to_string();
             let within = offset.start - start..(offset.end - start).min(full.len());
             let (text, range) = cut_around(&full, within);
-            let first = line.saturating_sub(CONTEXT_LINES);
-            let last = (line + CONTEXT_LINES).min(buffer.line_count() - 1);
-            let context = (first..=last)
-                .map(|number| {
-                    let text = buffer.line(number).to_string();
-                    let (text, _) = cut_around(&text, 0..0);
-                    (number, text)
-                })
-                .collect();
+            let context = lines_around(buffer, line, CONTEXT_LINES, CONTEXT_LINES);
             LineMatch {
                 offset,
                 line,
@@ -132,6 +124,28 @@ pub fn find_lines(query: &SearchQuery, buffer: &Buffer, limit: usize) -> Vec<Lin
                 range,
                 context,
             }
+        })
+        .collect()
+}
+
+/// The lines of `buffer` from `before` lines above `line` to `after` below it, as many as there
+/// are, each with its number and cut to [`MAX_LINE_BYTES`]: the context of a match, and the
+/// preview of Find in files, which shows as many as fit.
+pub fn lines_around(
+    buffer: &Buffer,
+    line: usize,
+    before: usize,
+    after: usize,
+) -> Vec<(usize, String)> {
+    let last_line = buffer.line_count().saturating_sub(1);
+    let line = line.min(last_line);
+    let first = line.saturating_sub(before);
+    let last = line.saturating_add(after).min(last_line);
+    (first..=last)
+        .map(|number| {
+            let text = buffer.line(number).to_string();
+            let (text, _) = cut_around(&text, 0..0);
+            (number, text)
         })
         .collect()
 }
@@ -310,5 +324,15 @@ mod tests {
             1
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "find x find\n");
+    }
+
+    #[test]
+    fn lines_around_stop_at_the_ends() {
+        let buffer = Buffer::from_text("a\nb\nc\nd\n");
+        let numbers =
+            |lines: Vec<(usize, String)>| lines.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+        assert_eq!(numbers(lines_around(&buffer, 0, 3, 1)), vec![0, 1]);
+        assert_eq!(numbers(lines_around(&buffer, 2, 1, 10)), vec![1, 2, 3, 4]);
+        assert_eq!(lines_around(&buffer, 1, 0, 0), vec![(1, "b".to_string())]);
     }
 }
