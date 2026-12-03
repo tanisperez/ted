@@ -8,8 +8,10 @@
 //! split view the preview follows the editor: the block that holds the editor's top line is
 //! scrolled to the top.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -98,8 +100,21 @@ pub(crate) struct MarkdownPreview {
     followed: Option<usize>,
     /// Takes the keys while the editor is hidden, so the window's shortcuts still work.
     focus_handle: FocusHandle,
+    /// The code block whose Copy button was just pressed, while it says "Copied".
+    copied: Copied,
     _observe: Subscription,
 }
+
+/// The id of the code block just copied, shared with its button, and the preview to draw again
+/// when it changes.
+#[derive(Clone)]
+struct Copied {
+    block: Rc<RefCell<Option<SharedString>>>,
+    view: EntityId,
+}
+
+/// How long a Copy button says "Copied".
+const COPIED_FOR: Duration = Duration::from_millis(1500);
 
 impl MarkdownPreview {
     pub(crate) fn new(
@@ -124,6 +139,10 @@ impl MarkdownPreview {
             sync_scroll,
             followed: None,
             focus_handle: cx.focus_handle(),
+            copied: Copied {
+                block: Rc::default(),
+                view: cx.entity_id(),
+            },
             _observe: observe,
         };
         preview.editor_changed(&editor, cx);
@@ -281,7 +300,7 @@ impl MarkdownPreview {
         let Some(block) = self.document.blocks.get(item) else {
             return div().into_any_element();
         };
-        let style = PreviewStyle::new(window, cx, self.diagrams.clone());
+        let style = PreviewStyle::new(window, cx, self.diagrams.clone(), self.copied.clone());
         let last = item + 1 == self.document.blocks.len();
         let mut ids = 0;
         div()
@@ -348,10 +367,11 @@ struct PreviewStyle {
     ui_font: Font,
     mono_font: Font,
     syntax: SyntaxColors,
+    copied: Copied,
 }
 
 impl PreviewStyle {
-    fn new(window: &Window, cx: &App, diagrams: Arc<Diagrams>) -> Self {
+    fn new(window: &Window, cx: &App, diagrams: Arc<Diagrams>, copied: Copied) -> Self {
         let palette = (*cx.palette()).clone();
         let diagram_colors = diagram_colors(&palette);
         let ui_font = window.text_style().font();
@@ -364,6 +384,7 @@ impl PreviewStyle {
             ui_font,
             mono_font,
             syntax,
+            copied,
         }
     }
 }
@@ -412,6 +433,72 @@ fn collect_mermaid<'a>(blocks: &'a [Block], out: &mut Vec<&'a str>) {
             _ => {}
         }
     }
+}
+
+/// The Copy button of a code block, floating at its top right while the pointer is over the
+/// block: copies `text` as it is and says "Copied" for a moment.
+fn copy_button(
+    block: ElementId,
+    group: SharedString,
+    text: String,
+    style: &PreviewStyle,
+) -> impl IntoElement {
+    let palette = &style.palette;
+    let key = SharedString::from(block.to_string());
+    let done = style.copied.block.borrow().as_ref() == Some(&key);
+    let copied = style.copied.clone();
+    let (icon, label, color) = match done {
+        true => (IconName::Check, t!("markdown.copied"), palette.success),
+        false => (IconName::Copy, t!("markdown.copy"), palette.fg_muted),
+    };
+    let (fg, raised, strong) = (palette.fg, palette.raised, palette.border_strong);
+    div()
+        .id(SharedString::from(format!("{key}-copy")))
+        .absolute()
+        .top(px(8.0))
+        .right(px(8.0))
+        .h(px(24.0))
+        .flex()
+        .items_center()
+        .gap(px(5.0))
+        .px(px(8.0))
+        .rounded(px(6.0))
+        .bg(palette.overlay)
+        .border_1()
+        .border_color(palette.border)
+        .shadow(vec![
+            BoxShadow::new(px(0.0), px(2.0), gpui_kit::black().opacity(0.18)).blur_radius(px(8.0)),
+        ])
+        .font(style.ui_font.clone())
+        .text_size(px(12.0))
+        .text_color(color)
+        .cursor_pointer()
+        // Shown with the pointer over the block, and always while it says "Copied".
+        .when(!done, |this| {
+            this.opacity(0.0)
+                .group_hover(group, |style| style.opacity(1.0))
+                .hover(move |style| style.text_color(fg).bg(raised).border_color(strong))
+        })
+        .child(Icon::new(icon).size(px(13.0)))
+        .child(SharedString::from(label))
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            *copied.block.borrow_mut() = Some(key.clone());
+            cx.notify(copied.view);
+            let (copied, key) = (copied.clone(), key.clone());
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(COPIED_FOR).await;
+                let mut block = copied.block.borrow_mut();
+                // A later press on another block owns it now.
+                if block.as_ref() == Some(&key) {
+                    *block = None;
+                    drop(block);
+                    cx.update(|cx| cx.notify(copied.view));
+                }
+            })
+            .detach();
+        })
 }
 
 /// A unique id for an element of block `item`.
@@ -586,20 +673,28 @@ fn render_block(block: &Block, item: usize, ids: &mut usize, style: &PreviewStyl
             } else {
                 runs
             };
+            let id = next_id(item, ids);
+            let group = SharedString::from(format!("{id}-group"));
             div()
-                .id(next_id(item, ids))
+                .relative()
                 .mb(px(16.0))
-                .py(px(12.0))
-                .px(px(14.0))
-                .bg(palette.raised)
-                .border_1()
-                .border_color(palette.border)
-                .rounded(px(8.0))
-                .overflow_x_scroll()
-                .text_size(px(CODE_SIZE))
-                .line_height(relative(1.6))
-                .whitespace_nowrap()
-                .child(StyledText::new(shown).with_runs(runs))
+                .group(group.clone())
+                .child(
+                    div()
+                        .id(id.clone())
+                        .py(px(12.0))
+                        .px(px(14.0))
+                        .bg(palette.raised)
+                        .border_1()
+                        .border_color(palette.border)
+                        .rounded(px(8.0))
+                        .overflow_x_scroll()
+                        .text_size(px(CODE_SIZE))
+                        .line_height(relative(1.6))
+                        .whitespace_nowrap()
+                        .child(StyledText::new(shown).with_runs(runs)),
+                )
+                .child(copy_button(id, group, text.clone(), style))
                 .into_any_element()
         }
         BlockKind::Table(table) => {
