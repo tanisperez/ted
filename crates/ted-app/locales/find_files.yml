@@ -49,8 +49,8 @@ _version: 2
   en: "Open files"
   es: "Archivos abiertos"
 "find_files.new_tab":
-  en: "Open results in a new tab"
-  es: "Abrir los resultados en una pestaña nueva"
+  en: "New tab"
+  es: "Pestaña nueva"
 "find_files.open_tab":
   en: "Open in a tab"
   es: "Abrir en una pestaña"
@@ -75,3 +75,18 @@ _version: 2
 "find_files.preview_empty":
   en: "Select a result to see it here"
   es: "Elige un resultado para verlo aquí"
+"find_files.line":
+  en: "line %{line}"
+  es: "línea %{line}"
+"find_files.type_to_search":
+  en: "Type to search in the files"
+  es: "Escribe para buscar en los archivos"
+"find_files.key_choose":
+  en: "choose"
+  es: "elegir"
+"find_files.key_open":
+  en: "open"
+  es: "abrir"
+"find_files.key_close":
+  en: "close"
+  es: "cerrar"

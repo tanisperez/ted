@@ -494,7 +494,7 @@ impl Render for ExplorerView {
 /// The icon of a file of `kind` and its color, as in the design (#108): code in `warning`, text
 /// in `info`, data and configuration in `accent_text`, scripts in `success`, images in `danger`,
 /// the rest in `fg_subtle`.
-fn file_icon(kind: FileKind, palette: &Palette) -> (IconName, Hsla) {
+pub(crate) fn file_icon(kind: FileKind, palette: &Palette) -> (IconName, Hsla) {
     match kind {
         FileKind::Code => (IconName::FileCode, palette.warning),
         FileKind::Web => (IconName::FileCode, palette.warning),

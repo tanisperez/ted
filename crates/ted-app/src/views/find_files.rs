@@ -1,14 +1,20 @@
 //! The Find in files window (`Ctrl+Shift+F`) and Replace in files (`Ctrl+Shift+R`), from the
-//! 0.5.0 design: a floating window over the editor, without dimming it, that can be dragged by its
-//! header and pinned. At the top the title, the summary, the file mask and the pin; then the
-//! query with its toggles (match case, whole words, regular expression), the replacement with
-//! preserve case, and the scope (the folder, a directory or the open files). Below, the matches
-//! line by line, and the preview of the selected one with the lines around it. Replace shows each
-//! change before it is made: the old text struck through and the new one in green.
+//! 0.9.0 design: a floating window over the editor, without dimming it, that can be dragged by its
+//! header and pinned. At the top the title, the summary, the pin and the close button; then the
+//! query with its toggles (match case, whole words, regular expression) and the replacement with
+//! preserve case; then the scope (the folder, a directory or the open files) and the file mask.
+//! Below, the matches grouped by file (a file row folds its matches away), the preview of the
+//! selected one with the lines around it, and the keys in the footer. Replace shows each change
+//! before it is made: the old text struck through and the new one in green.
+//!
+//! The window never leaves the app's window: a drag stops at its edges, and a smaller window
+//! pushes it back in. A double click on the header puts it back in its place. Its height follows
+//! the results, up to the room left in the window.
 //!
 //! Enter opens the selected match in its file and closes the window (unless pinned); `Ctrl+Enter`
-//! leaves the results in a tab (`views/find_results.rs`); the arrows move through the results
-//! while the query has the focus; Escape closes it. A click outside closes it too, unless pinned.
+//! leaves the results in a tab (`views/find_results.rs`); the arrows and Page Up and Down move
+//! through the matches while the query has the focus; Escape closes it. A click outside closes it
+//! too, unless pinned.
 //!
 //! The search runs in the background, a batch of files at a time, a short while after the last
 //! key. The files open in tabs are searched in their buffers, unsaved changes included. The
@@ -16,8 +22,10 @@
 //! `ted_workspace::find_files`. The app opens the results and does the replacing
 //! ([`FindFilesEvent`]).
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -32,10 +40,14 @@ use ted_workspace::{ExplorerFilter, FileMask, find_lines, index_files, read_text
 use telaio_text::{Buffer, SearchQuery};
 use telaio_ui::components::{CheckState, PrimaryButton, SecondaryButton, TriCheckbox};
 
-use crate::state::find_files::{FileResult, FindFiles, MAX_MATCHES, Scope, row_parts};
+use super::explorer::file_icon;
+use crate::state::file_icon::file_kind;
+use crate::state::find_files::{
+    FileResult, FindFiles, MAX_MATCHES, Row, Scope, list_height, place, row_parts, window_width,
+};
 use crate::theme::PaletteExt;
 use crate::theme::metrics::{
-    FIND_FILES_LIST_HEIGHT, FIND_FILES_ROW_HEIGHT, FIND_FILES_TOP, FIND_FILES_WIDTH, RADIUS_DIALOG,
+    FIND_FILES_ROW_HEIGHT, FIND_FILES_TOP, FIND_FILES_WIDTH, RADIUS_DIALOG,
 };
 
 use telaio_editor::views::field::Field;
@@ -54,6 +66,10 @@ actions!(
         NextResult,
         /// Selects the previous result (Up in the query).
         PreviousResult,
+        /// Selects the result a page below (Page Down in the query).
+        NextPage,
+        /// Selects the result a page above (Page Up in the query).
+        PreviousPage,
     ]
 );
 
@@ -67,6 +83,24 @@ const BATCH_FILES: usize = 64;
 const BATCH_TIME: Duration = Duration::from_millis(30);
 /// The most files of a folder listed for the search.
 const MAX_FILES: usize = 200_000;
+
+/// Heights of the parts of the window, in pixels, borders included: the list's room is what the
+/// window has left once these are taken.
+const HEADER_HEIGHT: f32 = 44.0;
+const FIELD_HEIGHT: f32 = 32.0;
+const FIELD_GAP: f32 = 6.0;
+/// The scope and the mask, with the space around them.
+const TOOLBAR_HEIGHT: f32 = 44.0;
+/// Space above and below the rows of the list.
+const LIST_PADDING: f32 = 4.0;
+const PREVIEW_HEADER_HEIGHT: f32 = 30.0;
+const PREVIEW_LINE_HEIGHT: f32 = 21.0;
+/// The lines around a match the preview shows.
+const PREVIEW_LINES: f32 = 5.0;
+const PREVIEW_PADDING: f32 = 6.0;
+const FOOTER_HEIGHT: f32 = 44.0;
+/// The message shown instead of the list and the preview (no search, no results, searching).
+const MESSAGE_HEIGHT: f32 = 78.0;
 
 /// Registers the window's key bindings.
 pub fn bind_keys(cx: &mut App) {
@@ -88,6 +122,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", CloseFindFiles, Some("FindFiles > Input")),
         KeyBinding::new("down", NextResult, Some("FindFiles > Input")),
         KeyBinding::new("up", PreviousResult, Some("FindFiles > Input")),
+        KeyBinding::new("pagedown", NextPage, Some("FindFiles > Input")),
+        KeyBinding::new("pageup", PreviousPage, Some("FindFiles > Input")),
     ]);
 }
 
@@ -131,10 +167,19 @@ pub struct FindFilesView {
     mask_input: Entity<InputState>,
     list_scroll: UniformListScrollHandle,
     focus_handle: FocusHandle,
-    /// How far the window was dragged from its place.
-    offset: Point<Pixels>,
-    /// While the header is dragged: the pointer's distance from the offset.
+    /// Where the window was dragged to (its top left corner in the app's window), `None` for
+    /// its own place. Kept for the session, and pushed inside the window when shown.
+    origin: Option<Point<Pixels>>,
+    /// Where the window was drawn last, inside the app's window.
+    placed: Point<Pixels>,
+    /// While the header is dragged: the pointer's distance from the window's corner.
     grab: Option<Point<Pixels>>,
+    /// The pointer moved the window since the header was pressed.
+    dragged: bool,
+    /// The area the window moves in (the app's window), as painted last.
+    area: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// How many rows the list showed last, for Page Up and Page Down.
+    page_rows: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -188,8 +233,12 @@ impl FindFilesView {
             mask_input,
             list_scroll: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle(),
-            offset: Point::default(),
+            origin: None,
+            placed: Point::default(),
             grab: None,
+            dragged: false,
+            area: Rc::new(Cell::new(None)),
+            page_rows: 10,
             _subscriptions: subscriptions,
         }
     }
@@ -311,10 +360,25 @@ impl FindFilesView {
 
     fn select_by(&mut self, delta: isize, cx: &mut Context<Self>) {
         self.state.select_by(delta);
+        self.reveal_selected();
+        cx.notify();
+    }
+
+    /// Scrolls the list so the selected row shows, with its file row when it is the first match.
+    fn reveal_selected(&mut self) {
         if let Some(row) = self.state.selected {
+            let row = match self.state.row(row.saturating_sub(1)) {
+                Some(Row::File(_)) => row - 1,
+                _ => row,
+            };
             self.list_scroll
                 .scroll_to_item(row, ScrollStrategy::Nearest);
         }
+    }
+
+    /// A click on a file row: folds or unfolds its matches.
+    fn toggle_file(&mut self, file: u32, cx: &mut Context<Self>) {
+        self.state.toggle_file(file);
         cx.notify();
     }
 
@@ -525,24 +589,91 @@ impl Render for FindFilesView {
         let mono = cx.theme().mono_font_family.clone();
         let hover = palette.hover;
 
+        // The size and the place of the window, from the area it moves in.
+        let area = self
+            .area
+            .get()
+            .map(|bounds| bounds.size)
+            .unwrap_or_else(|| window.viewport_size());
+        let (area_width, area_height) = (f32::from(area.width), f32::from(area.height));
+        let rows = self.state.row_count();
+        let fields_height = match replace {
+            true => 2.0 * FIELD_HEIGHT + FIELD_GAP,
+            false => FIELD_HEIGHT,
+        };
+        let top_part = 2.0 + HEADER_HEIGHT + fields_height + TOOLBAR_HEIGHT;
+        let preview_height = 1.0
+            + PREVIEW_HEADER_HEIGHT
+            + PREVIEW_LINE_HEIGHT * PREVIEW_LINES
+            + 2.0 * PREVIEW_PADDING;
+        let list_rows_height = match rows {
+            0 => 0.0,
+            _ => list_height(
+                rows,
+                FIND_FILES_ROW_HEIGHT,
+                2.0 * LIST_PADDING + 1.0,
+                area_height,
+                FIND_FILES_TOP,
+                top_part + preview_height + FOOTER_HEIGHT,
+            ),
+        };
+        let height = match rows {
+            0 => top_part + 1.0 + MESSAGE_HEIGHT + FOOTER_HEIGHT,
+            _ => top_part + list_rows_height + preview_height + FOOTER_HEIGHT,
+        };
+        let width = window_width(FIND_FILES_WIDTH, area_width);
+        let (x, y) = place(
+            self.origin
+                .map(|origin| (f32::from(origin.x), f32::from(origin.y))),
+            (width, height),
+            (area_width, area_height),
+            FIND_FILES_TOP,
+        );
+        self.placed = point(px(x), px(y));
+        self.page_rows =
+            (((list_rows_height - 2.0 * LIST_PADDING) / FIND_FILES_ROW_HEIGHT) as usize).max(1);
+
         let header = h_flex()
             .id("find-files-header")
+            .flex_none()
+            .h(px(HEADER_HEIGHT))
             .items_center()
             .gap(px(10.0))
-            .pt(px(12.0))
-            .pb(px(8.0))
             .pl(px(16.0))
-            .pr(px(12.0))
+            .pr(px(10.0))
             .cursor_move()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    this.grab = Some(event.position - this.offset);
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    match event.click_count {
+                        // A double click puts the window back in its place, and the focus
+                        // back in the query once the click is over.
+                        2.. => {
+                            this.origin = None;
+                            cx.defer_in(window, |this, window, cx| {
+                                this.query_input
+                                    .update(cx, |input, cx| input.focus(window, cx));
+                            });
+                        }
+                        _ => {
+                            this.grab = Some(event.position - this.placed);
+                            this.dragged = false;
+                        }
+                    }
                     cx.notify();
                 }),
             )
             .child(
+                Icon::new(match replace {
+                    true => IconName::Replace,
+                    false => IconName::Search,
+                })
+                .size(px(14.0))
+                .text_color(palette.fg_muted),
+            )
+            .child(
                 div()
+                    .flex_none()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(match replace {
                         true => t!("find_files.title_replace"),
@@ -551,32 +682,21 @@ impl Render for FindFilesView {
             )
             .child(
                 div()
+                    .min_w_0()
+                    .truncate()
                     .text_size(px(12.0))
                     .text_color(if self.state.invalid.is_some() {
                         palette.danger
                     } else {
-                        palette.fg_subtle
+                        palette.fg_muted
                     })
                     .child(self.state.summary()),
             )
             .child(div().flex_1())
             .child(
                 div()
-                    .id("find-files-mask")
-                    .w(px(170.0))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .tooltip(|window, cx| {
-                        Tooltip::new(SharedString::from(t!("find_files.mask_tooltip")))
-                            .build(window, cx)
-                    })
-                    .child(
-                        h_flex()
-                            .child(Field::new(&self.mask_input, 26.0, 12.0).icon(IconName::Funnel)),
-                    ),
-            )
-            .child(
-                div()
                     .id("find-files-pin")
+                    .flex_none()
                     .size(px(26.0))
                     .flex()
                     .items_center()
@@ -607,6 +727,7 @@ impl Render for FindFilesView {
             .child(
                 div()
                     .id("find-files-close")
+                    .flex_none()
                     .size(px(26.0))
                     .flex()
                     .items_center()
@@ -624,8 +745,8 @@ impl Render for FindFilesView {
             );
 
         let options = self.state.options;
-        let query_field = Field::new(&self.query_input, 32.0, 13.0)
-            .icon(IconName::Search)
+        let query_field = Field::new(&self.query_input, FIELD_HEIGHT, 13.0)
+            .invalid(self.state.invalid.is_some())
             .suffix(
                 toggle(
                     "find-files-case",
@@ -666,42 +787,48 @@ impl Render for FindFilesView {
                 })),
             );
         let replace_field = replace.then(|| {
-            Field::new(&self.replace_input, 32.0, 13.0)
-                .icon(IconName::Replace)
-                .suffix(
-                    toggle(
-                        "find-files-preserve-case",
-                        IconName::CaseUpper,
-                        t!("find.preserve_case").into(),
-                        &[],
-                        self.state.preserve_case,
-                        cx,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.state.preserve_case = !this.state.preserve_case;
-                        cx.notify();
-                    })),
+            Field::new(&self.replace_input, FIELD_HEIGHT, 13.0).suffix(
+                toggle(
+                    "find-files-preserve-case",
+                    IconName::CaseUpper,
+                    t!("find.preserve_case").into(),
+                    &[],
+                    self.state.preserve_case,
+                    cx,
                 )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.state.preserve_case = !this.state.preserve_case;
+                    cx.notify();
+                })),
+            )
         });
         let fields = v_flex()
-            .gap(px(6.0))
+            .flex_none()
+            .gap(px(FIELD_GAP))
             .px(px(12.0))
             .child(h_flex().child(query_field))
             .children(replace_field.map(|field| h_flex().child(field)));
 
-        let scope_item = |id: &'static str, label: SharedString, on: bool| {
-            div()
+        let scope_item = |id: &'static str, icon: IconName, label: SharedString, on: bool| {
+            h_flex()
                 .id(id)
-                .h(px(24.0))
-                .flex()
+                .flex_none()
+                .h(px(20.0))
                 .items_center()
+                .gap(px(6.0))
                 .px(px(10.0))
-                .rounded(px(6.0))
-                .text_size(px(12.5))
+                .rounded(px(5.0))
+                .border_1()
                 .cursor_pointer()
                 .text_color(if on { palette.fg } else { palette.fg_muted })
-                .when(on, |item| item.bg(palette.raised))
-                .when(!on, |item| item.hover(move |style| style.bg(hover)))
+                .when(on, |item| {
+                    item.bg(palette.raised).border_color(palette.border_strong)
+                })
+                .when(!on, |item| {
+                    item.border_color(gpui::transparent_black())
+                        .hover(move |style| style.bg(hover))
+                })
+                .child(Icon::new(icon).size(px(12.0)))
                 .child(label)
         };
         let directory_label: SharedString = match &self.state.scope {
@@ -712,25 +839,43 @@ impl Render for FindFilesView {
                 .into(),
             _ => t!("find_files.scope_directory").into(),
         };
+        let folder_label: SharedString = self
+            .root
+            .as_ref()
+            .and_then(|root| root.file_name())
+            .map(|name| name.to_string_lossy().into_owned().into())
+            .unwrap_or_else(|| t!("find_files.scope_folder").into());
         let has_folder = self.root.is_some();
         let scopes = h_flex()
+            .flex_none()
+            .h(px(26.0))
             .items_center()
             .gap(px(2.0))
-            .px(px(12.0))
-            .py(px(8.0))
+            .p(px(2.0))
+            .rounded(px(7.0))
+            .bg(palette.surface)
+            .border_1()
+            .border_color(palette.border)
+            .text_size(px(12.5))
             .when(has_folder, |row| {
                 row.child(
                     scope_item(
                         "find-files-scope-folder",
-                        t!("find_files.scope_folder").into(),
+                        IconName::Folder,
+                        folder_label,
                         self.state.scope == Scope::Folder,
                     )
+                    .tooltip(|window, cx| {
+                        Tooltip::new(SharedString::from(t!("find_files.scope_folder")))
+                            .build(window, cx)
+                    })
                     .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Folder, cx))),
                 )
             })
             .child(
                 scope_item(
                     "find-files-scope-directory",
+                    IconName::FolderSearch,
                     directory_label,
                     matches!(self.state.scope, Scope::Directory(_)),
                 )
@@ -739,38 +884,90 @@ impl Render for FindFilesView {
             .child(
                 scope_item(
                     "find-files-scope-open",
+                    IconName::FileText,
                     t!("find_files.scope_open").into(),
                     self.state.scope == Scope::OpenFiles,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::OpenFiles, cx))),
             );
-
-        let rows = self.state.row_count();
-        let list = uniform_list(
-            "find-files-rows",
-            rows,
-            cx.processor(|view, range: std::ops::Range<usize>, _window, cx| {
-                range.map(|row| view.render_row(row, cx)).collect()
-            }),
-        )
-        .track_scroll(&self.list_scroll)
-        .size_full();
-        let results = div()
-            .h(px(FIND_FILES_LIST_HEIGHT))
-            .border_t_1()
-            .border_color(palette.border)
-            .py(px(4.0))
-            .child(list);
-
-        let preview = self.render_preview(&mono, cx);
-
-        let footer = h_flex()
+        let toolbar = h_flex()
+            .flex_none()
+            .h(px(TOOLBAR_HEIGHT))
             .items_center()
             .gap(px(10.0))
-            .px(px(16.0))
-            .py(px(10.0))
+            .px(px(12.0))
+            .pt(px(8.0))
+            .pb(px(10.0))
+            .child(scopes)
+            .child(div().flex_1())
+            .child(
+                div()
+                    .id("find-files-mask")
+                    .flex_none()
+                    .w(px(240.0))
+                    .tooltip(|window, cx| {
+                        Tooltip::new(SharedString::from(t!("find_files.mask_tooltip")))
+                            .build(window, cx)
+                    })
+                    .child(
+                        h_flex()
+                            .child(Field::new(&self.mask_input, 26.0, 12.0).icon(IconName::Funnel)),
+                    ),
+            );
+
+        let body = match rows {
+            0 => self.render_message(cx).into_any_element(),
+            _ => {
+                let list = uniform_list(
+                    "find-files-rows",
+                    rows,
+                    cx.processor(|view, range: std::ops::Range<usize>, _window, cx| {
+                        range.map(|row| view.render_row(row, cx)).collect()
+                    }),
+                )
+                .track_scroll(&self.list_scroll)
+                .size_full();
+                v_flex()
+                    .child(
+                        div()
+                            .h(px(list_rows_height))
+                            .border_t_1()
+                            .border_color(palette.border)
+                            .py(px(LIST_PADDING))
+                            .child(list),
+                    )
+                    .child(self.render_preview(&mono, cx))
+                    .into_any_element()
+            }
+        };
+
+        let footer = h_flex()
+            .flex_none()
+            .h(px(FOOTER_HEIGHT))
+            .items_center()
+            .gap(px(14.0))
+            .pl(px(16.0))
+            .pr(px(12.0))
             .border_t_1()
             .border_color(palette.border)
+            .text_size(px(12.0))
+            .text_color(palette.fg_muted)
+            .child(key_hint(
+                &["\u{2191}", "\u{2193}"],
+                t!("find_files.key_choose").into(),
+                &palette,
+            ))
+            .child(key_hint(
+                &[ENTER_KEY],
+                t!("find_files.key_open").into(),
+                &palette,
+            ))
+            .child(key_hint(
+                &["Esc"],
+                t!("find_files.key_close").into(),
+                &palette,
+            ))
+            .child(div().flex_1())
             .child(
                 TriCheckbox::new(
                     "find-files-new-tab",
@@ -786,7 +983,6 @@ impl Render for FindFilesView {
                     cx.notify();
                 })),
             )
-            .child(div().flex_1())
             .map(|footer| match replace {
                 true => footer
                     .child(
@@ -809,19 +1005,13 @@ impl Render for FindFilesView {
                         .disabled(self.state.match_count() == 0)
                         .on_click(cx.listener(|this, _, _, cx| this.replace_all(cx))),
                     ),
-                false => footer
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(palette.fg_subtle)
-                            .child(OPEN_TAB_HINT),
-                    )
-                    .child(
-                        SecondaryButton::new("find-files-open-tab", t!("find_files.open_tab"))
-                            .height(28.0)
-                            .disabled(self.state.files().is_empty())
-                            .on_click(cx.listener(|this, _, _, cx| this.open_tab(cx))),
-                    ),
+                false => footer.child(
+                    SecondaryButton::new("find-files-open-tab", t!("find_files.open_tab"))
+                        .height(28.0)
+                        .key_hint(OPEN_TAB_HINT)
+                        .disabled(self.state.files().is_empty())
+                        .on_click(cx.listener(|this, _, _, cx| this.open_tab(cx))),
+                ),
             });
 
         let panel = v_flex()
@@ -829,11 +1019,10 @@ impl Render for FindFilesView {
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
             .occlude()
-            .relative()
-            .left(self.offset.x)
-            .top(self.offset.y)
-            .w(px(FIND_FILES_WIDTH))
-            .max_w_full()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(width))
             .bg(palette.overlay)
             .border_1()
             .border_color(palette.border_strong)
@@ -844,6 +1033,14 @@ impl Render for FindFilesView {
             .on_action(cx.listener(|this, _: &CloseFindFiles, _, cx| this.close(cx)))
             .on_action(cx.listener(|this, _: &NextResult, _, cx| this.select_by(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousResult, _, cx| this.select_by(-1, cx)))
+            .on_action(cx.listener(|this, _: &NextPage, _, cx| {
+                let page = this.page_rows as isize;
+                this.select_by(page, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PreviousPage, _, cx| {
+                let page = this.page_rows as isize;
+                this.select_by(-page, cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleCase, _, cx| {
                 this.toggle_option(|options| options.case_sensitive ^= true, cx)
             }))
@@ -860,45 +1057,108 @@ impl Render for FindFilesView {
             }))
             .child(header)
             .child(fields)
-            .child(scopes)
-            .child(results)
-            .child(preview)
+            .child(toolbar)
+            .child(body)
             .child(footer);
 
-        let row = h_flex()
-            .absolute()
-            .top(px(FIND_FILES_TOP))
-            .left_0()
-            .right_0()
-            .justify_center()
-            .child(panel);
-        let _ = window;
-        // While the header is dragged, a layer over the whole window follows the pointer.
-        match self.grab {
-            Some(_) => div()
+        // Measures the area the window moves in, and draws again when it changed size.
+        let measured = Rc::clone(&self.area);
+        let view = cx.entity_id();
+        let measure = canvas(
+            move |bounds, _, cx| {
+                if measured.get() != Some(bounds) {
+                    measured.set(Some(bounds));
+                    cx.notify(view);
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+
+        // While the header is dragged, a layer over everything, the window included, follows
+        // the pointer: under the window it would miss the moves the window covers.
+        let drag = self.grab.is_some().then(|| {
+            div()
+                .id("find-files-drag")
                 .absolute()
                 .inset_0()
                 .occlude()
                 .cursor_move()
                 .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                     if let Some(grab) = this.grab {
-                        this.offset = event.position - grab;
-                        cx.notify();
+                        let origin = event.position - grab;
+                        if origin != this.placed {
+                            this.origin = Some(origin);
+                            this.dragged = true;
+                            cx.notify();
+                        }
                     }
                 }))
+                // The second press of a double click on the header lands here.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                        if event.click_count >= 2 {
+                            this.origin = None;
+                            this.dragged = false;
+                            cx.notify();
+                        }
+                    }),
+                )
                 .on_mouse_up(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
+                    cx.listener(|this, _, window, cx| {
                         this.grab = None;
+                        // Keeps where it was drawn, inside the window, not where the pointer
+                        // went past the edge. A click that did not move it changes nothing.
+                        if std::mem::take(&mut this.dragged) {
+                            this.origin = Some(this.placed);
+                        }
+                        // The keys (arrows, Enter, Escape) keep working after a drag.
+                        this.query_input
+                            .update(cx, |input, cx| input.focus(window, cx));
                         cx.notify();
                     }),
                 )
-                .child(row)
-                .into_any_element(),
-            None => row.into_any_element(),
-        }
+        });
+        div()
+            .absolute()
+            .inset_0()
+            .child(measure)
+            .child(panel)
+            .children(drag)
     }
 }
+
+/// A key and what it does, for the footer: `[↑] [↓] choose`.
+fn key_hint(keys: &[&str], label: SharedString, palette: &crate::theme::Palette) -> Div {
+    h_flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.0))
+        .children(keys.iter().map(|key| {
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .min_w(px(16.0))
+                .h(px(16.0))
+                .px(px(4.0))
+                .border_1()
+                .border_color(palette.border_strong)
+                .rounded(px(4.0))
+                .text_size(px(10.5))
+                .child(key.to_string())
+        }))
+        .child(label)
+}
+
+/// The Enter key, as the footer shows it.
+#[cfg(target_os = "macos")]
+const ENTER_KEY: &str = "\u{21b5}";
+#[cfg(not(target_os = "macos"))]
+const ENTER_KEY: &str = "Enter";
 
 /// The key that leaves the results in a tab, as the footer shows it.
 #[cfg(target_os = "macos")]
@@ -907,70 +1167,151 @@ const OPEN_TAB_HINT: &str = "\u{2318}\u{21b5}";
 const OPEN_TAB_HINT: &str = "Ctrl+Enter";
 
 impl FindFilesView {
-    /// One row of the results: the line of the match, its file and its line number.
+    /// One row of the results: a file (its icon, name, folder and count, a click folds it), or a
+    /// match (its line number and its line).
     fn render_row(&self, row: usize, cx: &mut Context<Self>) -> AnyElement {
         let palette = cx.palette();
-        let Some((file, matched)) = self.state.row(row) else {
-            return div().h(px(FIND_FILES_ROW_HEIGHT)).into_any_element();
-        };
-        let selected = self.state.selected == Some(row);
-        let replacement = self.preview_replacement(&matched.text[matched.range.clone()], cx);
-        let text = match_text(
-            &matched.text,
-            &matched.range,
-            true,
-            replacement.as_deref(),
-            selected,
-            &palette,
-        );
         let hover = palette.hover;
-        h_flex()
-            .id(("find-files-row", row))
-            .w_full()
-            .h(px(FIND_FILES_ROW_HEIGHT))
-            .items_center()
-            .gap(px(16.0))
-            .px(px(16.0))
-            .cursor_pointer()
-            .when(selected, |row| row.bg(palette.accent_subtle))
-            .when(!selected, |row| row.hover(move |style| style.bg(hover)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(px(12.5))
-                    .child(text),
-            )
-            .child(
+        match self.state.row(row) {
+            Some(Row::File(index)) => {
+                let Some(file) = self.state.files().get(index as usize) else {
+                    return div().h(px(FIND_FILES_ROW_HEIGHT)).into_any_element();
+                };
+                let (icon, color) = file_icon(file_kind(file.name()), &palette);
+                let collapsed = self.state.is_collapsed(index);
                 h_flex()
-                    .flex_none()
-                    .gap(px(6.0))
-                    .text_size(px(12.0))
+                    .id(("find-files-file", row))
+                    .w_full()
+                    .h(px(FIND_FILES_ROW_HEIGHT))
+                    .items_center()
+                    .gap(px(8.0))
+                    .px(px(16.0))
+                    .text_size(px(12.5))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .child(
+                        Icon::new(match collapsed {
+                            true => IconName::ChevronRight,
+                            false => IconName::ChevronDown,
+                        })
+                        .size(px(12.0))
+                        .text_color(palette.fg_subtle),
+                    )
+                    .child(Icon::new(icon).size(px(13.0)).text_color(color))
                     .child(
                         div()
-                            .text_color(palette.fg_muted)
+                            .flex_none()
+                            .font_weight(FontWeight::MEDIUM)
                             .child(file.name().to_string()),
                     )
                     .child(
                         div()
-                            .text_color(palette.fg_subtle)
-                            .font_family(cx.theme().mono_font_family.clone())
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.0))
+                            .text_color(palette.fg_muted)
+                            .child(file.dir().to_string()),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(11.5))
+                            .text_color(palette.fg_muted)
+                            .child(telaio_app::number::format_integer(file.matches.len() as u64)),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.toggle_file(index, cx);
+                        this.query_input
+                            .update(cx, |input, cx| input.focus(window, cx));
+                    }))
+                    .into_any_element()
+            }
+            Some(Row::Match(..)) => {
+                let Some((_, matched)) = self.state.match_at(row) else {
+                    return div().h(px(FIND_FILES_ROW_HEIGHT)).into_any_element();
+                };
+                let selected = self.state.selected == Some(row);
+                let replacement =
+                    self.preview_replacement(&matched.text[matched.range.clone()], cx);
+                let text = match_text(
+                    &matched.text,
+                    &matched.range,
+                    true,
+                    replacement.as_deref(),
+                    selected,
+                    &palette,
+                );
+                h_flex()
+                    .id(("find-files-row", row))
+                    .relative()
+                    .w_full()
+                    .h(px(FIND_FILES_ROW_HEIGHT))
+                    .items_center()
+                    .gap(px(12.0))
+                    .pl(px(40.0))
+                    .pr(px(16.0))
+                    .cursor_pointer()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_size(px(12.5))
+                    .when(selected, |row| {
+                        row.bg(palette.accent_subtle).child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top_0()
+                                .bottom_0()
+                                .w(px(2.0))
+                                .bg(palette.accent),
+                        )
+                    })
+                    .when(!selected, |row| row.hover(move |style| style.bg(hover)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .min_w(px(36.0))
+                            .text_right()
+                            .text_color(palette.fg_muted)
                             .child((matched.line + 1).to_string()),
-                    ),
-            )
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                this.state.selected = Some(row);
-                // The keys (arrows, Enter, Escape) keep working after a click.
-                this.query_input
-                    .update(cx, |input, cx| input.focus(window, cx));
-                cx.notify();
-                if event.click_count() > 1 {
-                    this.open_selected(window, cx);
-                }
-            }))
-            .into_any_element()
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(text))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        this.state.selected = Some(row);
+                        // The keys (arrows, Enter, Escape) keep working after a click.
+                        this.query_input
+                            .update(cx, |input, cx| input.focus(window, cx));
+                        cx.notify();
+                        if event.click_count() > 1 {
+                            this.open_selected(window, cx);
+                        }
+                    }))
+                    .into_any_element()
+            }
+            None => div().h(px(FIND_FILES_ROW_HEIGHT)).into_any_element(),
+        }
+    }
+
+    /// What shows instead of the list when there is none: searching, no results, or how to start.
+    fn render_message(&self, cx: &mut Context<Self>) -> Div {
+        let palette = cx.palette();
+        let (icon, text) = if self.state.searching {
+            (Some(IconName::LoaderCircle), t!("find_files.searching"))
+        } else if self.state.query.is_some() || self.state.invalid.is_some() {
+            (None, t!("find.no_results"))
+        } else {
+            (None, t!("find_files.type_to_search"))
+        };
+        h_flex()
+            .h(px(1.0 + MESSAGE_HEIGHT))
+            .items_center()
+            .justify_center()
+            .gap(px(8.0))
+            .border_t_1()
+            .border_color(palette.border)
+            .text_size(px(12.0))
+            .text_color(palette.fg_muted)
+            .children(icon.map(|icon| Icon::new(icon).size(px(14.0))))
+            .child(text)
     }
 
     /// The replacement of `matched` while Replace in files shows, for the preview of the change.
@@ -987,7 +1328,10 @@ impl FindFilesView {
         let palette = cx.palette();
         let Some((file, matched)) = self.state.current() else {
             return div()
-                .h(px(30.0 + 21.0 * 5.0 + 12.0))
+                .h(px(1.0
+                    + PREVIEW_HEADER_HEIGHT
+                    + PREVIEW_LINE_HEIGHT * PREVIEW_LINES
+                    + 2.0 * PREVIEW_PADDING))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1014,7 +1358,7 @@ impl FindFilesView {
                 false => StyledText::new(text.clone()).into_any_element(),
             };
             h_flex()
-                .h(px(21.0))
+                .h(px(PREVIEW_LINE_HEIGHT))
                 .when(current, |line| line.bg(palette.hover))
                 .child(
                     div()
@@ -1034,7 +1378,7 @@ impl FindFilesView {
         v_flex()
             .child(
                 h_flex()
-                    .h(px(30.0))
+                    .h(px(1.0 + PREVIEW_HEADER_HEIGHT))
                     .items_center()
                     .gap(px(8.0))
                     .px(px(16.0))
@@ -1044,21 +1388,31 @@ impl FindFilesView {
                     .text_size(px(12.0))
                     .child(
                         div()
+                            .flex_none()
                             .font_weight(FontWeight::MEDIUM)
                             .child(file.name().to_string()),
                     )
                     .child(
                         div()
+                            .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_color(palette.fg_subtle)
+                            .text_color(palette.fg_muted)
                             .child(file.dir().to_string()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(palette.fg_muted)
+                            .child(t!("find_files.line", line = matched.line + 1)),
                     ),
             )
             .child(
                 v_flex()
-                    .h(px(21.0 * 5.0 + 12.0))
-                    .py(px(6.0))
+                    .h(px(
+                        PREVIEW_LINE_HEIGHT * PREVIEW_LINES + 2.0 * PREVIEW_PADDING
+                    ))
+                    .py(px(PREVIEW_PADDING))
                     .bg(palette.bg)
                     .font_family(mono.clone())
                     .text_size(px(12.5))

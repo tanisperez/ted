@@ -5,7 +5,12 @@
 //! of an older one are dropped.
 //!
 //! At most [`MAX_MATCHES`] matches are kept; past them the search stops and the summary says so.
+//!
+//! The list groups the matches by file: a row for each file, which folds its matches away, then a
+//! row for each match. Only match rows can be selected. The size and the place of the window are
+//! worked out here too ([`window_width`], [`list_height`], [`place`]), so they can be tested.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -28,6 +33,15 @@ pub enum Scope {
     Directory(PathBuf),
     /// The documents open in tabs.
     OpenFiles,
+}
+
+/// One row of the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Row {
+    /// The header of a file: an index into [`FindFiles::files`].
+    File(u32),
+    /// A match: the file and the match within it.
+    Match(u32, u32),
 }
 
 /// The matches of one file.
@@ -71,8 +85,13 @@ pub struct FindFiles {
     /// Why the text or the mask is not valid.
     pub invalid: Option<String>,
     results: Vec<FileResult>,
-    /// Each row of the list: (file, match) indices into `results`.
-    rows: Vec<(u32, u32)>,
+    /// The rows of the list, files and their matches.
+    rows: Vec<Row>,
+    /// The files whose matches are folded away.
+    collapsed: HashSet<u32>,
+    /// Every match kept, folded ones included.
+    matches: usize,
+    /// The selected row, always a [`Row::Match`].
     pub selected: Option<usize>,
     /// Bumped by every new search, so the batches of an older one are dropped.
     pub generation: u64,
@@ -88,6 +107,8 @@ impl FindFiles {
         self.generation += 1;
         self.results.clear();
         self.rows.clear();
+        self.collapsed.clear();
+        self.matches = 0;
         self.selected = None;
         self.truncated = false;
         self.invalid = None;
@@ -135,12 +156,17 @@ impl FindFiles {
                 self.truncated = true;
             }
             let index = self.results.len() as u32;
+            self.rows.push(Row::File(index));
             self.rows
-                .extend((0..file.matches.len() as u32).map(|line| (index, line)));
+                .extend((0..file.matches.len() as u32).map(|line| Row::Match(index, line)));
+            self.matches += file.matches.len();
             self.results.push(file);
         }
-        if self.selected.is_none() && !self.rows.is_empty() {
-            self.selected = Some(0);
+        if self.selected.is_none() {
+            self.selected = self
+                .rows
+                .iter()
+                .position(|row| matches!(row, Row::Match(..)));
         }
         MAX_MATCHES - self.match_count()
     }
@@ -153,7 +179,7 @@ impl FindFiles {
     }
 
     pub fn match_count(&self) -> usize {
-        self.rows.len()
+        self.matches
     }
 
     pub fn files(&self) -> &[FileResult] {
@@ -164,26 +190,87 @@ impl FindFiles {
         self.rows.len()
     }
 
-    /// The file and the match of row `row`.
-    pub fn row(&self, row: usize) -> Option<(&FileResult, &LineMatch)> {
-        let (file, line) = *self.rows.get(row)?;
+    pub fn row(&self, row: usize) -> Option<Row> {
+        self.rows.get(row).copied()
+    }
+
+    /// The file and the match of row `row`, when it is a match.
+    pub fn match_at(&self, row: usize) -> Option<(&FileResult, &LineMatch)> {
+        let Row::Match(file, line) = *self.rows.get(row)? else {
+            return None;
+        };
         let file = self.results.get(file as usize)?;
         Some((file, file.matches.get(line as usize)?))
     }
 
     /// The selected row's file and match.
     pub fn current(&self) -> Option<(&FileResult, &LineMatch)> {
-        self.row(self.selected?)
+        self.match_at(self.selected?)
     }
 
-    /// Moves the selection `delta` rows, stopping at the ends.
+    /// Whether the matches of file `file` are folded away.
+    pub fn is_collapsed(&self, file: u32) -> bool {
+        self.collapsed.contains(&file)
+    }
+
+    /// Moves the selection `delta` matches, over the file rows, stopping at the ends.
     pub fn select_by(&mut self, delta: isize) {
-        if self.rows.is_empty() {
-            return;
+        let step = delta.signum();
+        let mut left = delta.unsigned_abs();
+        let mut row = self.selected.map_or(-1, |row| row as isize);
+        let mut found = self.selected;
+        if found.is_none() {
+            // Nothing selected: the first match counts as the first step.
+            left = left.max(1);
         }
-        let last = self.rows.len() as isize - 1;
-        let current = self.selected.map_or(-1, |row| row as isize);
-        self.selected = Some((current + delta).clamp(0, last) as usize);
+        while left > 0 {
+            row += if step == 0 { 1 } else { step };
+            let Some(next) = usize::try_from(row).ok().and_then(|row| self.rows.get(row)) else {
+                break;
+            };
+            if matches!(next, Row::Match(..)) {
+                found = Some(row as usize);
+                left -= 1;
+            }
+        }
+        self.selected = found;
+    }
+
+    /// Folds or unfolds the matches of file `file`. The selection stays on its match, or moves to
+    /// the nearest match left when its file folds.
+    pub fn toggle_file(&mut self, file: u32) {
+        if !self.collapsed.remove(&file) {
+            self.collapsed.insert(file);
+        }
+        let selected = self.selected.and_then(|row| self.row(row));
+        self.rows.clear();
+        for (index, result) in self.results.iter().enumerate() {
+            let index = index as u32;
+            self.rows.push(Row::File(index));
+            if !self.collapsed.contains(&index) {
+                self.rows
+                    .extend((0..result.matches.len() as u32).map(|line| Row::Match(index, line)));
+            }
+        }
+        self.selected = match selected {
+            Some(row) => match self.rows.iter().position(|other| *other == row) {
+                Some(position) => Some(position),
+                None => {
+                    // Its file folded: the next match after the file's row, else the one before.
+                    let header = self.rows.iter().position(|other| *other == Row::File(file));
+                    let after = header.and_then(|header| {
+                        (header..self.rows.len())
+                            .find(|&row| matches!(self.rows[row], Row::Match(..)))
+                    });
+                    after.or_else(|| {
+                        (0..header.unwrap_or(0))
+                            .rev()
+                            .find(|&row| matches!(self.rows[row], Row::Match(..)))
+                    })
+                }
+            },
+            None => None,
+        };
     }
 
     /// The header's summary: `9 matches in 5 files`, `10,000+ matches in 40 files`, `Searching…`,
@@ -214,6 +301,50 @@ impl FindFiles {
             false => summary,
         }
     }
+}
+
+/// Space kept between the Find in files window and the edges of the app's window.
+pub const EDGE: f32 = 8.0;
+/// Space kept at each side of the window when it is narrower than its width.
+pub const SIDE_MARGIN: f32 = 24.0;
+/// Space kept below the window when the list fills the height.
+pub const BOTTOM_MARGIN: f32 = 24.0;
+
+/// The width of the window in an area `area_width` wide: `width`, or less to keep
+/// [`SIDE_MARGIN`] at each side.
+pub fn window_width(width: f32, area_width: f32) -> f32 {
+    width.min(area_width - 2.0 * SIDE_MARGIN).max(0.0)
+}
+
+/// The height of the list: its `rows` of `row_height`, plus `padding`, up to what is left of
+/// `area_height` below `top` once the rest of the window (`fixed`) and [`BOTTOM_MARGIN`] are
+/// taken. Never less than three rows.
+pub fn list_height(
+    rows: usize,
+    row_height: f32,
+    padding: f32,
+    area_height: f32,
+    top: f32,
+    fixed: f32,
+) -> f32 {
+    let wanted = rows as f32 * row_height + padding;
+    let room = area_height - top - fixed - BOTTOM_MARGIN;
+    wanted.min(room.max(3.0 * row_height + padding))
+}
+
+/// The top left corner of a window of `size` in an area of `area` size: where it was dragged
+/// (`origin`), or centered at `top` when `None`. Always kept [`EDGE`] inside the area; when it
+/// does not fit, the top left corner wins, so the header stays in reach.
+pub fn place(
+    origin: Option<(f32, f32)>,
+    size: (f32, f32),
+    area: (f32, f32),
+    top: f32,
+) -> (f32, f32) {
+    let (x, y) = origin.unwrap_or(((area.0 - size.0) / 2.0, top));
+    let x = x.min(area.0 - size.0 - EDGE).max(EDGE);
+    let y = y.min(area.1 - size.1 - EDGE).max(EDGE);
+    (x, y)
 }
 
 /// `text` split for a row: before the match, the match and after it, with the indentation of
@@ -271,16 +402,80 @@ mod tests {
         assert_eq!(find.summary(), "3 matches in 2 files\u{2026}");
         find.finish(generation);
         assert_eq!(find.summary(), "3 matches in 2 files");
-        assert_eq!(find.row_count(), 3);
-        let (first, matched) = find.current().expect("the first row is selected");
+        assert_eq!(find.row_count(), 5);
+        assert_eq!(find.row(0), Some(Row::File(0)));
+        assert_eq!(find.selected, Some(1));
+        let (first, matched) = find.current().expect("the first match is selected");
         assert_eq!(
             (first.name(), first.dir(), matched.line),
             ("a.rs", "src", 0)
         );
-        find.select_by(5);
+        find.select_by(1);
+        assert_eq!(find.selected, Some(2));
+        // The arrows step over the file row of b.rs.
+        find.select_by(1);
+        assert_eq!(find.selected, Some(4));
         assert_eq!(find.current().map(|(file, _)| file.name()), Some("b.rs"));
+        find.select_by(5);
+        assert_eq!(find.selected, Some(4));
         find.select_by(-1);
         assert_eq!(find.current().map(|(_, matched)| matched.line), Some(1));
+        find.select_by(-10);
+        assert_eq!(find.selected, Some(1));
+    }
+
+    #[test]
+    fn folding_a_file_hides_its_matches_and_moves_the_selection() {
+        let (mut find, generation) = searching("find");
+        find.add(generation, vec![file("a.rs", 2), file("b.rs", 1)]);
+        find.select_by(1);
+        assert_eq!(find.selected, Some(2));
+        find.toggle_file(0);
+        assert!(find.is_collapsed(0));
+        assert_eq!(find.row_count(), 3);
+        assert_eq!(find.match_count(), 3);
+        // a.rs folded with its match selected: the selection goes to b.rs.
+        assert_eq!(find.current().map(|(file, _)| file.name()), Some("b.rs"));
+        find.toggle_file(1);
+        assert_eq!(find.selected, None);
+        find.toggle_file(0);
+        assert_eq!(find.row_count(), 4);
+        find.select_by(1);
+        assert_eq!(find.selected, Some(1));
+    }
+
+    #[test]
+    fn the_window_keeps_inside_the_area() {
+        assert_eq!(window_width(860.0, 1400.0), 860.0);
+        assert_eq!(window_width(860.0, 700.0), 652.0);
+        // Centered at the top by default.
+        assert_eq!(
+            place(None, (860.0, 400.0), (1400.0, 900.0), 64.0),
+            (270.0, 64.0)
+        );
+        // Dragged past the bottom right corner: pushed back in.
+        assert_eq!(
+            place(Some((1200.0, 800.0)), (860.0, 400.0), (1400.0, 900.0), 64.0),
+            (532.0, 492.0)
+        );
+        // Dragged past the top left corner.
+        assert_eq!(
+            place(Some((-300.0, -50.0)), (860.0, 400.0), (1400.0, 900.0), 64.0),
+            (8.0, 8.0)
+        );
+        // Taller than the area: the top stays in reach.
+        assert_eq!(
+            place(None, (400.0, 1000.0), (800.0, 600.0), 64.0),
+            (200.0, 8.0)
+        );
+    }
+
+    #[test]
+    fn the_list_grows_with_the_rows_up_to_the_room_left() {
+        assert_eq!(list_height(2, 26.0, 8.0, 900.0, 64.0, 300.0), 60.0);
+        assert_eq!(list_height(100, 26.0, 8.0, 900.0, 64.0, 300.0), 512.0);
+        // A tiny window still shows three rows.
+        assert_eq!(list_height(100, 26.0, 8.0, 300.0, 64.0, 300.0), 86.0);
     }
 
     #[test]
