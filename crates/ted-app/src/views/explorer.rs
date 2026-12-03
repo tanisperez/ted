@@ -17,6 +17,8 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
 use ted_workspace::{ExplorerFilter, FolderWatcher, list_dir, pointless_move};
+
+use super::folder_icon::folder_icon;
 use telaio_ui::components::{IconButton, SectionLabel, TreeRow};
 
 use crate::state::explorer::{ExplorerTree, Listing};
@@ -319,21 +321,46 @@ impl Render for ExplorerView {
                 let selected = view.tree.selected().map(Path::to_path_buf);
                 let root = view.tree.root().to_path_buf();
                 let marks = view.git_marks.clone();
+                // The folder that holds the selection, and its level: its guide stands out.
+                let holder = view.tree.selected().and_then(|selected| {
+                    let depth = view
+                        .tree
+                        .rows()
+                        .iter()
+                        .find(|row| row.path == selected)?
+                        .depth
+                        .checked_sub(1)?;
+                    Some((selected.parent()?.to_path_buf(), depth))
+                });
                 range
                     .filter_map(|index| view.tree.rows().get(index).map(|row| (index, row)))
                     .map(|(index, row)| {
-                        let (icon, icon_color) = match row.folder {
-                            Some(true) => (IconName::FolderOpen, palette.fg_subtle),
-                            Some(false) => (IconName::Folder, palette.fg_subtle),
-                            None => file_icon(file_kind(&row.name), &palette),
+                        let icon = match row.folder {
+                            Some(open) => {
+                                folder_icon(open, palette.accent_text, ICON_SIZE).into_any_element()
+                            }
+                            None => {
+                                let (icon, color) = file_icon(file_kind(&row.name), &palette);
+                                Icon::new(icon)
+                                    .size(px(ICON_SIZE))
+                                    .text_color(color)
+                                    .into_any_element()
+                            }
                         };
+                        let active = holder
+                            .as_ref()
+                            .filter(|(folder, _)| {
+                                row.path != *folder && row.path.starts_with(folder)
+                            })
+                            .map(|(_, depth)| *depth);
                         let path = row.path.clone();
                         let folder = row.folder.is_some();
                         let mut item = TreeRow::new(("row", index), row.name.clone())
                             .depth(row.depth)
                             .selected(selected.as_deref() == Some(row.path.as_path()))
                             .neutral_selection(focused)
-                            .leading(Icon::new(icon).small().text_color(icon_color))
+                            .indent_guides(active)
+                            .leading(icon)
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 window.focus(&view.focus_handle, cx);
                                 view.activate(path.clone(), folder, cx);
@@ -507,6 +534,9 @@ pub(crate) fn file_icon(kind: FileKind, palette: &Palette) -> (IconName, Hsla) {
         FileKind::Other => (IconName::File, palette.fg_subtle),
     }
 }
+
+/// The size of the icons of the explorer's rows (0.9.0 design: 16 px, 14 before).
+const ICON_SIZE: f32 = 16.0;
 
 /// The git status letter of `path` (a row of the explorer of `root`), if it has one.
 fn git_mark(marks: &HashMap<String, char>, root: &Path, path: &Path) -> Option<char> {
