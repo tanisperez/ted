@@ -6439,8 +6439,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-app"
-version = "0.34.1"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.34.1#05823a9ca0f058f3f538069bada526ed0fe5fac4"
+version = "0.35.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.35.0#8d51fac358d7f2592bd7c8b35faa728706188377"
 dependencies = [
  "chrono",
  "dirs 7.0.0",
@@ -6457,8 +6457,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-editor"
-version = "0.34.1"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.34.1#05823a9ca0f058f3f538069bada526ed0fe5fac4"
+version = "0.35.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.35.0#8d51fac358d7f2592bd7c8b35faa728706188377"
 dependencies = [
  "gpui-kit",
  "log",
@@ -6470,8 +6470,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-git"
-version = "0.34.1"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.34.1#05823a9ca0f058f3f538069bada526ed0fe5fac4"
+version = "0.35.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.35.0#8d51fac358d7f2592bd7c8b35faa728706188377"
 dependencies = [
  "dunce",
  "log",
@@ -6480,8 +6480,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-syntax"
-version = "0.34.1"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.34.1#05823a9ca0f058f3f538069bada526ed0fe5fac4"
+version = "0.35.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.35.0#8d51fac358d7f2592bd7c8b35faa728706188377"
 dependencies = [
  "pulldown-cmark",
  "ropey",
@@ -6509,8 +6509,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-text"
-version = "0.34.1"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.34.1#05823a9ca0f058f3f538069bada526ed0fe5fac4"
+version = "0.35.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.35.0#8d51fac358d7f2592bd7c8b35faa728706188377"
 dependencies = [
  "regex",
  "regex-syntax",
@@ -6519,8 +6519,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-ui"
-version = "0.34.1"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.34.1#05823a9ca0f058f3f538069bada526ed0fe5fac4"
+version = "0.35.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.35.0#8d51fac358d7f2592bd7c8b35faa728706188377"
 dependencies = [
  "gpui-kit",
  "rust-i18n",
@@ -6529,8 +6529,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-update"
-version = "0.34.1"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.34.1#05823a9ca0f058f3f538069bada526ed0fe5fac4"
+version = "0.35.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.35.0#8d51fac358d7f2592bd7c8b35faa728706188377"
 dependencies = [
  "dirs 7.0.0",
  "log",
