@@ -55,7 +55,8 @@ jobs:
             echo "No stable release yet, the downloads link to the releases page."
             exit 0
           fi
-          python3 site/docs-src/release_links.py _site "$tag"
+          gh release view "$tag" --json assets -q '.assets[].name' > release-assets.txt
+          python3 site/docs-src/release_links.py _site "$tag" release-assets.txt
 
       - name: Install the repository tools
         if: env.GPG_PRIVATE_KEY != ''
