@@ -19,7 +19,7 @@ use rust_i18n::t;
 use ted_workspace::{ExplorerFilter, FolderWatcher, list_dir, pointless_move};
 
 use super::folder_icon::folder_icon;
-use telaio_ui::components::{IconButton, SectionLabel, TreeRow};
+use telaio_ui::components::{IconButton, TreeRow};
 
 use crate::state::explorer::{ExplorerTree, Listing};
 use crate::state::file_icon::{FileKind, file_kind};
@@ -467,12 +467,22 @@ impl Render for ExplorerView {
                     .px_3()
                     .items_center()
                     .justify_between()
-                    .child(SectionLabel::new(root_name))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(HEADER_NAME_SIZE))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.fg_muted)
+                            .child(root_name),
+                    )
                     .child(
                         h_flex()
                             .gap(px(2.0))
                             .child(
                                 IconButton::new("reveal-active", IconName::LocateFixed)
+                                    .icon_size(HEADER_ICON_SIZE)
+                                    .box_size(HEADER_BUTTON_SIZE)
                                     .tooltip(t!("explorer.reveal_active"))
                                     .on_click(cx.listener(|_, _, _, cx| {
                                         cx.emit(ExplorerEvent::RevealActive)
@@ -480,11 +490,15 @@ impl Render for ExplorerView {
                             )
                             .child(
                                 IconButton::new("reload", IconName::RefreshCw)
+                                    .icon_size(HEADER_ICON_SIZE)
+                                    .box_size(HEADER_BUTTON_SIZE)
                                     .tooltip(t!("explorer.reload"))
                                     .on_click(cx.listener(|view, _, _, cx| view.reload(cx))),
                             )
                             .child(
                                 IconButton::new("collapse-all", IconName::ListChevronsDownUp)
+                                    .icon_size(HEADER_ICON_SIZE)
+                                    .box_size(HEADER_BUTTON_SIZE)
                                     .tooltip(t!("explorer.collapse_all"))
                                     .on_click(cx.listener(|view, _, _, cx| view.collapse_all(cx))),
                             ),
@@ -535,8 +549,13 @@ pub(crate) fn file_icon(kind: FileKind, palette: &Palette) -> (IconName, Hsla) {
     }
 }
 
-/// The size of the icons of the explorer's rows (0.9.0 design: 16 px, 14 before).
-const ICON_SIZE: f32 = 16.0;
+/// The size of the icons of the explorer's rows (1.0.0 design: 18 px, 16 before).
+const ICON_SIZE: f32 = 18.0;
+/// The icons of the header's buttons and the square around them (1.0.0 design, #134).
+const HEADER_ICON_SIZE: f32 = 16.0;
+const HEADER_BUTTON_SIZE: f32 = 26.0;
+/// The size of the folder's name in the header (1.0.0 design: 13 px, 11 before).
+const HEADER_NAME_SIZE: f32 = 13.0;
 
 /// The git status letter of `path` (a row of the explorer of `root`), if it has one.
 fn git_mark(marks: &HashMap<String, char>, root: &Path, path: &Path) -> Option<char> {
