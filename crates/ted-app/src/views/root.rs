@@ -182,6 +182,8 @@ pub struct AppView {
     pub(crate) settings_category: SettingsCategory,
     /// The exclude patterns field of the Settings modal, made when it opens.
     pub(crate) exclude_input: Option<Entity<InputState>>,
+    /// The custom occurrences color field of Settings, while it is open (#133).
+    pub(crate) occurrences_input: Option<Entity<InputState>>,
     /// The git executable select of the Settings modal, made when it opens.
     pub(crate) git_select: Option<(telaio_ui::components::SelectHandle, Subscription)>,
     /// The scroll of the empty state, for its scrollbar.
@@ -284,6 +286,7 @@ impl AppView {
             closing: false,
             settings_category: SettingsCategory::default(),
             exclude_input: None,
+            occurrences_input: None,
             git_select: None,
             welcome_scroll: ScrollHandle::new(),
             git: GitState::default(),

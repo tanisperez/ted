@@ -10,6 +10,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -24,9 +25,9 @@ use crate::state::launch::shorten_path;
 use crate::state::locale::{self, LANGUAGES, LanguageChoice};
 use crate::state::markdown_view::MarkdownView;
 use crate::state::settings::{
-    self, MONO_FONT_SIZE_RANGE, MONO_FONT_SIZE_STEP, RULERS, Settings, SettingsCategory, Startup,
-    SyntaxThemeChoice, TAB_SIZES, ThemeChoice, UI_FONT_SIZE_RANGE, UI_FONT_SIZE_STEP,
-    parse_excludes,
+    self, MONO_FONT_SIZE_RANGE, MONO_FONT_SIZE_STEP, OccurrencesColor, RULERS, Settings,
+    SettingsCategory, Startup, SyntaxThemeChoice, TAB_SIZES, ThemeChoice, UI_FONT_SIZE_RANGE,
+    UI_FONT_SIZE_STEP, parse_excludes,
 };
 use crate::theme::{self, Palette, PaletteExt};
 use telaio_editor::state::editor::set_indentation;
@@ -35,12 +36,16 @@ use super::document_icons;
 use super::logo::logo;
 use super::root::AppView;
 use super::settings_git::{git_sections, switch};
+use telaio_editor::OccurrenceColor;
 use telaio_editor::views::editor::EditorDisplay;
 
 /// Side of the app icon in the About header.
 const ABOUT_ICON_SIZE: f32 = 48.0;
 /// Width of the exclude patterns field.
 const EXCLUDE_FIELD_WIDTH: f32 = 260.0;
+/// Side of an occurrences color swatch, and width of the field of a color of the user's.
+const OCCURRENCE_SWATCH_SIZE: f32 = 22.0;
+const OCCURRENCE_FIELD_WIDTH: f32 = 96.0;
 
 impl AppView {
     /// Opens the Settings modal, unless one is already open.
@@ -64,6 +69,31 @@ impl AppView {
         )
         .detach();
         self.exclude_input = Some(input);
+        // The custom occurrences color: applied on Enter or when the field is left, when it is
+        // a valid #rrggbb.
+        let custom = match self.settings.occurrences_color {
+            OccurrencesColor::Custom(_) => self.settings.occurrences_color.name(),
+            _ => String::new(),
+        };
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("#rrggbb")
+                .default_value(custom)
+        });
+        cx.subscribe_in(
+            &input,
+            window,
+            |view, input, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur)
+                    && let Some(color) = OccurrencesColor::parse(&input.read(cx).value())
+                    && color != view.settings.occurrences_color
+                {
+                    view.change(window, cx, |settings| settings.occurrences_color = color);
+                }
+            },
+        )
+        .detach();
+        self.occurrences_input = Some(input);
         self.create_git_select(window, cx);
         let weak = cx.weak_entity();
         window.open_dialog(cx, move |dialog, window, _cx| {
@@ -151,6 +181,9 @@ impl AppView {
             let text = defaults.explorer_exclude.join(", ");
             input.update(cx, |input, cx| input.set_value(text, window, cx));
         }
+        if let Some(input) = &self.occurrences_input {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
         if defaults.explorer_exclude != self.settings.explorer_exclude
             && let Some((explorer, _)) = &self.explorer
         {
@@ -200,6 +233,10 @@ pub fn apply_editor_settings(settings: &Settings, cx: &mut App) {
     cx.set_global(EditorDisplay {
         line_numbers: settings.line_numbers,
         current_line: settings.highlight_current_line,
+        occurrences: settings.highlight_occurrences.then(|| {
+            let (light, dark) = settings.occurrences_color.rgb();
+            OccurrenceColor { light, dark }
+        }),
         minimap: settings.minimap,
         word_wrap: settings.word_wrap,
         indent_guides: settings.indent_guides,
@@ -224,6 +261,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
     let settings = view.settings.clone();
     let category = view.settings_category;
     let exclude_input = view.exclude_input.clone();
+    let occurrences_input = view.occurrences_input.clone();
     let palette = cx.palette();
     let mono_font = cx.theme().mono_font_family.clone();
 
@@ -253,7 +291,13 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             interface_section(weak.clone(), &settings),
         ],
         SettingsCategory::Editor => vec![
-            text_section(weak.clone(), &palette, &settings),
+            text_section(
+                weak.clone(),
+                &palette,
+                &settings,
+                occurrences_input.as_ref(),
+                cx,
+            ),
             indentation_section(weak.clone(), &palette, &settings),
             markdown_section(weak.clone(), &palette, &settings),
         ],
@@ -566,7 +610,13 @@ fn interface_section(weak: WeakEntity<AppView>, settings: &Settings) -> AnyEleme
 }
 
 /// "Text": the editor font size, line numbers and the current line highlight.
-fn text_section(weak: WeakEntity<AppView>, palette: &Palette, settings: &Settings) -> AnyElement {
+fn text_section(
+    weak: WeakEntity<AppView>,
+    palette: &Palette,
+    settings: &Settings,
+    occurrences_input: Option<&Entity<InputState>>,
+    cx: &App,
+) -> AnyElement {
     let size = weak.clone();
     let stepper = size_stepper(
         "settings-mono-size",
@@ -603,6 +653,26 @@ fn text_section(weak: WeakEntity<AppView>, palette: &Palette, settings: &Setting
                 |settings, on| settings.highlight_current_line = on,
             ),
         ))
+        .child(
+            LabeledRow::new(
+                t!("settings.text.occurrences"),
+                toggle(
+                    "settings-occurrences",
+                    weak.clone(),
+                    palette,
+                    settings.highlight_occurrences,
+                    |settings, on| settings.highlight_occurrences = on,
+                ),
+            )
+            .description(t!("settings.text.occurrences_description")),
+        )
+        .child(
+            LabeledRow::new(
+                t!("settings.text.occurrences_color"),
+                occurrences_colors(weak.clone(), palette, settings, occurrences_input, cx),
+            )
+            .description(t!("settings.text.occurrences_color_description")),
+        )
         .child(LabeledRow::new(
             t!("settings.text.minimap"),
             toggle(
@@ -852,6 +922,87 @@ fn explorer_section(input: Option<&Entity<InputState>>, cx: &App) -> AnyElement 
                 .description(t!("settings.explorer.exclude_description")),
         )
         .into_any_element()
+}
+
+/// The swatches of the occurrences color presets and the field of a color of the user's, dimmed
+/// while the occurrences are off (#133).
+fn occurrences_colors(
+    weak: WeakEntity<AppView>,
+    palette: &Palette,
+    settings: &Settings,
+    input: Option<&Entity<InputState>>,
+    cx: &App,
+) -> impl IntoElement {
+    let dark = cx.theme().is_dark();
+    let current = settings.occurrences_color;
+    let ring = palette.accent_text;
+    let surface = palette.overlay;
+    let swatches = OccurrencesColor::PRESETS.map(|color| {
+        let (light, dark_rgb) = color.rgb();
+        let fill: Hsla = rgb(if dark { dark_rgb } else { light }).into();
+        let selected = color == current;
+        let weak = weak.clone();
+        div()
+            .id(SharedString::from(format!(
+                "settings-occurrences-{}",
+                color.name()
+            )))
+            .size(px(OCCURRENCE_SWATCH_SIZE))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(fill)
+            .cursor_pointer()
+            .when(selected, |swatch| {
+                // A ring around it, with the dialog's color between them.
+                swatch
+                    .border_2()
+                    .border_color(surface)
+                    .shadow(vec![BoxShadow {
+                        color: ring,
+                        offset: point(px(0.0), px(0.0)),
+                        blur_radius: px(0.0),
+                        spread_radius: px(2.0),
+                        inset: false,
+                    }])
+                    .child(
+                        Icon::new(IconName::Check)
+                            .with_size(px(13.0))
+                            .text_color(gpui_kit::white()),
+                    )
+            })
+            .tooltip(move |window, cx| {
+                Tooltip::new(SharedString::from(occurrences_color_label(color))).build(window, cx)
+            })
+            .on_click(move |_, window, cx| {
+                let _ = weak.update(cx, |view, cx| {
+                    view.change(window, cx, |settings| settings.occurrences_color = color)
+                });
+            })
+    });
+    let field = input.map(|input| {
+        div()
+            .w(px(OCCURRENCE_FIELD_WIDTH))
+            .child(text_field(input, cx))
+    });
+    h_flex()
+        .gap(px(14.0))
+        .items_center()
+        .when(!settings.highlight_occurrences, |row| row.opacity(0.45))
+        .child(h_flex().gap(px(10.0)).children(swatches))
+        .children(field)
+}
+
+/// The name of a preset in its tooltip.
+fn occurrences_color_label(color: OccurrencesColor) -> String {
+    match color {
+        OccurrencesColor::Indigo => t!("settings.text.color_indigo").into_owned(),
+        OccurrencesColor::Amber => t!("settings.text.color_amber").into_owned(),
+        OccurrencesColor::Teal => t!("settings.text.color_teal").into_owned(),
+        OccurrencesColor::Pink => t!("settings.text.color_pink").into_owned(),
+        OccurrencesColor::Custom(_) => color.name(),
+    }
 }
 
 /// A switch in its halo that sets one boolean setting.

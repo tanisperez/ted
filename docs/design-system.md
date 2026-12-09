@@ -164,6 +164,11 @@ take `danger`, `warning`, `info` and `fg_muted` in every theme, since they mean 
 - Selected explorer row: `accent_subtle` background, `accent_text` text. Selected tab: `bg`
   background, `fg` text and a 2 px `accent` line on its top edge. Inactive tab: `fg_muted`.
 - Current editor line: `hover` background, its number in `fg_muted` (others `fg_subtle`).
+- Occurrences of the selected word (#132): a fill of the occurrences color (35 % alpha dark, 24 %
+  light) with a 1 px border in the color, over the selection's `accent_subtle`; the selection gets
+  the border only. Bands across the minimap and 3 px scrollbar marks in the color. Presets
+  (light / dark): indigo `#4f46e5` / `#818cf8` (default), amber `#b45309` / `#f59e0b`, teal
+  `#0f766e` / `#2dd4bf`, pink `#be185d` / `#f472b6`, or the user's `#rrggbb` in both modes.
 - Dirty tab: an 8 px circle in `fg_subtle` in place of the close cross.
 
 ## Typography

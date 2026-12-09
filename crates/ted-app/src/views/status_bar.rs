@@ -54,6 +54,24 @@ impl AppView {
             .into_owned(),
         });
         let shows_cursor = markdown.is_none_or(|(_, view)| view.shows_editor());
+        let occurrence_dot: Hsla = {
+            let (light, dark) = self.settings.occurrences_color.rgb();
+            rgb(if cx.theme().is_dark() { dark } else { light }).into()
+        };
+        // How many times the selected word appears, once counted (#133). A lone one is the
+        // selection itself, not worth a mark.
+        let occurrences = self
+            .editor()
+            .and_then(|editor| editor.read(cx).occurrence_count())
+            .filter(|(count, _)| *count > 1)
+            .map(|(count, more)| {
+                let number = telaio_app::number::format_integer(count as u64);
+                if more {
+                    t!("status.occurrences_more", count = number).into_owned()
+                } else {
+                    t!("status.occurrences", count = number).into_owned()
+                }
+            });
         let folder = match &self.target {
             Some(Target::Folder(root)) => Some(root.clone()),
             _ => None,
@@ -131,6 +149,15 @@ impl AppView {
                 h_flex()
                     .gap(px(16.0))
                     .children(words)
+                    .when_some(occurrences.filter(|_| shows_cursor), |row, label| {
+                        row.child(
+                            h_flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .child(div().size(px(7.0)).rounded_full().bg(occurrence_dot))
+                                .child(label),
+                        )
+                    })
                     .when(shows_cursor, |row| {
                         row.child(self.render_position(status.position, &palette, cx))
                     })

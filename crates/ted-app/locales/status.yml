@@ -84,3 +84,9 @@ _version: 2
 "status.editorconfig":
   en: "Open .editorconfig"
   es: "Abrir .editorconfig"
+"status.occurrences":
+  en: "%{count} occurrences"
+  es: "%{count} ocurrencias"
+"status.occurrences_more":
+  en: "%{count}+ occurrences"
+  es: "%{count}+ ocurrencias"

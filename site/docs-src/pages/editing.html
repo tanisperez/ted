@@ -8,6 +8,10 @@ description: Moving, selecting, the clipboard, undo, indentation and line ending
 <p>The arrows move by character and line, <kbd>Ctrl</kbd> with the left and right arrows by word (<kbd>Option</kbd> on macOS), <kbd>Home</kbd> and <kbd>End</kbd> to the start and end of the line (<kbd>Home</kbd> stops first after the indentation), <kbd>Page Up</kbd> and <kbd>Page Down</kbd> by a screen, and <kbd>Ctrl</kbd> <kbd>Home</kbd> and <kbd>Ctrl</kbd> <kbd>End</kbd> to the start and end of the file. Hold <kbd>Shift</kbd> with any of them to select. <kbd>Ctrl</kbd> <kbd>A</kbd> selects everything. <kbd>Ctrl</kbd> <kbd>Backspace</kbd> and <kbd>Ctrl</kbd> <kbd>Delete</kbd> delete the word before and after the cursor.</p>
 <p>With the mouse: click to place the cursor, drag to select, <kbd>Shift</kbd> click to extend the selection, double click to select a word and triple click to select a line.</p>
 
+<h2 id="occurrences">Occurrences of the selected word</h2>
+<p>Select a whole word, with a double click for example, and ted marks every other place it appears in the file: in the text, as a band across the minimap and as a mark on the scrollbar. The status bar shows how many there are. Only whole words with the same case count, so selecting <code>palette</code> does not mark <code>palettes</code> or <code>my_palette</code>. Past 10,000 the count shows as 10,000+. The marks go away when the selection is no longer that word, and the find bar's matches take their place while it is open.</p>
+<p>The color is indigo by default; choose another, or turn the marks off, in <a href="settings.html">Settings</a>, Editor.</p>
+
 <h2>Context menu</h2>
 <p>A right click on the text opens a menu with Undo, Redo, Cut, Copy, Paste, Select all, Duplicate line, Delete line, Fold all, Unfold all and Wrap lines, each with its shortcut. Wrap lines is checked while long lines wrap, as with <kbd>Alt</kbd> <kbd>Z</kbd>. A right click outside the selection moves the cursor there first, so the menu acts where the click was. The items that cannot act are greyed out: Cut and Copy without a selection, and the edits in a read only file.</p>
 

@@ -69,6 +69,30 @@ _version: 2
 "settings.text.current_line":
   en: "Highlight current line"
   es: "Resaltar la línea actual"
+"settings.text.occurrences":
+  en: "Highlight occurrences"
+  es: "Resaltar las ocurrencias"
+"settings.text.occurrences_description":
+  en: "When you select a word, marks its other appearances in the file and in the minimap."
+  es: "Al seleccionar una palabra, marca sus otras apariciones en el archivo y en el minimapa."
+"settings.text.occurrences_color":
+  en: "Occurrences color"
+  es: "Color de las ocurrencias"
+"settings.text.occurrences_color_description":
+  en: "Follows the light and dark themes. Or type your own, as #rrggbb."
+  es: "Se adapta al tema claro y al oscuro. O escribe el tuyo, como #rrggbb."
+"settings.text.color_indigo":
+  en: "Indigo"
+  es: "Índigo"
+"settings.text.color_amber":
+  en: "Amber"
+  es: "Ámbar"
+"settings.text.color_teal":
+  en: "Teal"
+  es: "Verde azulado"
+"settings.text.color_pink":
+  en: "Pink"
+  es: "Rosa"
 "settings.text.minimap":
   en: "Minimap"
   es: "Minimapa"

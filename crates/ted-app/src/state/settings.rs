@@ -154,6 +154,79 @@ impl SyntaxThemeChoice {
     }
 }
 
+/// The color of the occurrences of the selected word (#133), chosen in Settings, "Editor": one
+/// of four presets, each with a light and a dark value that follow the theme, or a color of the
+/// user's (`#rrggbb`), the same in both modes. Stored in `settings.toml` as
+/// `occurrences_color = "indigo" | "amber" | "teal" | "pink" | "#rrggbb"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OccurrencesColor {
+    #[default]
+    Indigo,
+    Amber,
+    Teal,
+    Pink,
+    /// `0xRRGGBB`.
+    Custom(u32),
+}
+
+impl OccurrencesColor {
+    /// The presets, in the order of the swatches.
+    pub const PRESETS: [OccurrencesColor; 4] = [
+        OccurrencesColor::Indigo,
+        OccurrencesColor::Amber,
+        OccurrencesColor::Teal,
+        OccurrencesColor::Pink,
+    ];
+
+    /// Parses a preset name, case-insensitive, or a `#rrggbb` color (the `#` is optional).
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        match text.to_ascii_lowercase().as_str() {
+            "indigo" => return Some(OccurrencesColor::Indigo),
+            "amber" => return Some(OccurrencesColor::Amber),
+            "teal" => return Some(OccurrencesColor::Teal),
+            "pink" => return Some(OccurrencesColor::Pink),
+            _ => {}
+        }
+        let hex = text.strip_prefix('#').unwrap_or(text);
+        if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        u32::from_str_radix(hex, 16)
+            .ok()
+            .map(OccurrencesColor::Custom)
+    }
+
+    /// The name stored in the file: the preset's, or `#rrggbb`.
+    pub fn name(self) -> String {
+        match self {
+            OccurrencesColor::Indigo => "indigo".to_string(),
+            OccurrencesColor::Amber => "amber".to_string(),
+            OccurrencesColor::Teal => "teal".to_string(),
+            OccurrencesColor::Pink => "pink".to_string(),
+            OccurrencesColor::Custom(rgb) => format!("#{rgb:06x}"),
+        }
+    }
+
+    /// The light and dark values, as `0xRRGGBB`: strong enough to stand out on `bg`, the light
+    /// one darker, the dark one lighter.
+    pub fn rgb(self) -> (u32, u32) {
+        match self {
+            OccurrencesColor::Indigo => (0x4f46e5, 0x818cf8),
+            OccurrencesColor::Amber => (0xb45309, 0xf59e0b),
+            OccurrencesColor::Teal => (0x0f766e, 0x2dd4bf),
+            OccurrencesColor::Pink => (0xbe185d, 0xf472b6),
+            OccurrencesColor::Custom(rgb) => (rgb, rgb),
+        }
+    }
+}
+
+impl Serialize for OccurrencesColor {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.name())
+    }
+}
+
 /// What Ctrl+Enter does in the commit message, chosen in Settings, "Git". Stored in
 /// `settings.toml` as `git_commit_action = "commit" | "commit_and_push"`, as in Postino.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -243,6 +316,10 @@ pub struct Settings {
     pub line_numbers: bool,
     /// Whether the editor highlights the line of the cursor.
     pub highlight_current_line: bool,
+    /// Whether selecting a word marks its other occurrences (#133).
+    pub highlight_occurrences: bool,
+    /// The color of those occurrences.
+    pub occurrences_color: OccurrencesColor,
     /// Whether the editor shows the minimap at its right.
     pub minimap: bool,
     /// Whether code wraps long lines into rows. Markdown and plain text always do; Alt+Z changes
@@ -320,6 +397,8 @@ impl Default for Settings {
             mono_font_size: 12.5,
             line_numbers: true,
             highlight_current_line: true,
+            highlight_occurrences: true,
+            occurrences_color: OccurrencesColor::default(),
             minimap: true,
             word_wrap: false,
             indent_guides: true,
@@ -436,6 +515,12 @@ fn parse_settings(content: &str) -> Settings {
     }
     if let Some(value) = flag("highlight_current_line") {
         settings.highlight_current_line = value;
+    }
+    if let Some(value) = flag("highlight_occurrences") {
+        settings.highlight_occurrences = value;
+    }
+    if let Some(value) = text("occurrences_color").and_then(OccurrencesColor::parse) {
+        settings.occurrences_color = value;
     }
     if let Some(value) = flag("minimap") {
         settings.minimap = value;
@@ -653,6 +738,8 @@ mod tests {
             mono_font_size: 14.5,
             line_numbers: false,
             highlight_current_line: false,
+            highlight_occurrences: false,
+            occurrences_color: OccurrencesColor::Custom(0x12ab9f),
             minimap: false,
             tab_size: 2,
             insert_spaces: false,
@@ -682,6 +769,29 @@ mod tests {
         assert_eq!(settings.tab_size, 16);
         assert!(settings.line_numbers);
         assert_eq!(settings.explorer_exclude, vec!["build".to_string()]);
+    }
+
+    #[test]
+    fn occurrences_color_reads_presets_and_hex() {
+        let color = |text: &str| parse_settings(&format!("occurrences_color = \"{text}\""));
+        assert_eq!(color("Amber").occurrences_color, OccurrencesColor::Amber);
+        assert_eq!(
+            color("#6366F1").occurrences_color,
+            OccurrencesColor::Custom(0x6366f1)
+        );
+        assert_eq!(
+            color("12ab9f").occurrences_color,
+            OccurrencesColor::Custom(0x12ab9f)
+        );
+        for bad in ["#12345", "#12345g", "purple", ""] {
+            assert_eq!(
+                color(bad).occurrences_color,
+                OccurrencesColor::Indigo,
+                "{bad}"
+            );
+        }
+        assert_eq!(OccurrencesColor::Custom(0x0a0b0c).name(), "#0a0b0c");
+        assert!(parse_settings("").highlight_occurrences);
     }
 
     #[test]
