@@ -6388,7 +6388,7 @@ dependencies = [
 
 [[package]]
 name = "ted-app"
-version = "1.0.0-dev"
+version = "1.0.0"
 dependencies = [
  "async-channel",
  "embed-resource",
@@ -6416,14 +6416,14 @@ dependencies = [
 
 [[package]]
 name = "ted-cli"
-version = "1.0.0-dev"
+version = "1.0.0"
 dependencies = [
  "telaio-app",
 ]
 
 [[package]]
 name = "ted-workspace"
-version = "1.0.0-dev"
+version = "1.0.0"
 dependencies = [
  "async-channel",
  "fastrand",
