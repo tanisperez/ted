@@ -6,7 +6,6 @@
 //! the theme family into gpui-kit's `ThemeRegistry` and install the palettes `cx.palette()`
 //! reads.
 
-pub mod colors;
 pub mod metrics;
 pub mod syntax;
 

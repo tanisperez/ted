@@ -166,8 +166,8 @@ _version: 2
   en: "Exclude"
   es: "Excluir"
 "settings.explorer.exclude_description":
-  en: "Hidden from the explorer. Comma separated, in the .gitignore syntax. What .gitignore lists shows in orange."
-  es: "Se ocultan en el explorador. Separados por comas, con la sintaxis de .gitignore. Lo que lista .gitignore se ve en naranja."
+  en: "Hidden from the explorer. Comma separated, in the .gitignore syntax. What .gitignore lists shows in gray."
+  es: "Se ocultan en el explorador. Separados por comas, con la sintaxis de .gitignore. Lo que lista .gitignore se ve en gris."
 "settings.default_app.title":
   en: "Default app"
   es: "App predeterminada"

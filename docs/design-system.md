@@ -159,8 +159,7 @@ take `danger`, `warning`, `info` and `fg_muted` in every theme, since they mean 
 
 - Git status letters (explorer and Git panel): `A` and `U` `success`, `D` `danger`, `R` `info`,
   anything else (`M`) `warning`. The file name takes the same color in the explorer.
-- Entries Git ignores (explorer): name and icon in a muted orange, `#9c5f24` light and `#c99a6b`
-  dark (`theme/colors.rs`), with no Git letter. Everything inside an ignored folder takes it too.
+- Entries Git ignores (explorer): name and icon in `fg_muted`, with no Git letter. Everything inside an ignored folder takes it too.
 - Selected explorer row: `accent_subtle` background, `accent_text` text. Selected tab: `bg`
   background, `fg` text and a 2 px `accent` line on its top edge. Inactive tab: `fg_muted`.
 - Current editor line: `hover` background, its number in `fg_muted` (others `fg_subtle`).
@@ -479,7 +478,7 @@ once." and a Reset values button. The footer of the left column says where the f
 | --- | --- |
 | Appearance | Language (Auto, English, Spanish), theme cards (System, Light, Dark), syntax colors (ted, VS Code), UI font and size |
 | Editor | Editor font and size, line numbers, highlight current line, word wrap, tab size, insert spaces, markdown view on open and synchronized scroll |
-| Files | Autosave on tab or window change, trim trailing whitespace, final newline, encoding and line ending of new files, explorer exclude patterns (default `.git, target, node_modules`; what `.gitignore` lists shows in the ignored orange) |
+| Files | Autosave on tab or window change, trim trailing whitespace, final newline, encoding and line ending of new files, explorer exclude patterns (default `.git, target, node_modules`; what `.gitignore` lists shows in `fg_muted`) |
 | Git | Auto fetch, confirm before discarding |
 | Languages | List of the eight supported languages and their extensions |
 | About | Version and project information (not detailed in the prototype) |

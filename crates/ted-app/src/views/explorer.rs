@@ -26,7 +26,7 @@ use crate::state::file_icon::{FileKind, file_kind};
 use crate::state::launch::display_name;
 use crate::theme::PaletteExt;
 use crate::theme::metrics::{EXPLORER_HEADER_HEIGHT, EXPLORER_LIST_PADDING};
-use crate::theme::{self, Palette};
+use crate::theme::Palette;
 use crate::views::git::letter_color;
 use crate::views::location;
 use crate::views::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
@@ -321,7 +321,7 @@ impl Render for ExplorerView {
                 let selected = view.tree.selected().map(Path::to_path_buf);
                 let root = view.tree.root().to_path_buf();
                 let marks = view.git_marks.clone();
-                let ignored_color = theme::colors::ignored(cx);
+                let ignored_color = palette.fg_muted;
                 // The folder that holds the selection, and its level: its guide stands out.
                 let holder = view.tree.selected().and_then(|selected| {
                     let depth = view
@@ -336,7 +336,7 @@ impl Render for ExplorerView {
                 range
                     .filter_map(|index| view.tree.rows().get(index).map(|row| (index, row)))
                     .map(|(index, row)| {
-                        // An entry Git ignores: its name and icon in the muted orange (#135).
+                        // An entry Git ignores: its name and icon in `fg_muted` (#135).
                         let tint = row.ignored.then_some(ignored_color);
                         let icon = match row.folder {
                             Some(open) => {
