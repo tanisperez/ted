@@ -47,10 +47,12 @@ pub const WELCOME_COLUMN_ROW_GAP: f32 = 28.0;
 pub const WELCOME_ROW_HEIGHT: f32 = 30.0;
 /// Space between the sections of the empty state.
 pub const WELCOME_SECTION_GAP: f32 = 32.0;
-/// Default width of the explorer panel.
-pub const EXPLORER_WIDTH: f32 = 260.0;
+/// Default width of the explorer panel, also its narrowest (1.0.0 design, #136): the two commit
+/// buttons of the Git panel (2 x 140 px, a 6 px gap and 10 px of padding on each side) always
+/// share a row.
+pub const EXPLORER_WIDTH: f32 = 320.0;
 /// Narrowest the explorer panel can be dragged to.
-pub const EXPLORER_WIDTH_MIN: f32 = 180.0;
+pub const EXPLORER_WIDTH_MIN: f32 = 320.0;
 /// Widest the explorer panel can be dragged to.
 pub const EXPLORER_WIDTH_MAX: f32 = 520.0;
 /// Width of the invisible strip on the explorer's edge that resizes it.
