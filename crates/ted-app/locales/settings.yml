@@ -79,8 +79,8 @@ _version: 2
   en: "Occurrences color"
   es: "Color de las ocurrencias"
 "settings.text.occurrences_color_description":
-  en: "Follows the light and dark themes. Or type your own, as #rrggbb."
-  es: "Se adapta al tema claro y al oscuro. O escribe el tuyo, como #rrggbb."
+  en: "Follows the light and dark themes."
+  es: "Se adapta al tema claro y al oscuro."
 "settings.text.color_indigo":
   en: "Indigo"
   es: "Índigo"
