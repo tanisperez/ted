@@ -34,6 +34,8 @@ pub struct Row {
     pub folder: Option<bool>,
     /// A folder expanded but still being listed.
     pub loading: bool,
+    /// Git ignores it, or a folder it is in (#135).
+    pub ignored: bool,
 }
 
 /// The tree of one opened folder.
@@ -232,17 +234,19 @@ impl ExplorerTree {
     /// Flattens the expanded tree into rows, depth first. The root itself is not a row.
     fn rebuild(&mut self) {
         let mut rows = Vec::with_capacity(self.rows.len());
-        self.push_children(&self.root.clone(), 0, &mut rows);
+        self.push_children(&self.root.clone(), 0, false, &mut rows);
         self.rows = rows;
     }
 
-    fn push_children(&self, dir: &Path, depth: usize, rows: &mut Vec<Row>) {
+    /// `ignored`: Git ignores `dir`, so everything in it is ignored too.
+    fn push_children(&self, dir: &Path, depth: usize, ignored: bool, rows: &mut Vec<Row>) {
         let Some(Listing::Loaded(entries)) = self.listings.get(dir) else {
             return;
         };
         for entry in entries.iter() {
             let is_dir = entry.kind == EntryKind::Dir;
             let expanded = is_dir && self.expanded.contains(&entry.path);
+            let ignored = ignored || entry.ignored;
             rows.push(Row {
                 path: entry.path.clone(),
                 name: entry.name.clone(),
@@ -253,9 +257,10 @@ impl ExplorerTree {
                         self.listings.get(&entry.path),
                         Some(Listing::Loading) | None
                     ),
+                ignored,
             });
             if expanded {
-                self.push_children(&entry.path, depth + 1, rows);
+                self.push_children(&entry.path, depth + 1, ignored, rows);
             }
         }
     }
@@ -276,6 +281,7 @@ mod tests {
             path,
             kind: if dir { EntryKind::Dir } else { EntryKind::File },
             is_symlink: false,
+            ignored: false,
         }
     }
 
@@ -406,5 +412,35 @@ mod tests {
         assert_eq!(tree.rows().len(), 100_000);
         // Generous even for a debug build; it is about 10 ms in release.
         assert!(start.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn the_rows_of_an_ignored_folder_are_ignored() {
+        let mut tree = ExplorerTree::new(PathBuf::from("/r"));
+        let mut dist = entry("/r/dist", true);
+        dist.ignored = true;
+        tree.set_children(
+            Path::new("/r"),
+            loaded(vec![dist, entry("/r/src", true), entry("/r/a.txt", false)]),
+        );
+        tree.expand(Path::new("/r/dist"));
+        tree.set_children(
+            Path::new("/r/dist"),
+            loaded(vec![entry("/r/dist/app.js", false)]),
+        );
+        let ignored: Vec<(String, bool)> = tree
+            .rows()
+            .iter()
+            .map(|row| (row.name.clone(), row.ignored))
+            .collect();
+        assert_eq!(
+            ignored,
+            [
+                ("dist".to_string(), true),
+                ("app.js".to_string(), true),
+                ("src".to_string(), false),
+                ("a.txt".to_string(), false),
+            ]
+        );
     }
 }

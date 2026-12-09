@@ -1,5 +1,6 @@
 //! Listing one folder for the explorer: sorted folders first, natural order, without the entries
-//! that `.gitignore` or the "Exclude from explorer" patterns hide.
+//! that the "Exclude from explorer" patterns hide. Entries that `.gitignore` matches are listed
+//! and marked [`DirEntry::ignored`], for the explorer to paint them apart (#135).
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -27,6 +28,19 @@ pub struct DirEntry {
     pub kind: EntryKind,
     /// The entry is a symlink (to a file, a folder or nothing at all). `kind` is its target's.
     pub is_symlink: bool,
+    /// Git ignores the entry: a `.gitignore`, `.git/info/exclude` or the global gitignore matches
+    /// it. Not set on the entries of an ignored folder, which the explorer marks itself.
+    pub ignored: bool,
+}
+
+/// What the explorer does with an entry, from [`ExplorerFilter`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Visibility {
+    Shown,
+    /// Git ignores it: listed, painted apart.
+    Ignored,
+    /// The "Exclude from explorer" patterns match it: never listed.
+    Hidden,
 }
 
 /// Why a folder could not be listed. Every variant carries the path, for the error message.
@@ -156,14 +170,26 @@ impl ExplorerFilter {
         out
     }
 
+    /// Whether the entry is excluded or ignored: the files Ctrl+P and Find in files leave out.
     pub(crate) fn is_hidden(&self, levels: &[Arc<Gitignore>], path: &Path, is_dir: bool) -> bool {
+        self.visibility(levels, path, is_dir) != Visibility::Shown
+    }
+
+    /// The user patterns first, then the per-folder `.gitignore` files (deepest first), then
+    /// `.git/info/exclude` and the global gitignore.
+    pub(crate) fn visibility(
+        &self,
+        levels: &[Arc<Gitignore>],
+        path: &Path,
+        is_dir: bool,
+    ) -> Visibility {
         if matches!(self.user.matched(path, is_dir), Match::Ignore(_)) {
-            return true;
+            return Visibility::Hidden;
         }
         for gi in levels {
             match gi.matched(path, is_dir) {
-                Match::Ignore(_) => return true,
-                Match::Whitelist(_) => return false,
+                Match::Ignore(_) => return Visibility::Ignored,
+                Match::Whitelist(_) => return Visibility::Shown,
                 Match::None => {}
             }
         }
@@ -172,12 +198,12 @@ impl ExplorerFilter {
                 continue;
             }
             match gi.matched(path, is_dir) {
-                Match::Ignore(_) => return true,
-                Match::Whitelist(_) => return false,
+                Match::Ignore(_) => return Visibility::Ignored,
+                Match::Whitelist(_) => return Visibility::Shown,
                 Match::None => {}
             }
         }
-        false
+        Visibility::Shown
     }
 }
 
@@ -189,7 +215,7 @@ fn is_not_found(err: &ignore::Error) -> bool {
     }
 }
 
-/// Lists the visible children of `dir`: folders first, then files, each group in natural order.
+/// Lists the children of `dir` that the exclude patterns do not hide: folders first, then files, each group in natural order.
 /// Blocking. Reads the folder once; the only extra `stat` is for symlinks, to know if they point
 /// to a folder. An entry that vanishes or cannot be read while listing is skipped.
 pub fn list_dir(filter: &ExplorerFilter, dir: &Path) -> Result<Vec<DirEntry>, ListError> {
@@ -216,7 +242,8 @@ pub fn list_dir(filter: &ExplorerFilter, dir: &Path) -> Result<Vec<DirEntry>, Li
         } else {
             file_type.is_dir()
         };
-        if filter.is_hidden(&levels, &path, is_dir) {
+        let visibility = filter.visibility(&levels, &path, is_dir);
+        if visibility == Visibility::Hidden {
             continue;
         }
         let name = item.file_name().to_string_lossy().into_owned();
@@ -231,6 +258,7 @@ pub fn list_dir(filter: &ExplorerFilter, dir: &Path) -> Result<Vec<DirEntry>, Li
                     EntryKind::File
                 },
                 is_symlink,
+                ignored: visibility == Visibility::Ignored,
             },
         ));
     }
@@ -312,10 +340,22 @@ mod tests {
         fs::write(path, "x").unwrap();
     }
 
+    /// The names Git does not ignore.
     fn names(filter: &ExplorerFilter, dir: &Path) -> Vec<String> {
         list_dir(filter, dir)
             .unwrap()
             .into_iter()
+            .filter(|e| !e.ignored)
+            .map(|e| e.name)
+            .collect()
+    }
+
+    /// The names Git ignores, listed and marked (#135).
+    fn ignored(filter: &ExplorerFilter, dir: &Path) -> Vec<String> {
+        list_dir(filter, dir)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.ignored)
             .map(|e| e.name)
             .collect()
     }
@@ -390,7 +430,9 @@ mod tests {
         fs::write(r.join("sub/.gitignore"), "*.tmp\n").unwrap();
         let f = ExplorerFilter::new(r, &[]);
         assert_eq!(names(&f, r), ["sub", ".gitignore", "a.txt"]);
+        assert_eq!(ignored(&f, r), ["build", "a.log"]);
         assert_eq!(names(&f, &r.join("sub")), [".gitignore", "keep.txt"]);
+        assert_eq!(ignored(&f, &r.join("sub")), ["b.log", "c.tmp"]);
     }
 
     #[test]
@@ -406,7 +448,9 @@ mod tests {
         fs::write(r.join("sub/.gitignore"), "!y.log\n").unwrap();
         let f = ExplorerFilter::new(r, &[]);
         assert_eq!(names(&f, r), ["sub", ".gitignore", "important.log"]);
+        assert_eq!(ignored(&f, r), ["a.log"]);
         assert_eq!(names(&f, &r.join("sub")), [".gitignore", "y.log"]);
+        assert_eq!(ignored(&f, &r.join("sub")), ["x.log"]);
     }
 
     #[test]
@@ -422,7 +466,9 @@ mod tests {
         let mut patterns = defaults();
         patterns.push("*.bak".into());
         let f = ExplorerFilter::new(r, &patterns);
+        // The exclude patterns hide, they do not mark.
         assert_eq!(names(&f, r), ["src"]);
+        assert!(ignored(&f, r).is_empty());
         assert_eq!(names(&f, &r.join("src")), ["main.rs"]);
         // Without patterns nothing is hidden.
         let f = ExplorerFilter::new(r, &[]);
@@ -440,6 +486,7 @@ mod tests {
         touch(r, "open.txt");
         let f = ExplorerFilter::new(r, &defaults());
         assert_eq!(names(&f, r), ["open.txt"]);
+        assert_eq!(ignored(&f, r), ["secret.txt"]);
     }
 
     #[cfg(unix)]

@@ -24,9 +24,9 @@ use telaio_ui::components::{IconButton, TreeRow};
 use crate::state::explorer::{ExplorerTree, Listing};
 use crate::state::file_icon::{FileKind, file_kind};
 use crate::state::launch::display_name;
-use crate::theme::Palette;
 use crate::theme::PaletteExt;
 use crate::theme::metrics::{EXPLORER_HEADER_HEIGHT, EXPLORER_LIST_PADDING};
+use crate::theme::{self, Palette};
 use crate::views::git::letter_color;
 use crate::views::location;
 use crate::views::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
@@ -321,6 +321,7 @@ impl Render for ExplorerView {
                 let selected = view.tree.selected().map(Path::to_path_buf);
                 let root = view.tree.root().to_path_buf();
                 let marks = view.git_marks.clone();
+                let ignored_color = theme::colors::ignored(cx);
                 // The folder that holds the selection, and its level: its guide stands out.
                 let holder = view.tree.selected().and_then(|selected| {
                     let depth = view
@@ -335,12 +336,16 @@ impl Render for ExplorerView {
                 range
                     .filter_map(|index| view.tree.rows().get(index).map(|row| (index, row)))
                     .map(|(index, row)| {
+                        // An entry Git ignores: its name and icon in the muted orange (#135).
+                        let tint = row.ignored.then_some(ignored_color);
                         let icon = match row.folder {
                             Some(open) => {
-                                folder_icon(open, palette.accent_text, ICON_SIZE).into_any_element()
+                                folder_icon(open, tint.unwrap_or(palette.accent_text), ICON_SIZE)
+                                    .into_any_element()
                             }
                             None => {
                                 let (icon, color) = file_icon(file_kind(&row.name), &palette);
+                                let color = tint.unwrap_or(color);
                                 Icon::new(icon)
                                     .size(px(ICON_SIZE))
                                     .text_color(color)
@@ -361,6 +366,7 @@ impl Render for ExplorerView {
                             .neutral_selection(focused)
                             .indent_guides(active)
                             .leading(icon)
+                            .when_some(tint, |item, color| item.label_color(color))
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 window.focus(&view.focus_handle, cx);
                                 view.activate(path.clone(), folder, cx);
@@ -373,7 +379,9 @@ impl Render for ExplorerView {
                         }
                         let menu_path = row.path.clone();
                         let menu_root = root.clone();
-                        if let Some(letter) = git_mark(&marks, &root, &row.path) {
+                        if let Some(letter) =
+                            git_mark(&marks, &root, &row.path).filter(|_| !row.ignored)
+                        {
                             // A folder shows a dot in the color of the change under it.
                             let text = if folder { '\u{25cf}' } else { letter };
                             item = item.suffix(

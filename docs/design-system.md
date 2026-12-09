@@ -159,6 +159,8 @@ take `danger`, `warning`, `info` and `fg_muted` in every theme, since they mean 
 
 - Git status letters (explorer and Git panel): `A` and `U` `success`, `D` `danger`, `R` `info`,
   anything else (`M`) `warning`. The file name takes the same color in the explorer.
+- Entries Git ignores (explorer): name and icon in a muted orange, `#9c5f24` light and `#c99a6b`
+  dark (`theme/colors.rs`), with no Git letter. Everything inside an ignored folder takes it too.
 - Selected explorer row: `accent_subtle` background, `accent_text` text. Selected tab: `bg`
   background, `fg` text and a 2 px `accent` line on its top edge. Inactive tab: `fg_muted`.
 - Current editor line: `hover` background, its number in `fg_muted` (others `fg_subtle`).
@@ -221,7 +223,7 @@ Shared sizes come from telaio's `metrics.rs`. ted's own layout sizes go in ted's
 
 | Element | Value |
 | --- | --- |
-| Explorer / Git panel | 260 default, resizable 200 to 480, 6 px drag handle on its right edge |
+| Explorer / Git panel | 320 default, resizable 320 to 520, 4 px drag handle on its right edge |
 | Search trigger | 360 |
 | Window control (minimize, maximize, close) | 40 |
 | Switcher popover | 400 |
@@ -361,11 +363,12 @@ explorer" with the `Ctrl+O` hint.
   it has unsaved changes) and the neighbour to its right, or else to its left, becomes active.
   `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle through the tabs on every platform. Dragging reorders.
   The "New file" button of the design joins the strip with new untitled documents.
-- **Explorer**: `surface`, right border, 260 px by default, resized by dragging its right edge (a
-  4 px strip with the `col-resize` cursor) between 180 and 520 px. Header 36 px: the folder name as
-  a `SectionLabel`, then Collapse all (telaio `IconButton`). New file and New folder join it with
-  editing. The list is telaio's `TreeRow` (26 px, 16 px per level) with a folder, open folder or
-  file icon (14, `fg_subtle`) as its leading element, inside 6 px of side padding. A folder still
+- **Explorer**: `surface`, right border, 320 px by default, resized by dragging its right edge (a
+  4 px strip with the `col-resize` cursor) between 320 and 520 px (320 keeps the two commit
+  buttons of the Git panel in one row). Header 36 px: the folder name (13 / 600, `fg_muted`), then
+  Select opened file, Reload and Collapse all (telaio `IconButton`, 16 px icons in 26 px boxes).
+  The list is telaio's `TreeRow` (26 px, 16 px per level) with a folder, open folder or file icon
+  (18 px, in the color of its kind) as its leading element, inside 6 px of side padding. A folder still
   being listed shows "…" after its name. The selected row is telaio's selected row (`list_active`,
   `accent_text` label).
 - **Keyboard** while the explorer has the focus: Up and Down move, Left collapses or goes to the
@@ -471,7 +474,7 @@ once." and a Reset values button. The footer of the left column says where the f
 | --- | --- |
 | Appearance | Language (Auto, English, Spanish), theme cards (System, Light, Dark), syntax colors (ted, VS Code), UI font and size |
 | Editor | Editor font and size, line numbers, highlight current line, word wrap, tab size, insert spaces, markdown view on open and synchronized scroll |
-| Files | Autosave on tab or window change, trim trailing whitespace, final newline, encoding and line ending of new files, explorer exclude patterns (default `.git, target, node_modules`, `.gitignore` is honored too) |
+| Files | Autosave on tab or window change, trim trailing whitespace, final newline, encoding and line ending of new files, explorer exclude patterns (default `.git, target, node_modules`; what `.gitignore` lists shows in the ignored orange) |
 | Git | Auto fetch, confirm before discarding |
 | Languages | List of the eight supported languages and their extensions |
 | About | Version and project information (not detailed in the prototype) |
