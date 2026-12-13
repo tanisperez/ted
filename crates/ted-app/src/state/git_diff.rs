@@ -187,27 +187,6 @@ pub fn header_fit(width: f32) -> HeaderFit {
     }
 }
 
-/// The lines of git's change block `block` in the old file (left) and in the new one (right), 0
-/// based. A side with no lines is empty; only its emptiness counts. The comparer (#144) matches
-/// its own blocks to git's with them, to stage one.
-pub fn block_lines(diff: &FileDiff, block: usize) -> (Range<usize>, Range<usize>) {
-    let span = |numbers: Vec<u32>| match (numbers.iter().min(), numbers.iter().max()) {
-        (Some(&first), Some(&last)) => first as usize - 1..last as usize,
-        _ => 0..0,
-    };
-    let lines = diff.lines.iter().filter(|line| line.block == Some(block));
-    let removed = lines
-        .clone()
-        .filter(|line| line.kind == LineKind::Removed)
-        .filter_map(|line| line.old_number)
-        .collect();
-    let added = lines
-        .filter(|line| line.kind == LineKind::Added)
-        .filter_map(|line| line.new_number)
-        .collect();
-    (span(removed), span(added))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,15 +296,5 @@ mod tests {
         let diff = parse_file_diff(patch);
         assert!(diff_syntax(&diff, Language::PlainText, 1 << 20).is_empty());
         assert!(diff_syntax(&diff, Language::Rust, 4).is_empty());
-    }
-
-    #[test]
-    fn the_lines_of_a_block_on_each_side() {
-        // Old: a b c d; new: a B d e.
-        let patch =
-            "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,4 +1,4 @@\n a\n-b\n-c\n+B\n d\n+e\n";
-        let diff = parse_file_diff(patch);
-        assert_eq!(block_lines(&diff, 0), (1..3, 1..2));
-        assert_eq!(block_lines(&diff, 1), (0..0, 3..4));
     }
 }

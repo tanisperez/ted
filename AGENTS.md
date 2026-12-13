@@ -69,8 +69,8 @@ Expo/React Native conventions here.
   plus heading sections and fenced code in Markdown (`state/fold.rs`), not from tree-sitter. Folds
   are not saved.
 - Diff side by side (decided on 2026-12-13, #144): an IntelliJ style comparer, two telaio editors
-  (HEAD read only, the file on disk editable and saved with Ctrl+S from the diff tab) and a strip
-  with Revert and Stage per block. Its blocks are computed in memory with `similar` (the version
+  (the index read only, the file on disk editable and saved with Ctrl+S from the diff tab) and a
+  strip with `»` (revert to the index) and `«` (stage, with a patch built in memory) per block. Its blocks are computed in memory with `similar` (the version
   gpui-component builds) in `state/comparer.rs`, not with git, so they follow every keystroke.
   The one column diff stays as it was.
 - What's new (decided on 2026-11-08): as Postino, from `release-notes/X.Y.Z.md`, embedded by

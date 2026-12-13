@@ -32,8 +32,8 @@ use telaio_ui::components::{
 use crate::actions::{NextDiffChange, OpenDiffFile, PreviousDiffChange};
 use crate::state::comparer::Block;
 use crate::state::git_diff::{
-    HeaderFit, LineSpans, block_at_row, block_lines, block_new_line, diff_syntax, expand_tabs,
-    header_fit, segments,
+    HeaderFit, LineSpans, block_at_row, block_new_line, diff_syntax, expand_tabs, header_fit,
+    segments,
 };
 use crate::state::locale::plural;
 use crate::theme::{Palette, PaletteExt};
@@ -91,10 +91,7 @@ struct Loaded {
     marks: Arc<Vec<(usize, usize, LineKind)>>,
     /// Per line, its syntax spans; empty without a grammar.
     syntax: Arc<Vec<LineSpans>>,
-    /// The lines of each of git's blocks on the left and on the right, to match the comparer's
-    /// blocks to them (#144).
-    git_lines: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
-    /// The file in the last commit and on disk, for the comparer; taken when it is built.
+    /// The file in the index and on disk, for the comparer; taken when it is built.
     sides: Option<(String, Option<WorkFile>)>,
     additions: usize,
     deletions: usize,
@@ -158,12 +155,8 @@ impl Loaded {
             telaio_syntax::Language::detect(Path::new(repo_path)),
             HIGHLIGHT_MAX_BYTES,
         );
-        let git_lines = (0..diff.blocks.len())
-            .map(|block| block_lines(&diff, block))
-            .collect();
         let sides = (!diff.binary).then(|| read_sides(repo, repo_path));
         Ok(Loaded {
-            git_lines,
             sides,
             marks: Arc::new(marks),
             syntax: Arc::new(syntax),
@@ -177,11 +170,11 @@ impl Loaded {
     }
 }
 
-/// The file in the last commit (empty when it is new) and the file on disk (`None` when it was
-/// deleted or is not text), for the comparer.
+/// The file in the index (empty when it is not there) and the file on disk (`None` when it was
+/// deleted or is not text), for the comparer (#144).
 fn read_sides(repo: &Repo, repo_path: &str) -> (String, Option<WorkFile>) {
     let head = repo
-        .file_at(repo_path, &FileVersion::Head)
+        .file_at(repo_path, &FileVersion::Index)
         .ok()
         .flatten()
         .unwrap_or_default();
@@ -656,8 +649,15 @@ impl DiffView {
             .rsplit_once('/')
             .map(|(folder, _)| format!("{folder}/"))
             .unwrap_or_default();
-        let summary = match &self.loaded {
-            Some(Ok(loaded)) => {
+        let summary = match (&self.loaded, self.comparer_shown(cx)) {
+            // Side by side, what is left between the index and the file being edited.
+            (Some(Ok(_)), Some(comparer)) => {
+                let blocks = &comparer.blocks;
+                let added = blocks.iter().map(|block| block.right.len()).sum();
+                let removed = blocks.iter().map(|block| block.left.len()).sum();
+                Some((added, removed, blocks.len()))
+            }
+            (Some(Ok(loaded)), None) => {
                 Some((loaded.additions, loaded.deletions, loaded.diff.blocks.len()))
             }
             _ => None,
@@ -1347,26 +1347,28 @@ impl DiffView {
         self.current = self.current.min(count.saturating_sub(1));
     }
 
-    /// Git's block that is the comparer's `block` and whether it is staged, for Stage and
-    /// Unstage. Only while the right side is saved: git compares the file on disk.
-    fn comparer_stage(&self, block: &Block, cx: &App) -> Option<(usize, BlockStage)> {
-        let comparer = self.comparer.as_ref()?;
-        if comparer.right.read(cx).state.has_unsaved() {
-            return None;
+    /// `«` in the strip: the block of the right side into the index, as it is typed. Not for a
+    /// file git does not track yet, which has no index entry to patch.
+    fn stage_compared(&mut self, block: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.letter == 'U' {
+            return;
         }
-        let Some(Ok(loaded)) = &self.loaded else {
-            return None;
+        let Some(patch) = self
+            .comparer
+            .as_ref()
+            .and_then(|comparer| comparer.stage_patch(block, &self.repo_path, cx))
+        else {
+            return;
         };
-        let index = loaded.git_lines.iter().position(|(left, right)| {
-            let left_same = (left.is_empty() && block.left.is_empty()) || *left == block.left;
-            let right_same = (right.is_empty() && block.right.is_empty()) || *right == block.right;
-            left_same && right_same
-        })?;
-        let stage = loaded.stages.get(index).copied().flatten()?;
-        Some((index, stage))
+        let repo = self.repo.clone();
+        let _ = self.app.update(cx, |app, cx| {
+            app.run_git_write(window, cx, move || {
+                repo.apply(&patch, ApplyTarget::Index, false)
+            });
+        });
     }
 
-    /// Revert in the strip: the block back as in the last commit, in the right side, as an edit
+    /// `»` in the strip: the block back as it is in the index, in the right side, as an edit
     /// that can be undone. When the right side had no unsaved changes it is saved at once, so
     /// the file, the Git panel and the open tab follow. Asks first when the setting says so.
     fn revert_compared(&mut self, block: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -1402,7 +1404,7 @@ impl DiffView {
             cx,
             ConfirmDialog {
                 title: t!("git.diff.revert_title").into(),
-                text: t!("git.diff.revert_compared_text").into(),
+                text: t!("git.diff.revert_index_text").into(),
                 confirm_label: t!("git.diff.revert").into(),
                 destructive: true,
                 show_cancel: true,
@@ -1464,8 +1466,8 @@ impl DiffView {
             .text_size(px(12.0))
             .child(side_name(
                 IconName::Lock,
-                t!("git.diff.head_side").into_owned(),
-                t!("git.diff.read_only").into_owned(),
+                t!("git.diff.index_side").into_owned(),
+                t!("git.diff.index_detail").into_owned(),
             ))
             .child(div().flex_none().w(px(STRIP_WIDTH)))
             .child(side_name(
@@ -1475,7 +1477,7 @@ impl DiffView {
             ))
             .child(div().flex_none().w(px(MARKS_WIDTH)));
 
-        let strip = self.render_strip(&shapes, &blocks, current, palette, cx);
+        let strip = self.render_strip(&shapes, current, palette, cx);
         let marks = self.render_marks(&blocks, line_count, current, palette, cx);
         v_flex()
             .flex_1()
@@ -1497,7 +1499,6 @@ impl DiffView {
     fn render_strip(
         &self,
         shapes: &[BlockShape],
-        blocks: &[Block],
         current: usize,
         palette: &Palette,
         cx: &mut Context<Self>,
@@ -1515,33 +1516,26 @@ impl DiffView {
         .inset_0();
         let visible = self.strip_height.get();
         let mut buttons = Vec::new();
-        for (index, (shape, block)) in shapes.iter().zip(blocks).enumerate() {
+        for (index, shape) in shapes.iter().enumerate() {
             let top = shape.middle() - STRIP_BUTTON / 2.0;
             if top + STRIP_BUTTON < 0.0 || top > visible {
                 continue;
             }
             let revert = IconButton::new(("compare-revert", index), IconName::ChevronsRight)
                 .box_size(STRIP_BUTTON)
-                .tooltip(t!("git.diff.revert"))
+                .tooltip(t!("git.diff.from_index"))
                 .on_click(cx.listener(move |view, _, window, cx| {
                     view.current = index;
                     view.revert_compared(index, window, cx)
                 }));
-            let stage = self.comparer_stage(block, cx).and_then(|(git, stage)| {
-                let (icon, tooltip, reverse) = match stage {
-                    BlockStage::Unstaged => (IconName::Plus, t!("git.diff.stage"), false),
-                    BlockStage::Staged => (IconName::Minus, t!("git.diff.unstage"), true),
-                    BlockStage::Mixed => return None,
-                };
-                Some(
-                    IconButton::new(("compare-stage", index), icon)
-                        .box_size(STRIP_BUTTON)
-                        .tooltip(tooltip)
-                        .on_click(cx.listener(move |view, _, window, cx| {
-                            view.current = index;
-                            view.stage_block(git, reverse, window, cx)
-                        })),
-                )
+            let stage = (self.letter != 'U').then(|| {
+                IconButton::new(("compare-stage", index), IconName::ChevronsLeft)
+                    .box_size(STRIP_BUTTON)
+                    .tooltip(t!("git.diff.to_index"))
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.current = index;
+                        view.stage_compared(index, window, cx)
+                    }))
             });
             buttons.push(
                 h_flex()
@@ -1549,8 +1543,9 @@ impl DiffView {
                     .top(px(top))
                     .left_0()
                     .right_0()
-                    .justify_center()
-                    .gap(px(4.0))
+                    .px(px(4.0))
+                    // As IntelliJ: » at the left edge, « at the right one.
+                    .justify_between()
                     .child(
                         div()
                             .rounded(px(5.0))

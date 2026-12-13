@@ -1,8 +1,9 @@
 //! The side by side comparer of the diff tab, inspired by IntelliJ's (#144, design `ted 1.1.0`):
-//! the last commit on the left in a read only editor, the file on the right in an editor that
-//! can be edited and saved (`Ctrl+S` in the tab), and between them a strip that joins each block
-//! of changed lines on one side to its lines on the other, with the block's Revert and Stage (or
-//! Unstage) buttons. The two editors scroll together.
+//! the index (what the next commit takes) on the left in a read only editor, the file on the
+//! right in an editor that can be edited and saved (`Ctrl+S` in the tab), and between them a
+//! strip that joins each block of changed lines on one side to its lines on the other, with the
+//! block's arrows: `»` puts the right side back as in the index (revert) and `«` takes the block
+//! into the index (stage). The two editors scroll together.
 //!
 //! Both sides are telaio editors, so they lay out only their visible lines. The blocks come from
 //! `state::comparer`, computed on the background executor after every edit of the right side, and
@@ -45,8 +46,8 @@ pub(crate) struct WorkFile {
 pub(crate) struct Comparer {
     pub left: Entity<EditorView>,
     pub right: Entity<EditorView>,
-    /// The left side's text, the file in the last commit.
-    head: Arc<str>,
+    /// The left side's text, the file in the index.
+    base: Arc<str>,
     /// The blocks for the current texts.
     pub blocks: Arc<Vec<Block>>,
     generation: u64,
@@ -80,16 +81,16 @@ fn side_editor(
 }
 
 impl Comparer {
-    /// Opens the comparer on `head` (the last commit, empty for a new file) and `work` (the file
+    /// Opens the comparer on `base` (the file in the index, empty when it is not there) and `work` (the file
     /// on disk, `None` when it was deleted).
     pub(crate) fn new(
-        head: String,
+        base: String,
         work: Option<WorkFile>,
         language: telaio_syntax::Language,
         max_bytes: usize,
         cx: &mut Context<super::diff_view::DiffView>,
     ) -> Self {
-        let mut left_state = EditorState::new(Buffer::from_text(&head));
+        let mut left_state = EditorState::new(Buffer::from_text(&base));
         left_state.read_only = true;
         let left = side_editor(left_state, language, max_bytes, cx);
         let right_state = match work {
@@ -120,7 +121,7 @@ impl Comparer {
         let mut comparer = Comparer {
             left,
             right,
-            head: head.into(),
+            base: base.into(),
             blocks: Arc::default(),
             generation: 0,
             task: None,
@@ -136,14 +137,14 @@ impl Comparer {
     /// side may also have been reloaded by the root, which sends no change event.
     pub(crate) fn refresh(
         &mut self,
-        head: String,
+        base: String,
         work: Option<WorkFile>,
         cx: &mut Context<super::diff_view::DiffView>,
     ) {
-        if *self.head != *head {
+        if *self.base != *base {
             self.left
-                .update(cx, |editor, cx| editor.set_text(&head, cx));
-            self.head = head.into();
+                .update(cx, |editor, cx| editor.set_text(&base, cx));
+            self.base = base.into();
         }
         if let Some(work) = work {
             self.right.update(cx, |editor, cx| {
@@ -162,13 +163,13 @@ impl Comparer {
     pub(crate) fn recompute(&mut self, cx: &mut Context<super::diff_view::DiffView>) {
         self.generation += 1;
         let generation = self.generation;
-        let head = self.head.clone();
+        let base = self.base.clone();
         let right = self.right.read(cx).text();
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let blocks = comparer::blocks(&head, &right);
-                    let words = comparer::changed_words(&head, &right, &blocks);
+                    let blocks = comparer::blocks(&base, &right);
+                    let words = comparer::changed_words(&base, &right, &blocks);
                     (blocks, words)
                 })
                 .await;
@@ -297,7 +298,7 @@ impl Comparer {
             }
             (!editor.state.has_unsaved(), editor.text())
         };
-        let (range, lines) = comparer::revert_edit(&self.head, &text, &block);
+        let (range, lines) = comparer::revert_edit(&self.base, &text, &block);
         self.right.update(cx, |editor, cx| {
             editor
                 .state
@@ -305,6 +306,15 @@ impl Comparer {
             cx.notify();
         });
         Some(clean)
+    }
+
+    /// The patch that takes `block` of the right side into the index, for `git apply --cached`.
+    /// The right side need not be saved: the index takes the lines as they are typed.
+    pub(crate) fn stage_patch(&self, block: usize, path: &str, cx: &App) -> Option<String> {
+        let block = self.blocks.get(block)?;
+        let right = self.right.read(cx).text();
+        let staged = comparer::staged_text(&self.base, &right, block);
+        Some(comparer::index_patch(path, &self.base, &staged))
     }
 
     /// The y of the top and the bottom of `lines` in an editor, relative to its top.
