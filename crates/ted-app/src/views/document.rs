@@ -251,6 +251,23 @@ impl AppView {
         let Some(editor) = self.editor().cloned() else {
             return;
         };
+        self.check_editor_disk(editor, window, cx);
+    }
+
+    /// [`Self::check_disk`] for every open document, not only the one shown: after a git write
+    /// that changed files on disk (#145).
+    pub(crate) fn check_disk_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for editor in self.editors() {
+            self.check_editor_disk(editor, window, cx);
+        }
+    }
+
+    fn check_editor_disk(
+        &mut self,
+        editor: Entity<EditorView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let state = &editor.read(cx).state;
         let (Some(path), Some(known)) = (state.path.clone(), state.disk_modified) else {
             return;
@@ -301,7 +318,11 @@ impl AppView {
                 editor.state.reload(buffer, loaded.modified);
                 cx.notify();
             });
-            let _ = this.update_in(cx, |this, window, cx| this.update_title(window, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.update_title(window, cx);
+                // The marks read before the reload were dropped with the old text.
+                this.update_gutter(&editor, cx);
+            });
         })
         .detach();
     }

@@ -195,6 +195,17 @@ impl AppView {
     /// Reads `git status` again. The view is notified only when the status changed, so calling
     /// this on every focus or file change costs no frame while nothing changes.
     pub(crate) fn refresh_git_status(&mut self, cx: &mut Context<Self>) {
+        self.read_git_status(false, cx);
+    }
+
+    /// [`Self::refresh_git_status`] after ted wrote to the repository: the diff, the gutters and
+    /// the rest are read again even when the status is the same, as after reverting one block of
+    /// a file that stays modified (#145).
+    pub(crate) fn refresh_git_status_after_write(&mut self, cx: &mut Context<Self>) {
+        self.read_git_status(true, cx);
+    }
+
+    fn read_git_status(&mut self, force: bool, cx: &mut Context<Self>) {
         let Some(repo) = self.git.repo().cloned() else {
             return;
         };
@@ -222,7 +233,7 @@ impl AppView {
                         if let RepoState::Repo {
                             status: current, ..
                         } = &mut view.git.repo
-                            && current.as_deref() != Some(&status)
+                            && (force || current.as_deref() != Some(&status))
                         {
                             *current = Some(Arc::new(status));
                             view.rebuild_git_rows(cx);

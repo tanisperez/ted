@@ -39,7 +39,9 @@ impl AppView {
                 if let Err(error) = result {
                     view.show_git_error(&error.to_string(), window, cx);
                 }
-                view.refresh_git_status(cx);
+                view.refresh_git_status_after_write(cx);
+                // A discard or a revert rewrote files that may be open in other tabs.
+                view.check_disk_all(window, cx);
                 cx.notify();
             });
         }));
