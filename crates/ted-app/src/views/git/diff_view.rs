@@ -266,6 +266,12 @@ pub(crate) struct DiffView {
     pub(crate) comparer: Option<Comparer>,
     /// The height of the comparer's strip in the last frame, to leave out the buttons below it.
     strip_height: Rc<Cell<f32>>,
+    /// The share of the comparer's width the left side takes, moved by dragging the strip.
+    split: f32,
+    /// Whether the strip is being dragged.
+    split_drag: bool,
+    /// The comparer's row (both sides, the strip and the marks) in the last frame.
+    panes_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl DiffView {
@@ -298,6 +304,9 @@ impl DiffView {
             minimap_bounds: Rc::default(),
             comparer: None,
             strip_height: Rc::new(Cell::new(0.0)),
+            split: 0.5,
+            split_drag: false,
+            panes_bounds: Rc::default(),
         };
         view.reload(cx);
         view
@@ -1140,22 +1149,18 @@ impl DiffView {
     }
 }
 
-/// Stage or Unstage, and Revert, for change block `block`.
+/// Unstage when the block is staged, and Revert, for change block `block`.
 fn render_block_actions(block: usize, stage: BlockStage, cx: &mut Context<DiffView>) -> AnyElement {
-    let stage_button = match stage {
-        BlockStage::Unstaged => Some((t!("git.diff.stage"), false)),
-        BlockStage::Staged => Some((t!("git.diff.unstage"), true)),
-        BlockStage::Mixed => None,
-    };
+    // No Stage: changes go into the commit from the Git panel. A staged block can still leave
+    // the index.
+    let unstage = (stage == BlockStage::Staged).then(|| {
+        GhostButton::new(("diff-stage", block), t!("git.diff.unstage")).on_click(
+            cx.listener(move |view, _, window, cx| view.stage_block(block, true, window, cx)),
+        )
+    });
     h_flex()
         .gap(px(4.0))
-        .children(stage_button.map(|(label, reverse)| {
-            GhostButton::new(("diff-stage", block), label).on_click(
-                cx.listener(move |view, _, window, cx| {
-                    view.stage_block(block, reverse, window, cx)
-                }),
-            )
-        }))
+        .children(unstage)
         .child(
             GhostButton::new(("diff-revert", block), t!("git.diff.revert")).on_click(
                 cx.listener(move |view, _, window, cx| view.revert_block(block, window, cx)),
@@ -1292,6 +1297,8 @@ const SIDES_HEADER_HEIGHT: f32 = 28.0;
 const STRIP_BUTTON: f32 = 22.0;
 /// Width of the column of change marks at the right of the comparer.
 const MARKS_WIDTH: f32 = 12.0;
+/// The least share of the comparer's width a side keeps when the strip is dragged.
+const MIN_SPLIT: f32 = 0.15;
 
 impl DiffView {
     /// Builds the comparer from a new read, or gives it the new texts, while the setting is on.
@@ -1387,9 +1394,17 @@ impl DiffView {
         let line_count = right_state.buffer.line_count();
         let current = self.current;
 
-        let side_name = |icon: IconName, name: String, detail: String| {
+        // The left side's width from the row's width in the last frame; halves until it is known.
+        let left_width = self.panes_bounds.get().map(|bounds| {
+            let sides = (f32::from(bounds.size.width) - STRIP_WIDTH - MARKS_WIDTH).max(0.0);
+            px(sides * self.split)
+        });
+        let side_name = |icon: IconName, name: String, detail: String, width: Option<Pixels>| {
             h_flex()
-                .flex_1()
+                .map(|cell| match width {
+                    Some(width) => cell.flex_none().w(width),
+                    None => cell.flex_1(),
+                })
                 .min_w_0()
                 .gap_2()
                 .px_3()
@@ -1421,16 +1436,63 @@ impl DiffView {
                 IconName::Lock,
                 t!("git.diff.index_side").into_owned(),
                 t!("git.diff.index_detail").into_owned(),
+                left_width,
             ))
             .child(div().flex_none().w(px(STRIP_WIDTH)))
             .child(side_name(
                 IconName::Pencil,
                 t!("git.diff.work_side").into_owned(),
                 right_detail.into_owned(),
+                None,
             ))
             .child(div().flex_none().w(px(MARKS_WIDTH)));
 
         let strip = self.render_strip(&shapes, current, palette, cx);
+        let cell = self.panes_bounds.clone();
+        let measure = canvas(move |bounds, _, _| cell.set(Some(bounds)), |_, _, _, _| {})
+            .absolute()
+            .inset_0();
+        let left_pane = match left_width {
+            Some(width) => div().flex_none().w(width),
+            None => div().flex_1(),
+        };
+        // While the strip is dragged, a layer over the row follows the pointer and ends the drag.
+        let drag = self.split_drag.then(|| {
+            div()
+                .id("compare-split-drag")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .cursor(CursorStyle::ResizeLeftRight)
+                .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
+                    view.drag_split(event.position.x, cx)
+                }))
+                // The second press of a double click lands here: halves again.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                        if event.click_count >= 2 {
+                            view.split = 0.5;
+                            view.split_drag = false;
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|view, _: &MouseUpEvent, _, cx| {
+                        view.split_drag = false;
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|view, _: &MouseUpEvent, _, cx| {
+                        view.split_drag = false;
+                        cx.notify();
+                    }),
+                )
+        });
         let marks = self.render_marks(&blocks, line_count, current, palette, cx);
         v_flex()
             .flex_1()
@@ -1438,17 +1500,34 @@ impl DiffView {
             .child(header)
             .child(
                 h_flex()
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(div().flex_1().min_w_0().h_full().child(left))
+                    .child(measure)
+                    .child(left_pane.min_w_0().h_full().child(left))
                     .child(strip)
                     .child(div().flex_1().min_w_0().h_full().child(right))
-                    .child(marks),
+                    .child(marks)
+                    .children(drag),
             )
             .into_any_element()
     }
 
-    /// The strip between the sides: the shapes, and each block's Revert and Stage or Unstage.
+    /// Moves the strip to `x`, keeping each side at least [`MIN_SPLIT`] of the width.
+    fn drag_split(&mut self, x: Pixels, cx: &mut Context<Self>) {
+        let Some(bounds) = self.panes_bounds.get() else {
+            return;
+        };
+        let sides = f32::from(bounds.size.width) - STRIP_WIDTH - MARKS_WIDTH;
+        if sides <= 0.0 {
+            return;
+        }
+        let left = f32::from(x - bounds.left()) - STRIP_WIDTH / 2.0;
+        self.split = (left / sides).clamp(MIN_SPLIT, 1.0 - MIN_SPLIT);
+        cx.notify();
+    }
+
+    /// The strip between the sides: the shapes and each block's Revert. Dragging it moves it.
     fn render_strip(
         &self,
         shapes: &[BlockShape],
@@ -1490,6 +1569,8 @@ impl DiffView {
                     .justify_center()
                     .child(
                         div()
+                            // A press on the button is not a drag of the strip.
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .rounded(px(5.0))
                             .bg(palette.raised)
                             .border_1()
@@ -1499,11 +1580,25 @@ impl DiffView {
             );
         }
         div()
+            .id("compare-strip")
             .relative()
             .flex_none()
             .w(px(STRIP_WIDTH))
             .h_full()
             .overflow_hidden()
+            .cursor(CursorStyle::ResizeLeftRight)
+            // Drag to share the width differently; a double click shares it in halves again.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                    if event.click_count >= 2 {
+                        view.split = 0.5;
+                    } else {
+                        view.split_drag = true;
+                    }
+                    cx.notify();
+                }),
+            )
             .bg(palette.surface)
             .border_l_1()
             .border_r_1()
