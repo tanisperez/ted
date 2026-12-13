@@ -34,6 +34,7 @@ use crate::theme::{Palette, PaletteExt};
 use super::location;
 use super::logo::logo;
 use super::root::AppView;
+use super::scrollbars::SCROLLBAR_GUTTER;
 use super::search::highlighted;
 
 /// Width of the switcher's popover.
@@ -48,6 +49,8 @@ const RECENT_ROW_HEIGHT: f32 = 44.0;
 const FORGET_SIZE: f32 = 28.0;
 /// Height of an action row of the popover.
 const ACTION_ROW_HEIGHT: f32 = 30.0;
+/// The space above and below the filter.
+const FILTER_MARGINS: f32 = 8.0;
 /// Height of the switcher button.
 const SWITCHER_HEIGHT: f32 = 26.0;
 /// Height of the filter at the top of the switcher's popover (#139).
@@ -265,9 +268,11 @@ fn render_switcher_menu(
     let home = std::env::home_dir();
     let palette = cx.palette();
 
-    let mut column = v_flex()
-        .text_sm()
-        .child(render_filter(&input, &palette, cx));
+    // The filter stays at the top and Open file and Open folder at the bottom; only the middle
+    // scrolls, with room at its right for the scrollbar.
+    let filter = render_filter(&input, &palette, cx).into_any_element();
+    let mut column = v_flex().pr(px(SCROLLBAR_GUTTER));
+    let had_location = location.is_some();
     if let Some((path, folder)) = location {
         let (copy, reveal) = (path.display().to_string(), path.clone());
         column = column
@@ -297,9 +302,10 @@ fn render_switcher_menu(
                     popover.dismiss(window, cx);
                     location::reveal(&reveal, folder, cx);
                 })),
-            )
-            .child(separator(&palette));
+            );
     }
+    // A line between blocks, never after the last one: the footer has its own.
+    let mut blocks = had_location as usize;
     for (folder, heading) in [
         (true, t!("welcome.recent_folders")),
         (false, t!("welcome.recent_files")),
@@ -312,6 +318,10 @@ fn render_switcher_menu(
         if group.is_empty() {
             continue;
         }
+        if blocks > 0 {
+            column = column.child(separator(&palette));
+        }
+        blocks += 1;
         column = column.child(
             div()
                 .px_2()
@@ -335,23 +345,21 @@ fn render_switcher_menu(
                 cx,
             ));
         }
-        column = column.child(separator(&palette));
     }
     if filtering && rows.is_empty() {
         let query = input.read(cx).value().trim().to_string();
-        column = column
-            .child(
-                div()
-                    .px_2()
-                    .py(px(18.0))
-                    .text_center()
-                    .text_color(palette.fg_muted)
-                    .child(t!("open.no_match", query = query).into_owned()),
-            )
-            .child(separator(&palette));
+        column = column.child(
+            div()
+                .px_2()
+                .py(px(18.0))
+                .text_center()
+                .text_color(palette.fg_muted)
+                .child(t!("open.no_match", query = query).into_owned()),
+        );
     }
     let (open_file, open_folder) = (weak.clone(), weak.clone());
-    column = column
+    let footer = v_flex()
+        .child(separator(&palette))
         .child(
             action_row(
                 "switcher-open-file",
@@ -402,18 +410,35 @@ fn render_switcher_menu(
             }
         })
         .child(
-            div()
-                .id("switcher-menu")
-                .max_h(window.viewport_size().height - px(MENU_WINDOW_MARGIN))
-                .overflow_y_scroll()
-                .track_scroll(&scroll)
-                .child(column),
-        )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .child(Scrollbar::vertical(&scroll)),
+            v_flex()
+                .text_sm()
+                .child(filter)
+                .child(
+                    div()
+                        .relative()
+                        .child(
+                            div()
+                                .id("switcher-menu")
+                                // The filter and the two actions of the footer keep their height.
+                                .max_h(
+                                    window.viewport_size().height
+                                        - px(MENU_WINDOW_MARGIN
+                                            + FILTER_HEIGHT
+                                            + FILTER_MARGINS
+                                            + 2.0 * ACTION_ROW_HEIGHT),
+                                )
+                                .overflow_y_scroll()
+                                .track_scroll(&scroll)
+                                .child(column),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .child(Scrollbar::vertical(&scroll)),
+                        ),
+                )
+                .child(footer),
         )
         .into_any_element()
 }
@@ -426,7 +451,7 @@ fn render_filter(input: &Entity<InputState>, palette: &Palette, cx: &App) -> imp
         .h(px(FILTER_HEIGHT))
         .mx(px(2.0))
         .mt(px(2.0))
-        .mb(px(6.0))
+        .mb(px(FILTER_MARGINS - 2.0))
         .px(px(10.0))
         .gap_2()
         .items_center()

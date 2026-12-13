@@ -29,8 +29,12 @@ pub fn shown_path(path: &Path, folder: bool, home: Option<&Path>) -> String {
     shorten_path(location, home)
 }
 
+/// How many recent folders, and how many recent files, the switcher lists before anything is
+/// typed. A filter searches all of them.
+pub const SHOWN_UNFILTERED: usize = 5;
+
 /// The recents of `paths` (folders when `folder`) that match `query`, best first. An empty query
-/// (or only spaces) matches every recent, in order, with nothing to highlight.
+/// (or only spaces) keeps the first [`SHOWN_UNFILTERED`], in order, with nothing to highlight.
 pub fn filter(
     paths: &[PathBuf],
     folder: bool,
@@ -39,7 +43,7 @@ pub fn filter(
 ) -> Vec<SwitcherMatch> {
     let query = query.trim();
     if query.is_empty() {
-        return (0..paths.len())
+        return (0..paths.len().min(SHOWN_UNFILTERED))
             .map(|index| SwitcherMatch {
                 index,
                 name: Vec::new(),
@@ -116,11 +120,15 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_query_keeps_every_recent_in_order() {
+    fn an_empty_query_keeps_the_first_recents_in_order() {
         let folders = paths(&["/home/u/dev/ted", "/home/u/dev/telaio"]);
         let all = filter(&folders, true, "  ", None);
         assert_eq!(indices(&all), vec![0, 1]);
         assert!(all.iter().all(|found| found.name.is_empty()));
+        // Of ten, the first five; typing searches all ten.
+        let many: Vec<PathBuf> = (0..10).map(|n| PathBuf::from(format!("/p/f{n}"))).collect();
+        assert_eq!(indices(&filter(&many, true, "", None)), vec![0, 1, 2, 3, 4]);
+        assert_eq!(indices(&filter(&many, true, "f9", None)), vec![9]);
     }
 
     #[test]
