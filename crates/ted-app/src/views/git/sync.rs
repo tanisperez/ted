@@ -107,7 +107,8 @@ impl AppView {
                     .update(cx, |input, cx| input.set_value("", window, cx));
                 view.git.commit.amend = false;
                 if push {
-                    view.start_push(true, window, cx);
+                    let confirm = view.settings.git_confirm_push;
+                    view.start_push(confirm, window, cx);
                 }
             },
             window,

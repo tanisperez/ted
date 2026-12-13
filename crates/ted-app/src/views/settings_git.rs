@@ -112,8 +112,9 @@ pub(crate) fn git_sections(
     ]
 }
 
-/// "Sync": the automatic fetch.
+/// "Sync": the automatic fetch and the confirmation before pushing.
 fn sync_section(weak: WeakEntity<AppView>, palette: &Palette, settings: &Settings) -> AnyElement {
+    let weak_push = weak.clone();
     v_flex()
         .gap(px(14.0))
         .child(SectionHeading::new(t!("settings.git.sync_title")))
@@ -133,6 +134,23 @@ fn sync_section(weak: WeakEntity<AppView>, palette: &Palette, settings: &Setting
                 ),
             )
             .description(t!("settings.git.fetch_description")),
+        )
+        .child(
+            LabeledRow::new(
+                t!("settings.git.confirm_push"),
+                switch(
+                    "settings-git-confirm-push",
+                    settings.git_confirm_push,
+                    palette,
+                    move |on, window, cx| {
+                        let _ = weak_push.update(cx, |view, cx| {
+                            view.settings.git_confirm_push = on;
+                            view.apply_settings(window, cx);
+                        });
+                    },
+                ),
+            )
+            .description(t!("settings.git.confirm_push_description")),
         )
         .into_any_element()
 }

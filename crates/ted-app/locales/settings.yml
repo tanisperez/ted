@@ -264,3 +264,9 @@ _version: 2
 "settings.git.fetch_description":
   en: "When you come back to the window, at most every 5 minutes, so the status bar shows the commits to pull. Never merges."
   es: "Al volver a la ventana, como mucho cada 5 minutos, para mostrar los commits pendientes en la barra de estado. Nunca fusiona."
+"settings.git.confirm_push":
+  en: "Confirm before pushing"
+  es: "Confirmar antes de hacer push"
+"settings.git.confirm_push_description":
+  en: "Push and Commit and Push list the commits about to leave and ask first."
+  es: "Push y Commit y push muestran los commits que van a salir y preguntan antes."

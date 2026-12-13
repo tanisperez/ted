@@ -266,7 +266,7 @@ impl AppView {
                 "history" => self.open_git_history(window, cx),
                 "new" => self.new_branch_dialog(None, String::new(), window, cx),
                 "pull" => self.pull(false, window, cx),
-                "push" => self.start_push(true, window, cx),
+                "push" => self.start_push(self.settings.git_confirm_push, window, cx),
                 "fetch" => self.fetch(false, window, cx),
                 _ => {}
             },

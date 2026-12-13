@@ -369,6 +369,8 @@ pub struct Settings {
     pub git_fetch_automatically: bool,
     /// Whether discarding changes asks first.
     pub git_confirm_discard: bool,
+    /// Whether Push and Commit and Push list the commits and ask before pushing (#140).
+    pub git_confirm_push: bool,
     /// Whether the diff tab shows the two sides of the file side by side instead of in one
     /// column (#126).
     pub git_diff_side_by_side: bool,
@@ -420,6 +422,7 @@ impl Default for Settings {
             git_executable: None,
             git_fetch_automatically: true,
             git_confirm_discard: true,
+            git_confirm_push: true,
             git_diff_side_by_side: false,
             check_updates: true,
             git_commit_action: GitCommitAction::default(),
@@ -598,6 +601,9 @@ fn parse_settings(content: &str) -> Settings {
     if let Some(value) = flag("git_confirm_discard") {
         settings.git_confirm_discard = value;
     }
+    if let Some(value) = flag("git_confirm_push") {
+        settings.git_confirm_push = value;
+    }
     if let Some(value) = flag("git_diff_side_by_side") {
         settings.git_diff_side_by_side = value;
     }
@@ -750,6 +756,7 @@ mod tests {
             git_executable: Some(PathBuf::from("/opt/git/bin/git")),
             git_fetch_automatically: false,
             git_confirm_discard: false,
+            git_confirm_push: false,
             git_diff_side_by_side: true,
             check_updates: false,
             git_commit_action: GitCommitAction::CommitAndPush,
