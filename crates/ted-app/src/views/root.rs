@@ -1140,6 +1140,8 @@ impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         log::trace!("render AppView");
         let palette = cx.palette();
+        // The window's corners on Linux, inside the frame's border (telaio 0.37).
+        let radii = telaio_app::window::content_corner_radii(window, cx);
         let content = match &self.content {
             Content::Welcome => div().flex_1().min_h_0().child(self.render_welcome(cx)),
             Content::Message(title, detail) => self.render_message(title, detail.as_ref(), cx),
@@ -1353,10 +1355,14 @@ impl Render for AppView {
             .size_full()
             .relative()
             .bg(palette.bg)
+            .rounded_tl(radii.top_left)
+            .rounded_tr(radii.top_right)
+            .rounded_br(radii.bottom_right)
+            .rounded_bl(radii.bottom_left)
             .text_color(palette.fg)
             .child(self.render_title_bar(window, cx))
             .child(content)
-            .child(self.render_status_bar(cx))
+            .child(self.render_status_bar(window, cx))
             .children(self.render_keyboard_menu())
             .children(self.render_drop_overlay(cx))
             .when_some(

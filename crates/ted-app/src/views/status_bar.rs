@@ -32,8 +32,9 @@ use super::root::{AppView, SidePanel};
 
 impl AppView {
     /// Renders the status bar.
-    pub(crate) fn render_status_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_status_bar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let palette = cx.palette();
+        let radii = telaio_app::window::content_corner_radii(window, cx);
         let status = self
             .editor()
             .map(|editor| DocumentStatus::of(&editor.read(cx).state));
@@ -85,6 +86,8 @@ impl AppView {
             .pl(px(4.0))
             .pr_3()
             .bg(palette.surface)
+            .rounded_bl(radii.bottom_left)
+            .rounded_br(radii.bottom_right)
             .border_t_1()
             .border_color(palette.border)
             .text_size(px(11.5))

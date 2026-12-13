@@ -50,22 +50,27 @@ impl AppView {
     /// Renders the whole title bar.
     pub(crate) fn render_title_bar(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = cx.palette();
-        let bar = TitleBar::new().h(px(TITLE_BAR_HEIGHT)).child(
-            h_flex()
-                .size_full()
-                .items_center()
-                .gap_2()
-                .child(logo(LOGO_SIZE))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child("ted"))
-                .child(div().w(px(1.0)).h(px(16.0)).mx(px(4.0)).bg(palette.border))
-                .child(no_drag(self.render_switcher(&palette, cx)))
-                .child(div().flex_1())
-                .child(no_drag(render_settings_gear(&palette, cx))),
-        );
+        let radii = telaio_app::window::content_corner_radii(window, cx);
+        let bar = TitleBar::new()
+            .h(px(TITLE_BAR_HEIGHT))
+            .rounded_tl(radii.top_left)
+            .rounded_tr(radii.top_right)
+            .child(
+                h_flex()
+                    .size_full()
+                    .items_center()
+                    .gap_2()
+                    .child(logo(LOGO_SIZE))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("ted"))
+                    .child(div().w(px(1.0)).h(px(16.0)).mx(px(4.0)).bg(palette.border))
+                    .child(no_drag(self.render_switcher(&palette, cx)))
+                    .child(div().flex_1())
+                    .child(no_drag(render_settings_gear(&palette, cx))),
+            );
         // Not in the empty state, which lists the recents itself.
         if self.target.is_none() && self.documents.active().is_none() {
             return bar.into_any_element();
