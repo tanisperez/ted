@@ -28,7 +28,7 @@ release:
 	cargo build --release
 
 check:
-	cargo check --all-targets
+	cargo check --all-targets asdasd
 
 lint:
 	cargo clippy --all-targets -- -D warnings

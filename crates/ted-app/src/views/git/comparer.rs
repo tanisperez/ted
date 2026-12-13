@@ -2,8 +2,8 @@
 //! the index (what the next commit takes) on the left in a read only editor, the file on the
 //! right in an editor that can be edited and saved (`Ctrl+S` in the tab), and between them a
 //! strip that joins each block of changed lines on one side to its lines on the other, with the
-//! block's arrows: `»` puts the right side back as in the index (revert) and `«` takes the block
-//! into the index (stage). The two editors scroll together.
+//! block's `»`, which puts the right side back as in the index (revert). The two editors scroll
+//! together.
 //!
 //! Both sides are telaio editors, so they lay out only their visible lines. The blocks come from
 //! `state::comparer`, computed on the background executor after every edit of the right side, and
@@ -306,15 +306,6 @@ impl Comparer {
             cx.notify();
         });
         Some(clean)
-    }
-
-    /// The patch that takes `block` of the right side into the index, for `git apply --cached`.
-    /// The right side need not be saved: the index takes the lines as they are typed.
-    pub(crate) fn stage_patch(&self, block: usize, path: &str, cx: &App) -> Option<String> {
-        let block = self.blocks.get(block)?;
-        let right = self.right.read(cx).text();
-        let staged = comparer::staged_text(&self.base, &right, block);
-        Some(comparer::index_patch(path, &self.base, &staged))
     }
 
     /// The y of the top and the bottom of `lines` in an editor, relative to its top.

@@ -1,7 +1,7 @@
 //! The side by side comparer of the diff tab (#144): the blocks of lines that differ between the
 //! index (left, what the next commit takes) and the text being edited (right), the changed words
-//! of a modified block, how a scroll position on one side maps to the other, the text after
-//! reverting a block, and the patch that stages one.
+//! of a modified block, how a scroll position on one side maps to the other, and the text after
+//! reverting a block.
 //! Plain Rust, no gpui, so it is tested here.
 //!
 //! The diff is computed in memory with `similar` (the version gpui-component already builds), not
@@ -201,32 +201,6 @@ pub fn revert_edit(left: &str, right: &str, block: &Block) -> (Range<usize>, Str
     (new, lines)
 }
 
-/// `left` with the lines of `block` taken from `right`: the index after staging the block.
-pub fn staged_text(left: &str, right: &str, block: &Block) -> String {
-    let (range, lines) = revert_edit(right, left, &mirror(block));
-    format!("{}{lines}{}", &left[..range.start], &left[range.end..])
-}
-
-/// The block with its sides swapped.
-fn mirror(block: &Block) -> Block {
-    Block {
-        left: block.right.clone(),
-        right: block.left.clone(),
-    }
-}
-
-/// The patch that turns `old` into `new` for the file at `path` (relative to the repository),
-/// for `git apply --cached`: a git header and unified hunks with three lines of context.
-pub fn index_patch(path: &str, old: &str, new: &str) -> String {
-    let diff = TextDiff::from_lines(old, new);
-    let hunks = diff
-        .unified_diff()
-        .context_radius(3)
-        .header(&format!("a/{path}"), &format!("b/{path}"))
-        .to_string();
-    format!("diff --git a/{path} b/{path}\n{hunks}")
-}
-
 /// `right` with the lines of `block` put back as they are in `left`.
 #[cfg(test)]
 fn revert(left: &str, right: &str, block: &Block) -> String {
@@ -326,26 +300,6 @@ mod tests {
         assert_eq!(once, "a\nb\nc\n");
         let again = blocks(left, &once);
         assert_eq!(revert(left, &once, &again[0]), left);
-    }
-
-    #[test]
-    fn staging_takes_the_right_lines_into_the_left() {
-        let left = "a\nb\nc\nd\n";
-        let right = "a\nB\nB2\nc\n";
-        let found = blocks(left, right);
-        // The first block (b into B, B2) staged, the removed d still to come.
-        assert_eq!(staged_text(left, right, &found[0]), "a\nB\nB2\nc\nd\n");
-        assert_eq!(staged_text(left, right, &found[1]), "a\nb\nc\n");
-    }
-
-    #[test]
-    fn the_index_patch_has_a_git_header_and_hunks() {
-        let patch = index_patch("src/a.txt", "a\nb\n", "a\nB\n");
-        assert_eq!(
-            patch,
-            "diff --git a/src/a.txt b/src/a.txt\n--- a/src/a.txt\n+++ b/src/a.txt\n\
-             @@ -1,2 +1,2 @@\n a\n-b\n+B\n"
-        );
     }
 
     #[test]

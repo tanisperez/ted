@@ -1347,27 +1347,6 @@ impl DiffView {
         self.current = self.current.min(count.saturating_sub(1));
     }
 
-    /// `«` in the strip: the block of the right side into the index, as it is typed. Not for a
-    /// file git does not track yet, which has no index entry to patch.
-    fn stage_compared(&mut self, block: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.letter == 'U' {
-            return;
-        }
-        let Some(patch) = self
-            .comparer
-            .as_ref()
-            .and_then(|comparer| comparer.stage_patch(block, &self.repo_path, cx))
-        else {
-            return;
-        };
-        let repo = self.repo.clone();
-        let _ = self.app.update(cx, |app, cx| {
-            app.run_git_write(window, cx, move || {
-                repo.apply(&patch, ApplyTarget::Index, false)
-            });
-        });
-    }
-
     /// `»` in the strip: the block back as it is in the index, in the right side, as an edit
     /// that can be undone. When the right side had no unsaved changes it is saved at once, so
     /// the file, the Git panel and the open tab follow. It does not ask: Ctrl+Z undoes it.
@@ -1502,24 +1481,13 @@ impl DiffView {
                     view.current = index;
                     view.revert_compared(index, window, cx)
                 }));
-            let stage = (self.letter != 'U').then(|| {
-                IconButton::new(("compare-stage", index), IconName::ChevronsLeft)
-                    .box_size(STRIP_BUTTON)
-                    .tooltip(t!("git.diff.to_index"))
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        view.current = index;
-                        view.stage_compared(index, window, cx)
-                    }))
-            });
             buttons.push(
                 h_flex()
                     .absolute()
                     .top(px(top))
                     .left_0()
                     .right_0()
-                    .px(px(4.0))
-                    // As IntelliJ: » at the left edge, « at the right one.
-                    .justify_between()
+                    .justify_center()
                     .child(
                         div()
                             .rounded(px(5.0))
@@ -1527,15 +1495,7 @@ impl DiffView {
                             .border_1()
                             .border_color(palette.border_strong)
                             .child(revert),
-                    )
-                    .children(stage.map(|stage| {
-                        div()
-                            .rounded(px(5.0))
-                            .bg(palette.raised)
-                            .border_1()
-                            .border_color(palette.border_strong)
-                            .child(stage)
-                    })),
+                    ),
             );
         }
         div()
