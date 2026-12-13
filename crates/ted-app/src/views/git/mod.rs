@@ -20,6 +20,7 @@ use super::root::AppView;
 
 mod branch_menu;
 mod branches;
+mod comparer;
 mod diff_view;
 mod gutter;
 mod history_view;

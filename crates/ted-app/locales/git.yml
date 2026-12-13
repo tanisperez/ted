@@ -408,6 +408,24 @@ _version: 2
 "git.diff.revert_text":
   en: "The lines go back to the last commit. This cannot be undone."
   es: "Las líneas vuelven a como estaban en el último commit. No se puede deshacer."
+"git.diff.revert_compared_text":
+  en: "The lines go back to the last commit. Ctrl+Z on the right side undoes it."
+  es: "Las líneas vuelven a como estaban en el último commit. Ctrl+Z en el lado derecho lo deshace."
+"git.diff.head_side":
+  en: "HEAD"
+  es: "HEAD"
+"git.diff.work_side":
+  en: "Working tree"
+  es: "Copia de trabajo"
+"git.diff.read_only":
+  en: "read only"
+  es: "solo lectura"
+"git.diff.editable":
+  en: "editable, Ctrl+S saves"
+  es: "editable, Ctrl+S guarda"
+"git.diff.unsaved":
+  en: "unsaved changes, Ctrl+S saves"
+  es: "cambios sin guardar, Ctrl+S guarda"
 "git.diff.error":
   en: "The diff could not be read"
   es: "No se pudo leer el diff"

@@ -45,6 +45,9 @@ notify = "8.2"
 # line and PNG features; its fontdb is the one gpui already builds.
 mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 async-channel = "2.5"
+# The line and word diff of the comparer (#144), the version and features gpui-component
+# already builds.
+similar = { version = "2.7", features = ["unicode"] }
 
 [workspace.lints.clippy]
 all = "warn"

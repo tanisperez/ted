@@ -19,13 +19,28 @@ use telaio_editor::views::editor::EditorView;
 impl AppView {
     /// Reads the marks of every open editor again, after a status change.
     pub(crate) fn update_all_gutters(&mut self, cx: &mut Context<Self>) {
-        for editor in self.editors() {
+        let editors: Vec<_> = self
+            .documents
+            .items()
+            .iter()
+            .filter_map(|document| document.editor().cloned())
+            .collect();
+        for editor in editors {
             self.update_gutter(&editor, cx);
         }
     }
 
-    /// Reads the marks of `editor` again, after it was loaded or saved.
+    /// Reads the marks of `editor` again, after it was loaded or saved. Only a file's tab has
+    /// them: the diff's right side shows its changes itself (#144).
     pub(crate) fn update_gutter(&mut self, editor: &Entity<EditorView>, cx: &mut Context<Self>) {
+        let file_tab = self
+            .documents
+            .items()
+            .iter()
+            .any(|document| document.editor() == Some(editor));
+        if !file_tab {
+            return;
+        }
         let state = &editor.read(cx).state;
         let version = state.buffer.version();
         let path = state.path.clone();

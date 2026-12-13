@@ -41,7 +41,7 @@ impl AppView {
             });
         for (index, document) in self.documents.items().iter().enumerate() {
             let dirty = document
-                .editor()
+                .saved_editor(cx)
                 .is_some_and(|editor| editor.read(cx).state.has_unsaved());
             let id = document.id;
             let select = weak.clone();

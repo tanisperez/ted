@@ -133,6 +133,20 @@ impl Document {
             _ => None,
         }
     }
+
+    /// The editor whose text the tab saves, with `Ctrl+S`, and asks about before closing: the
+    /// file's editor, or the right side of the diff's comparer (#144).
+    pub(crate) fn saved_editor(&self, cx: &App) -> Option<Entity<EditorView>> {
+        match &self.view {
+            DocumentView::Editor(editor) => Some(editor.clone()),
+            DocumentView::Diff(diff) => diff
+                .read(cx)
+                .comparer
+                .as_ref()
+                .map(|comparer| comparer.right.clone()),
+            _ => None,
+        }
+    }
 }
 
 /// Pixels of touchpad travel, with Ctrl held, for one step of the editor's font size.
@@ -396,12 +410,23 @@ impl AppView {
         }
     }
 
+    /// The editor the active tab saves when it is not a file's: the diff's right side (#144).
+    pub(crate) fn active_saved_editor(&self, cx: &App) -> Option<Entity<EditorView>> {
+        match self.content {
+            Content::Documents => self
+                .documents
+                .active()
+                .and_then(|document| document.saved_editor(cx)),
+            _ => None,
+        }
+    }
+
     /// The editors of every open document, for the questions about unsaved changes.
-    pub(crate) fn editors(&self) -> Vec<Entity<EditorView>> {
+    pub(crate) fn editors(&self, cx: &App) -> Vec<Entity<EditorView>> {
         self.documents
             .items()
             .iter()
-            .filter_map(|document| document.editor().cloned())
+            .filter_map(|document| document.saved_editor(cx))
             .collect()
     }
 
@@ -460,7 +485,7 @@ impl AppView {
                 self.open_document(file, window, cx);
             }
             Ok(target) => {
-                let editors = self.editors();
+                let editors = self.editors(cx);
                 self.confirm_discard(editors, window, cx, move |this, window, cx| {
                     this.open_target(target, window, cx)
                 });
@@ -758,7 +783,7 @@ impl AppView {
         let Some(index) = self.documents.position(|document| document.id == id) else {
             return;
         };
-        let editors = self.documents.items()[index].editor().cloned();
+        let editors = self.documents.items()[index].saved_editor(cx);
         self.confirm_discard(
             editors.into_iter().collect(),
             window,
@@ -820,7 +845,7 @@ impl AppView {
             .iter()
             .map(|document| {
                 document
-                    .editor()
+                    .saved_editor(cx)
                     .is_some_and(|editor| editor.read(cx).state.has_unsaved())
             })
             .collect()
@@ -832,7 +857,7 @@ impl AppView {
             .iter()
             .filter_map(|id| {
                 let index = self.documents.position(|document| document.id == *id)?;
-                let editor = self.documents.items().get(index)?.editor()?.clone();
+                let editor = self.documents.items().get(index)?.saved_editor(cx)?;
                 editor.read(cx).state.has_unsaved().then_some((*id, editor))
             })
             .collect();
@@ -844,7 +869,7 @@ impl AppView {
         }
         let names: Vec<SharedString> = unsaved
             .iter()
-            .map(|(_, editor)| self.document_name(editor).into())
+            .map(|(_, editor)| self.document_name(editor, cx).into())
             .collect();
         let weak = cx.weak_entity();
         open_unsaved_dialog(window, cx, names, move |choice, window, cx| {
@@ -1423,7 +1448,7 @@ fn editorconfig_template(
     )
 }
 
-fn new_editor(state: EditorState, cx: &mut Context<EditorView>) -> EditorView {
+pub(crate) fn new_editor(state: EditorState, cx: &mut Context<EditorView>) -> EditorView {
     let mut editor = EditorView::new(state, cx);
     editor.set_context_menu(|entries, edit, _, _| {
         entries

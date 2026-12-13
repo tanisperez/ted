@@ -24,7 +24,11 @@ use super::root::{AppView, Document};
 impl AppView {
     /// Saves the document shown. The task resolves to whether the file was written.
     pub(crate) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
-        match self.editor().cloned() {
+        let editor = match self.editor() {
+            Some(editor) => Some(editor.clone()),
+            None => self.active_saved_editor(cx),
+        };
+        match editor {
             Some(editor) => self.save_editor(editor, window, cx),
             None => Task::ready(false),
         }
@@ -56,7 +60,7 @@ impl AppView {
             Some(Target::Folder(root)) => root.clone(),
             _ => std::env::home_dir().unwrap_or_default(),
         };
-        let name = self.document_name(&editor);
+        let name = self.document_name(&editor, cx);
         let receiver = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(path))) = receiver.await else {
@@ -78,11 +82,11 @@ impl AppView {
     }
 
     /// The name of the document of `editor`, as its tab shows it.
-    pub(crate) fn document_name(&self, editor: &Entity<EditorView>) -> String {
+    pub(crate) fn document_name(&self, editor: &Entity<EditorView>, cx: &App) -> String {
         self.documents
             .items()
             .iter()
-            .find(|document| document.editor() == Some(editor))
+            .find(|document| document.saved_editor(cx).as_ref() == Some(editor))
             .map(Document::name)
             .unwrap_or_default()
     }
@@ -161,7 +165,17 @@ impl AppView {
                             editor.state.disk_modified = modified;
                             cx.notify();
                         });
-                        this.refresh_git_status(cx);
+                        // Forced: the diff tab reads the file again even when its status stays.
+                        this.refresh_git_status_after_write(cx);
+                        // The same file in another tab (a file tab and the diff's right side,
+                        // #144) takes the saved text.
+                        for other in this.editors(cx) {
+                            if other != editor
+                                && other.read(cx).state.path.as_deref() == Some(path.as_path())
+                            {
+                                this.check_editor_disk(other, window, cx);
+                            }
+                        }
                         this.update_gutter(&editor, cx);
                     }
                     Err(error) => {
@@ -193,7 +207,7 @@ impl AppView {
             return then(self, window, cx);
         }
         let editor = dirty.remove(0);
-        let name = self.document_name(&editor);
+        let name = self.document_name(&editor, cx);
         let answer = ask(
             window,
             cx,
@@ -231,7 +245,7 @@ impl AppView {
     /// Whether the window may close now. With unsaved changes it asks first and closes the window
     /// itself once they are saved or discarded.
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let editors = self.editors();
+        let editors = self.editors(cx);
         let dirty = editors
             .iter()
             .any(|editor| editor.read(cx).state.has_unsaved());
@@ -257,7 +271,7 @@ impl AppView {
     /// [`Self::check_disk`] for every open document, not only the one shown: after a git write
     /// that changed files on disk (#145).
     pub(crate) fn check_disk_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for editor in self.editors() {
+        for editor in self.editors(cx) {
             self.check_editor_disk(editor, window, cx);
         }
     }

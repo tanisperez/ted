@@ -95,18 +95,25 @@ impl AppView {
             .documents
             .position(|document| matches!(document.view, DocumentView::Diff(_)))
         {
-            if let Some(document) = self.documents.get_mut(index)
-                && let DocumentView::Diff(diff) = &document.view
-            {
-                let diff = diff.clone();
-                let title = diff.update(cx, |diff, cx| {
-                    diff.show(repo, repo_path, path, letter, cx);
-                    diff.title()
-                });
-                document.title = Some(title);
-            }
-            self.activate_document(index, window, cx);
-            cx.notify();
+            // Another file in the same tab: unsaved edits of the comparer's right side first.
+            let unsaved: Vec<_> = self.documents.items()[index]
+                .saved_editor(cx)
+                .into_iter()
+                .collect();
+            self.confirm_discard(unsaved, window, cx, move |this, window, cx| {
+                if let Some(document) = this.documents.get_mut(index)
+                    && let DocumentView::Diff(diff) = &document.view
+                {
+                    let diff = diff.clone();
+                    let title = diff.update(cx, |diff, cx| {
+                        diff.show(repo, repo_path, path, letter, cx);
+                        diff.title()
+                    });
+                    document.title = Some(title);
+                }
+                this.activate_document(index, window, cx);
+                cx.notify();
+            });
             return;
         }
         let app = cx.weak_entity();

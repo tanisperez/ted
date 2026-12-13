@@ -25,19 +25,22 @@ use telaio_git::{
     block_patch, parse_file_diff,
 };
 use telaio_ui::components::{
-    ConfirmDialog, EmptyState, GhostButton, NeutralButtonExt, SecondaryButton, open_confirm_dialog,
+    ConfirmDialog, EmptyState, GhostButton, IconButton, NeutralButtonExt, SecondaryButton,
+    open_confirm_dialog,
 };
 
 use crate::actions::{NextDiffChange, OpenDiffFile, PreviousDiffChange};
+use crate::state::comparer::Block;
 use crate::state::git_diff::{
-    HeaderFit, LineSpans, SideRow, block_at_row, block_new_line, diff_syntax, expand_tabs,
-    header_fit, segments, side_rows,
+    HeaderFit, LineSpans, block_at_row, block_lines, block_new_line, diff_syntax, expand_tabs,
+    header_fit, segments,
 };
 use crate::state::locale::plural;
 use crate::theme::{Palette, PaletteExt};
 
 use super::super::root::AppView;
 use super::super::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
+use super::comparer::{BlockShape, Comparer, STRIP_WIDTH, WorkFile, paint_strip};
 use super::letter_color;
 
 /// Above this many change blocks the buttons are left out: checking each block against the index
@@ -88,8 +91,11 @@ struct Loaded {
     marks: Arc<Vec<(usize, usize, LineKind)>>,
     /// Per line, its syntax spans; empty without a grammar.
     syntax: Arc<Vec<LineSpans>>,
-    /// The rows side by side, and the row of each line (#126).
-    side: Arc<(Vec<SideRow>, Vec<usize>)>,
+    /// The lines of each of git's blocks on the left and on the right, to match the comparer's
+    /// blocks to them (#144).
+    git_lines: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
+    /// The file in the last commit and on disk, for the comparer; taken when it is built.
+    sides: Option<(String, Option<WorkFile>)>,
     additions: usize,
     deletions: usize,
 }
@@ -152,9 +158,13 @@ impl Loaded {
             telaio_syntax::Language::detect(Path::new(repo_path)),
             HIGHLIGHT_MAX_BYTES,
         );
-        let side = side_rows(&diff);
+        let git_lines = (0..diff.blocks.len())
+            .map(|block| block_lines(&diff, block))
+            .collect();
+        let sides = (!diff.binary).then(|| read_sides(repo, repo_path));
         Ok(Loaded {
-            side: Arc::new(side),
+            git_lines,
+            sides,
             marks: Arc::new(marks),
             syntax: Arc::new(syntax),
             diff: Arc::new(diff),
@@ -165,6 +175,32 @@ impl Loaded {
             deletions,
         })
     }
+}
+
+/// The file in the last commit (empty when it is new) and the file on disk (`None` when it was
+/// deleted or is not text), for the comparer.
+fn read_sides(repo: &Repo, repo_path: &str) -> (String, Option<WorkFile>) {
+    let head = repo
+        .file_at(repo_path, &FileVersion::Head)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let path = repo.root().join(repo_path);
+    let work = match ted_workspace::load_file(&path) {
+        Ok(ted_workspace::LoadedFile {
+            content: ted_workspace::FileContent::Text { buffer, lossy, bom },
+            modified,
+            ..
+        }) => Some(WorkFile {
+            path,
+            buffer,
+            bom,
+            lossy,
+            modified,
+        }),
+        _ => None,
+    };
+    (head, work)
 }
 
 /// [`block_stage`] worked out from the `index` text instead of git, `None` when
@@ -233,6 +269,10 @@ pub(crate) struct DiffView {
     area_width: Rc<Cell<f32>>,
     /// The minimap's bounds in the last frame, for a click or a drag on it.
     minimap_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The side by side comparer, built once the files are read while the setting is on (#144).
+    pub(crate) comparer: Option<Comparer>,
+    /// The height of the comparer's strip in the last frame, to leave out the buttons below it.
+    strip_height: Rc<Cell<f32>>,
 }
 
 impl DiffView {
@@ -263,6 +303,8 @@ impl DiffView {
             hint_task: None,
             area_width: Rc::new(Cell::new(f32::MAX)),
             minimap_bounds: Rc::default(),
+            comparer: None,
+            strip_height: Rc::new(Cell::new(0.0)),
         };
         view.reload(cx);
         view
@@ -287,34 +329,36 @@ impl DiffView {
                 .is_some_and(|app| app.read(cx).settings.git_diff_side_by_side)
     }
 
-    /// The row of the list that shows `line` of the diff.
-    fn list_row(&self, loaded: &Loaded, line: usize, cx: &App) -> usize {
-        match self.side_active(cx) {
-            true => loaded.side.1.get(line).copied().unwrap_or(line),
-            false => line,
-        }
-    }
-
     /// Shows the diff side by side or in one column, remembered in the settings.
     fn set_side_by_side(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let _ = self.app.update(cx, |app, cx| {
             app.change(window, cx, |settings| settings.git_diff_side_by_side = on)
         });
+        // The comparer is fed by the reads; one made while it was off brings it up to date.
+        if on {
+            self.reload(cx);
+        }
         self.scroll_pending = true;
         cx.notify();
     }
 
-    fn block_count(&self) -> usize {
-        match &self.loaded {
-            Some(Ok(loaded)) => loaded.diff.blocks.len(),
+    fn block_count(&self, cx: &App) -> usize {
+        match (&self.loaded, self.comparer_shown(cx)) {
+            (_, Some(comparer)) => comparer.blocks.len(),
+            (Some(Ok(loaded)), None) => loaded.diff.blocks.len(),
             _ => 0,
         }
+    }
+
+    /// The comparer, when the diff shows side by side now.
+    fn comparer_shown(&self, cx: &App) -> Option<&Comparer> {
+        self.comparer.as_ref().filter(|_| self.side_active(cx))
     }
 
     /// `F7` and `Shift+F7`: the next or previous block, or, pressed again at the last or first
     /// one, the next or previous changed file (Postino #224).
     fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.block_count();
+        let count = self.block_count(cx);
         let next = if forward {
             (self.current + 1 < count).then_some(self.current + 1)
         } else {
@@ -360,10 +404,7 @@ impl DiffView {
             return;
         }
         let fraction = (f32::from(y - bounds.origin.y) / height).clamp(0.0, 1.0);
-        let count = match self.side_active(cx) {
-            true => loaded.side.0.len(),
-            false => loaded.diff.lines.len(),
-        };
+        let count = loaded.diff.lines.len();
         let row = ((fraction * count as f32) as usize).min(count.saturating_sub(1));
         self.scroll.scroll_to_item(row, ScrollStrategy::Center);
         cx.notify();
@@ -468,8 +509,12 @@ impl DiffView {
         if self.letter == 'D' {
             return;
         }
-        let line = match &self.loaded {
-            Some(Ok(loaded)) => block_new_line(&loaded.diff, self.current),
+        let line = match (&self.loaded, self.comparer_shown(cx)) {
+            (_, Some(comparer)) => comparer
+                .blocks
+                .get(self.current)
+                .map(|block| block.right.start),
+            (Some(Ok(loaded)), None) => block_new_line(&loaded.diff, self.current),
             _ => None,
         };
         let (app, path) = (self.app.clone(), self.path.clone());
@@ -497,6 +542,7 @@ impl DiffView {
     ) {
         if self.repo_path != repo_path {
             self.loaded = None;
+            self.comparer = None;
             self.scroll = UniformListScrollHandle::new();
             self.text_scroll.set_offset(point(px(0.0), px(0.0)));
         }
@@ -522,7 +568,8 @@ impl DiffView {
                     log::warn!("reading a diff failed: {error}");
                     error.to_string()
                 }));
-                let count = view.block_count();
+                view.update_comparer(cx);
+                let count = view.block_count(cx);
                 if fresh {
                     let last = std::mem::take(&mut view.land_last);
                     view.current = if last { count.saturating_sub(1) } else { 0 };
@@ -887,7 +934,31 @@ impl DiffView {
 impl Render for DiffView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
-        let body = match &self.loaded {
+        let comparing = matches!(&self.loaded, Some(Ok(loaded))
+            if !loaded.diff.binary && !loaded.diff.lines.is_empty())
+            && self.comparer_shown(cx).is_some();
+        let body = if comparing {
+            self.render_comparer(&palette, cx)
+        } else {
+            self.render_lines(&palette, window, cx)
+        };
+        if std::mem::take(&mut self.focus_pending) {
+            self.focus.focus(window, cx);
+        }
+        self.render_frame(body, &palette, cx)
+    }
+}
+
+impl DiffView {
+    /// The diff in one column: a list of the patch's lines.
+    fn render_lines(
+        &mut self,
+        palette: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let palette = palette.clone();
+        match &self.loaded {
             None => div().flex_1().into_any_element(),
             Some(Err(error)) => div()
                 .flex_1()
@@ -909,11 +980,7 @@ impl Render for DiffView {
                 )
                 .into_any_element(),
             Some(Ok(loaded)) => {
-                let side = self.side_active(cx);
-                let count = match side {
-                    true => loaded.side.0.len(),
-                    false => loaded.diff.lines.len(),
-                };
+                let count = loaded.diff.lines.len();
                 let theme = cx.theme();
                 let text_system = window.text_system();
                 let char_width = text_system
@@ -923,46 +990,31 @@ impl Render for DiffView {
                         '0',
                     )
                     .map_or(theme.mono_font_size * 0.6, |advance| advance.width);
-                // Side by side, each half scrolls by the same amount and shows half the area.
-                let text_width = match side {
-                    true => {
-                        char_width * loaded.longest as f32
-                            + px(NUMBER_WIDTH
-                                + SIGN_WIDTH
-                                + END_PADDING
-                                + self.area_width.get() / 2.0)
-                    }
-                    false => {
-                        char_width * loaded.longest as f32
-                            + px(NUMBER_WIDTH * 2.0 + SIGN_WIDTH + END_PADDING)
-                    }
-                };
-                let mut lines = uniform_list(
-                    "diff-lines",
-                    count,
-                    cx.processor(|view, range: std::ops::Range<usize>, _window, cx| {
-                        let palette = cx.palette();
-                        let colors = SyntaxColors::new(&cx.theme().highlight_theme, &palette);
-                        let Some(Ok(loaded)) = &view.loaded else {
-                            return Vec::new();
-                        };
-                        let diff = loaded.diff.clone();
-                        let stages = loaded.stages.clone();
-                        let syntax = loaded.syntax.clone();
-                        let current = diff.blocks.get(view.current).map(|block| {
-                            block.first_line..block.first_line + block.removed + block.added
-                        });
-                        if view.side_active(cx) {
-                            let side = loaded.side.clone();
-                            let scroll_x = view.text_scroll.offset().x;
-                            return range
-                                .filter_map(|index| side.0.get(index).map(|row| (index, *row)))
-                                .map(|(index, row)| {
-                                    let lines = [row.left, row.right];
+                let text_width = char_width * loaded.longest as f32
+                    + px(NUMBER_WIDTH * 2.0 + SIGN_WIDTH + END_PADDING);
+                let mut lines =
+                    uniform_list(
+                        "diff-lines",
+                        count,
+                        cx.processor(|view, range: std::ops::Range<usize>, _window, cx| {
+                            let palette = cx.palette();
+                            let colors = SyntaxColors::new(&cx.theme().highlight_theme, &palette);
+                            let Some(Ok(loaded)) = &view.loaded else {
+                                return Vec::new();
+                            };
+                            let diff = loaded.diff.clone();
+                            let stages = loaded.stages.clone();
+                            let syntax = loaded.syntax.clone();
+                            let current = diff.blocks.get(view.current).map(|block| {
+                                block.first_line..block.first_line + block.removed + block.added
+                            });
+                            range
+                                .filter_map(|index| diff.lines.get(index).map(|line| (index, line)))
+                                .map(|(index, line)| {
                                     let block = diff
                                         .blocks
                                         .iter()
-                                        .position(|block| lines.contains(&Some(block.first_line)));
+                                        .position(|block| block.first_line == index);
                                     let actions = block.and_then(|block| {
                                         stages
                                             .get(block)
@@ -970,77 +1022,40 @@ impl Render for DiffView {
                                             .flatten()
                                             .map(|stage| render_block_actions(block, stage, cx))
                                     });
+                                    let scroll_x = view.text_scroll.offset().x;
+                                    let spans = syntax.get(index).map_or(&[][..], Vec::as_slice);
                                     let style = LineStyle {
                                         palette: &palette,
                                         colors: &colors,
-                                        current: current.as_ref().is_some_and(|rows| {
-                                            lines.iter().flatten().any(|line| rows.contains(line))
-                                        }),
+                                        current: current
+                                            .as_ref()
+                                            .is_some_and(|rows| rows.contains(&index)),
                                     };
-                                    let target = row.left.or(row.right).unwrap_or(0);
                                     div()
-                                        .id(("diff-side-row", index))
+                                        .id(("diff-row", index))
                                         .on_click(cx.listener(move |view, _, _, cx| {
-                                            view.select_row(target, cx)
+                                            view.select_row(index, cx)
                                         }))
-                                        .child(render_side_row(
-                                            index, row, &diff, &syntax, actions, scroll_x, style,
-                                            cx,
+                                        .child(render_line(
+                                            index, line, spans, actions, scroll_x, style, cx,
                                         ))
                                         .into_any_element()
                                 })
-                                .collect();
-                        }
-                        range
-                            .filter_map(|index| diff.lines.get(index).map(|line| (index, line)))
-                            .map(|(index, line)| {
-                                let block = diff
-                                    .blocks
-                                    .iter()
-                                    .position(|block| block.first_line == index);
-                                let actions = block.and_then(|block| {
-                                    stages
-                                        .get(block)
-                                        .copied()
-                                        .flatten()
-                                        .map(|stage| render_block_actions(block, stage, cx))
-                                });
-                                let scroll_x = view.text_scroll.offset().x;
-                                let spans = syntax.get(index).map_or(&[][..], Vec::as_slice);
-                                let style = LineStyle {
-                                    palette: &palette,
-                                    colors: &colors,
-                                    current: current
-                                        .as_ref()
-                                        .is_some_and(|rows| rows.contains(&index)),
-                                };
-                                div()
-                                    .id(("diff-row", index))
-                                    .on_click(
-                                        cx.listener(move |view, _, _, cx| {
-                                            view.select_row(index, cx)
-                                        }),
-                                    )
-                                    .child(render_line(
-                                        index, line, spans, actions, scroll_x, style, cx,
-                                    ))
-                                    .into_any_element()
-                            })
-                            .collect()
-                    }),
-                )
-                .track_scroll(&self.scroll)
-                .size_full()
-                // The block buttons and the last line stay clear of the scrollbars.
-                .pr(px(SCROLLBAR_GUTTER))
-                .pb(px(SCROLLBAR_GUTTER));
+                                .collect()
+                        }),
+                    )
+                    .track_scroll(&self.scroll)
+                    .size_full()
+                    // The block buttons and the last line stay clear of the scrollbars.
+                    .pr(px(SCROLLBAR_GUTTER))
+                    .pb(px(SCROLLBAR_GUTTER));
                 // A sideways wheel moves the text, not the lines.
                 lines.style().restrict_scroll_to_axis = Some(true);
                 if std::mem::take(&mut self.scroll_pending)
                     && let Some(block) = loaded.diff.blocks.get(self.current)
                 {
-                    let row = self.list_row(loaded, block.first_line, cx);
-                    self.scroll.scroll_to_item(row, ScrollStrategy::Center);
+                    self.scroll
+                        .scroll_to_item(block.first_line, ScrollStrategy::Center);
                 }
                 let minimap = self.render_minimap(loaded, &palette, cx);
                 let list_area = div()
@@ -1078,10 +1093,16 @@ impl Render for DiffView {
                     .child(minimap)
                     .into_any_element()
             }
-        };
-        if std::mem::take(&mut self.focus_pending) {
-            self.focus.focus(window, cx);
         }
+    }
+
+    /// The tab around the diff: its header and its keys.
+    fn render_frame(
+        &mut self,
+        body: AnyElement,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         // The area's width, for the header of the next frame; a change renders again.
         let width = self.area_width.clone();
         let id = cx.entity_id();
@@ -1114,7 +1135,7 @@ impl Render for DiffView {
             )
             .on_action(cx.listener(|view, _: &OpenDiffFile, window, cx| view.open_file(window, cx)))
             .child(measure)
-            .child(self.render_header(&palette, cx))
+            .child(self.render_header(palette, cx))
             .child(body)
     }
 }
@@ -1265,126 +1286,371 @@ fn kind_style(kind: LineKind, palette: &Palette) -> (Option<Hsla>, Hsla, &'stati
     }
 }
 
-/// One row side by side (#126): the old line on the left and the new one on the right, each with
-/// its own line number, and the block's buttons at the end. A side without a line is a hole in
-/// `surface`.
-#[allow(clippy::too_many_arguments)]
-fn render_side_row(
-    index: usize,
-    row: SideRow,
-    diff: &FileDiff,
-    syntax: &[LineSpans],
-    actions: Option<AnyElement>,
-    scroll_x: Pixels,
-    style: LineStyle,
-    cx: &App,
-) -> AnyElement {
-    let palette = style.palette;
-    let theme = cx.theme();
-    let size = theme.mono_font_size;
-    let half = |line: Option<usize>, left: bool| {
-        let base = div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .items_center()
-            .when(!left, |half| half.border_l_1().border_color(palette.border));
-        let Some(line) = line.and_then(|index| diff.lines.get(index).map(|line| (index, line)))
-        else {
-            return base.bg(palette.surface);
+/// Height of the row that names the two sides over the comparer.
+const SIDES_HEADER_HEIGHT: f32 = 28.0;
+/// Side of a block's buttons in the strip.
+const STRIP_BUTTON: f32 = 22.0;
+/// Width of the column of change marks at the right of the comparer.
+const MARKS_WIDTH: f32 = 12.0;
+
+impl DiffView {
+    /// Builds the comparer from a new read, or gives it the new texts, while the setting is on.
+    fn update_comparer(&mut self, cx: &mut Context<Self>) {
+        let wanted = self
+            .app
+            .upgrade()
+            .is_some_and(|app| app.read(cx).settings.git_diff_side_by_side);
+        let Some(Ok(loaded)) = &mut self.loaded else {
+            return;
         };
-        let (index, line) = line;
-        let (tint, emphasis, sign, sign_color) = kind_style(line.kind, palette);
-        let number = if left {
-            line.old_number
-        } else {
-            line.new_number
+        if !wanted || loaded.diff.binary {
+            return;
+        }
+        let Some((head, work)) = loaded.sides.take() else {
+            return;
         };
-        let spans = syntax.get(index).map_or(&[][..], Vec::as_slice);
-        let text: SharedString = expand_tabs(&line.text).into();
-        let highlights: Vec<_> = segments(&line.text, spans, &line.emphasis)
-            .into_iter()
-            .map(|segment| {
-                (
-                    segment.range,
-                    HighlightStyle {
-                        color: segment
-                            .highlight
-                            .and_then(|highlight| style.colors.get(highlight)),
-                        background_color: segment.emphasis.then_some(emphasis),
-                        ..Default::default()
-                    },
+        if let Some(comparer) = &mut self.comparer {
+            comparer.refresh(head, work, cx);
+            return;
+        }
+        let (language, max_bytes) = {
+            let language = telaio_syntax::Language::detect(Path::new(&self.repo_path));
+            let max_bytes = self.app.upgrade().map_or(HIGHLIGHT_MAX_BYTES, |app| {
+                app.read(cx).settings.highlight_max_bytes()
+            });
+            (language, max_bytes)
+        };
+        let comparer = Comparer::new(head, work, language, max_bytes, cx);
+        self.comparer = Some(comparer);
+    }
+
+    /// The right side changed: the blocks again, in the background.
+    pub(crate) fn comparer_text_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(comparer) = &mut self.comparer {
+            comparer.recompute(cx);
+        }
+        cx.notify();
+    }
+
+    /// One side notified: when it scrolled, the other follows and the strip is painted again.
+    pub(crate) fn comparer_scrolled(&mut self, from_right: bool, cx: &mut Context<Self>) {
+        if let Some(comparer) = &mut self.comparer
+            && comparer.sync_scroll(from_right, cx)
+        {
+            cx.notify();
+        }
+    }
+
+    /// New blocks: the current one stays in range.
+    pub(crate) fn comparer_blocks_changed(&mut self, cx: &mut Context<Self>) {
+        let count = self.block_count(cx);
+        self.current = self.current.min(count.saturating_sub(1));
+    }
+
+    /// Git's block that is the comparer's `block` and whether it is staged, for Stage and
+    /// Unstage. Only while the right side is saved: git compares the file on disk.
+    fn comparer_stage(&self, block: &Block, cx: &App) -> Option<(usize, BlockStage)> {
+        let comparer = self.comparer.as_ref()?;
+        if comparer.right.read(cx).state.has_unsaved() {
+            return None;
+        }
+        let Some(Ok(loaded)) = &self.loaded else {
+            return None;
+        };
+        let index = loaded.git_lines.iter().position(|(left, right)| {
+            let left_same = (left.is_empty() && block.left.is_empty()) || *left == block.left;
+            let right_same = (right.is_empty() && block.right.is_empty()) || *right == block.right;
+            left_same && right_same
+        })?;
+        let stage = loaded.stages.get(index).copied().flatten()?;
+        Some((index, stage))
+    }
+
+    /// Revert in the strip: the block back as in the last commit, in the right side, as an edit
+    /// that can be undone. When the right side had no unsaved changes it is saved at once, so
+    /// the file, the Git panel and the open tab follow. Asks first when the setting says so.
+    fn revert_compared(&mut self, block: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let confirm = self
+            .app
+            .upgrade()
+            .is_some_and(|app| app.read(cx).settings.git_confirm_discard);
+        let this = cx.weak_entity();
+        let revert = move |window: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |view, cx| {
+                let Some(comparer) = &mut view.comparer else {
+                    return;
+                };
+                let Some(clean) = comparer.revert_block(block, cx) else {
+                    return;
+                };
+                comparer.recompute(cx);
+                if clean {
+                    let right = comparer.right.clone();
+                    let _ = view.app.update(cx, |app, cx| {
+                        app.save_editor(right, window, cx).detach();
+                    });
+                }
+                cx.notify();
+            });
+        };
+        if !confirm {
+            revert(window, cx);
+            return;
+        }
+        open_confirm_dialog(
+            window,
+            cx,
+            ConfirmDialog {
+                title: t!("git.diff.revert_title").into(),
+                text: t!("git.diff.revert_compared_text").into(),
+                confirm_label: t!("git.diff.revert").into(),
+                destructive: true,
+                show_cancel: true,
+                icon: None,
+                on_confirm: Rc::new(revert),
+            },
+        );
+    }
+
+    /// The comparer: the names of the two sides, then the last commit, the strip with the
+    /// blocks and their buttons, the file, and the column of change marks.
+    fn render_comparer(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        if std::mem::take(&mut self.scroll_pending) {
+            let current = self.current;
+            if let Some(comparer) = &mut self.comparer {
+                comparer.show_block(current, cx);
+            }
+        }
+        let Some(comparer) = &self.comparer else {
+            return div().flex_1().into_any_element();
+        };
+        let (left, right) = (comparer.left.clone(), comparer.right.clone());
+        let blocks = comparer.blocks.clone();
+        let shapes = comparer.geometry(cx);
+        let right_state = &right.read(cx).state;
+        let (unsaved, read_only) = (right_state.has_unsaved(), right_state.read_only);
+        let line_count = right_state.buffer.line_count();
+        let current = self.current;
+
+        let side_name = |icon: IconName, name: String, detail: String| {
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .px_3()
+                .items_center()
+                .child(Icon::new(icon).size(px(13.0)).text_color(palette.fg_muted))
+                .child(div().font_weight(FontWeight::MEDIUM).child(name))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(11.5))
+                        .text_color(palette.fg_muted)
+                        .child(detail),
                 )
-            })
-            .collect();
-        base.when_some(tint, |half, tint| half.bg(tint))
+        };
+        let right_detail = match (read_only, unsaved) {
+            (true, _) => t!("git.diff.read_only"),
+            (false, true) => t!("git.diff.unsaved"),
+            (false, false) => t!("git.diff.editable"),
+        };
+        let header = h_flex()
+            .flex_none()
+            .h(px(SIDES_HEADER_HEIGHT))
+            .items_center()
+            .border_b_1()
+            .border_color(palette.border)
+            .bg(palette.surface)
+            .text_size(px(12.0))
+            .child(side_name(
+                IconName::Lock,
+                t!("git.diff.head_side").into_owned(),
+                t!("git.diff.read_only").into_owned(),
+            ))
+            .child(div().flex_none().w(px(STRIP_WIDTH)))
+            .child(side_name(
+                IconName::Pencil,
+                t!("git.diff.work_side").into_owned(),
+                right_detail.into_owned(),
+            ))
+            .child(div().flex_none().w(px(MARKS_WIDTH)));
+
+        let strip = self.render_strip(&shapes, &blocks, current, palette, cx);
+        let marks = self.render_marks(&blocks, line_count, current, palette, cx);
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(header)
             .child(
-                div()
-                    .flex_none()
-                    .w(px(NUMBER_WIDTH))
-                    .pr(px(10.0))
-                    .text_right()
-                    .text_color(palette.fg_subtle)
-                    .child(number.map(|n| n.to_string()).unwrap_or_default()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(SIGN_WIDTH))
-                    .text_color(sign_color)
-                    .child(sign),
-            )
-            .child(
-                div()
+                h_flex()
                     .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
+                    .min_h_0()
+                    .child(div().flex_1().min_w_0().h_full().child(left))
+                    .child(strip)
+                    .child(div().flex_1().min_w_0().h_full().child(right))
+                    .child(marks),
+            )
+            .into_any_element()
+    }
+
+    /// The strip between the sides: the shapes, and each block's Revert and Stage or Unstage.
+    fn render_strip(
+        &self,
+        shapes: &[BlockShape],
+        blocks: &[Block],
+        current: usize,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let height = self.strip_height.clone();
+        let painted: Vec<BlockShape> = shapes.to_vec();
+        let paint_palette = palette.clone();
+        let painter = canvas(
+            move |bounds, _, _| height.set(f32::from(bounds.size.height)),
+            move |bounds, _, window, _| {
+                paint_strip(bounds, &painted, current, &paint_palette, window)
+            },
+        )
+        .absolute()
+        .inset_0();
+        let visible = self.strip_height.get();
+        let mut buttons = Vec::new();
+        for (index, (shape, block)) in shapes.iter().zip(blocks).enumerate() {
+            let top = shape.middle() - STRIP_BUTTON / 2.0;
+            if top + STRIP_BUTTON < 0.0 || top > visible {
+                continue;
+            }
+            let revert = IconButton::new(("compare-revert", index), IconName::ChevronsRight)
+                .box_size(STRIP_BUTTON)
+                .tooltip(t!("git.diff.revert"))
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.current = index;
+                    view.revert_compared(index, window, cx)
+                }));
+            let stage = self.comparer_stage(block, cx).and_then(|(git, stage)| {
+                let (icon, tooltip, reverse) = match stage {
+                    BlockStage::Unstaged => (IconName::Plus, t!("git.diff.stage"), false),
+                    BlockStage::Staged => (IconName::Minus, t!("git.diff.unstage"), true),
+                    BlockStage::Mixed => return None,
+                };
+                Some(
+                    IconButton::new(("compare-stage", index), icon)
+                        .box_size(STRIP_BUTTON)
+                        .tooltip(tooltip)
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            view.current = index;
+                            view.stage_block(git, reverse, window, cx)
+                        })),
+                )
+            });
+            buttons.push(
+                h_flex()
+                    .absolute()
+                    .top(px(top))
+                    .left_0()
+                    .right_0()
+                    .justify_center()
+                    .gap(px(4.0))
                     .child(
                         div()
-                            .ml(scroll_x)
-                            .child(StyledText::new(text).with_highlights(highlights)),
-                    ),
+                            .rounded(px(5.0))
+                            .bg(palette.raised)
+                            .border_1()
+                            .border_color(palette.border_strong)
+                            .child(revert),
+                    )
+                    .children(stage.map(|stage| {
+                        div()
+                            .rounded(px(5.0))
+                            .bg(palette.raised)
+                            .border_1()
+                            .border_color(palette.border_strong)
+                            .child(stage)
+                    })),
+            );
+        }
+        div()
+            .relative()
+            .flex_none()
+            .w(px(STRIP_WIDTH))
+            .h_full()
+            .overflow_hidden()
+            .bg(palette.surface)
+            .border_l_1()
+            .border_r_1()
+            .border_color(palette.border)
+            .child(painter)
+            .children(buttons)
+            .into_any_element()
+    }
+
+    /// The column of change marks: one per block, at its place in the whole file. A click goes
+    /// to the block it is on, or the nearest one.
+    fn render_marks(
+        &self,
+        blocks: &Arc<Vec<Block>>,
+        line_count: usize,
+        current: usize,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let marks = blocks.clone();
+        let count = line_count.max(1) as f32;
+        let paint_palette = palette.clone();
+        let cell = self.minimap_bounds.clone();
+        let painter = canvas(
+            move |bounds, _, _| cell.set(Some(bounds)),
+            move |bounds, _, window, _| {
+                let height = f32::from(bounds.size.height);
+                for (index, block) in marks.iter().enumerate() {
+                    let top = block.right.start as f32 / count * height;
+                    let tall = (block.right.len().max(1) as f32 / count * height)
+                        .max(MINIMAP_MIN_MARK + 1.0);
+                    let color = super::comparer::kind_color(block.kind(), &paint_palette);
+                    let inset = if index == current { 1.0 } else { 3.0 };
+                    window.paint_quad(fill(
+                        Bounds::new(
+                            point(bounds.left() + px(inset), bounds.top() + px(top)),
+                            size(bounds.size.width - px(inset * 2.0), px(tall)),
+                        ),
+                        color,
+                    ));
+                }
+            },
+        )
+        .size_full();
+        let blocks = blocks.clone();
+        div()
+            .id("compare-marks")
+            .flex_none()
+            .w(px(MARKS_WIDTH))
+            .h_full()
+            .border_l_1()
+            .border_color(palette.border)
+            .cursor_pointer()
+            .child(painter)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, event: &MouseDownEvent, _, cx| {
+                    let Some(bounds) = view.minimap_bounds.get() else {
+                        return;
+                    };
+                    let height = f32::from(bounds.size.height).max(1.0);
+                    let fraction = f32::from(event.position.y - bounds.top()) / height;
+                    let line = (fraction.clamp(0.0, 1.0) * count) as usize;
+                    let nearest = blocks
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, block)| block.right.start.abs_diff(line))
+                        .map(|(index, _)| index);
+                    if let Some(index) = nearest {
+                        view.current = index;
+                        view.scroll_pending = true;
+                        view.edge_hint = None;
+                        cx.notify();
+                    }
+                }),
             )
-    };
-    h_flex()
-        .id(("diff-side-line", index))
-        .w_full()
-        .h(px(f32::from(size) * 1.6))
-        .items_center()
-        .font_family(theme.mono_font_family.clone())
-        .text_size(size)
-        .relative()
-        .child(half(row.left, true))
-        .child(half(row.right, false))
-        .when(style.current, |row| {
-            row.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(2.0))
-                    .bg(palette.accent),
-            )
-        })
-        .children(actions.map(|actions| {
-            // Over the end of the right side, so both sides keep the width of every other row.
-            h_flex()
-                .absolute()
-                .right_0()
-                .top_0()
-                .bottom_0()
-                .items_center()
-                .pl_2()
-                .pr_2()
-                .bg(palette.surface)
-                .border_l_1()
-                .border_color(palette.border)
-                .font_family(theme.font_family.clone())
-                .text_size(theme.font_size)
-                .child(actions)
-        }))
-        .into_any_element()
+            .into_any_element()
+    }
 }
