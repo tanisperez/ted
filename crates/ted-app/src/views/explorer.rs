@@ -557,11 +557,13 @@ pub(crate) fn file_icon(kind: FileKind, palette: &Palette) -> (IconName, Hsla) {
     }
 }
 
-/// The size of the icons of the explorer's rows (1.0.0 design: 18 px, 16 before).
-const ICON_SIZE: f32 = 18.0;
-/// The icons of the header's buttons and the square around them (1.0.0 design, #134).
-const HEADER_ICON_SIZE: f32 = 16.0;
-const HEADER_BUTTON_SIZE: f32 = 26.0;
+/// The size of the icons of the explorer's rows (1.0.0 design: 18 px, 16 before). The Git
+/// panel's rows use it too (#142).
+pub(crate) const ICON_SIZE: f32 = 18.0;
+/// The icons of the header's buttons and the square around them (1.0.0 design, #134; the icons
+/// 1 px smaller in 1.1.0, #141). The Git panel's header uses them too (#143).
+pub(crate) const HEADER_ICON_SIZE: f32 = 15.0;
+pub(crate) const HEADER_BUTTON_SIZE: f32 = 26.0;
 /// The size of the folder's name in the header (1.0.0 design: 13 px, 11 before).
 const HEADER_NAME_SIZE: f32 = 13.0;
 

@@ -22,12 +22,15 @@ use crate::actions::CommitFromMessage;
 use crate::state::git_sync::{can_commit, can_write_message};
 use crate::state::settings::GitCommitAction;
 
+use crate::state::file_icon::file_kind;
 use crate::state::git::{ChangeGroup, ChangeRow, ChangeRowKind, Check, GitAvailability, RepoState};
 use crate::state::locale::plural;
 use crate::state::settings::SettingsCategory;
 use crate::theme::metrics::{EXPLORER_HEADER_HEIGHT, EXPLORER_LIST_PADDING};
 use crate::theme::{Palette, PaletteExt};
 
+use super::super::explorer::{HEADER_BUTTON_SIZE, HEADER_ICON_SIZE, ICON_SIZE, file_icon};
+use super::super::folder_icon::folder_icon;
 use super::super::root::AppView;
 use super::super::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
 use super::super::settings_git::INSTALL_GIT_URL;
@@ -139,11 +142,15 @@ impl AppView {
             .gap(px(2.0))
             .child(
                 IconButton::new("git-refresh", IconName::RefreshCw)
+                    .icon_size(HEADER_ICON_SIZE)
+                    .box_size(HEADER_BUTTON_SIZE)
                     .tooltip(t!("git.panel.refresh"))
                     .on_click(cx.listener(|view, _, _, cx| view.refresh_git_status(cx))),
             )
             .child(
                 IconButton::new("git-discard-all", IconName::Undo2)
+                    .icon_size(HEADER_ICON_SIZE)
+                    .box_size(HEADER_BUTTON_SIZE)
                     .tooltip(t!("git.panel.discard_all"))
                     .disabled(all_paths.is_empty())
                     .on_click(cx.listener(move |view, _, window, cx| {
@@ -153,6 +160,8 @@ impl AppView {
             )
             .child(
                 IconButton::new("git-grouping", grouping_icon)
+                    .icon_size(HEADER_ICON_SIZE)
+                    .box_size(HEADER_BUTTON_SIZE)
                     .tooltip(grouping_tooltip)
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.git.flat = !view.git.flat;
@@ -162,6 +171,8 @@ impl AppView {
             )
             .child(
                 IconButton::new("git-history", IconName::GitGraph)
+                    .icon_size(HEADER_ICON_SIZE)
+                    .box_size(HEADER_BUTTON_SIZE)
                     .tooltip(t!("git.panel.history"))
                     .on_click(cx.listener(|view, _, window, cx| view.open_git_history(window, cx))),
             )
@@ -549,11 +560,11 @@ fn render_change_row(
                 .depth(row.depth)
                 .folder(row.expanded)
                 .leading(
-                    h_flex().gap(px(6.0)).items_center().child(checkbox).child(
-                        Icon::new(IconName::Folder)
-                            .small()
-                            .text_color(palette.fg_subtle),
-                    ),
+                    h_flex()
+                        .gap(px(6.0))
+                        .items_center()
+                        .child(checkbox)
+                        .child(folder_icon(row.expanded, palette.accent_text, ICON_SIZE)),
                 )
                 .trailing(discard)
                 .suffix(count(row.count))
@@ -568,11 +579,13 @@ fn render_change_row(
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(letter_color(*letter, palette))
                 .child(letter.to_string());
-            let leading = h_flex().gap(px(6.0)).items_center().child(checkbox).child(
-                Icon::new(IconName::File)
-                    .small()
-                    .text_color(palette.fg_subtle),
-            );
+            // The explorer's icon for the file's type, at its size (#142).
+            let (icon, color) = file_icon(file_kind(&row.label), palette);
+            let leading = h_flex()
+                .gap(px(6.0))
+                .items_center()
+                .child(checkbox)
+                .child(Icon::new(icon).size(px(ICON_SIZE)).text_color(color));
             let path = row.path.clone();
             let repo_path = row.repo_paths.first().cloned().unwrap_or_default();
             let (letter, deleted) = (*letter, *deleted);
