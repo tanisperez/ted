@@ -19,18 +19,17 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
+use telaio_diff::{CompareEvent, CompareLabels, CompareView, SideLabel, WorkSide};
 use telaio_editor::SyntaxColors;
 use telaio_git::{
     ApplyTarget, DiffSource, FileDiff, FileVersion, GitError, LineKind, Repo, block_applies,
     block_patch, parse_file_diff,
 };
 use telaio_ui::components::{
-    ConfirmDialog, EmptyState, GhostButton, IconButton, NeutralButtonExt, SecondaryButton,
-    open_confirm_dialog,
+    ConfirmDialog, EmptyState, GhostButton, NeutralButtonExt, SecondaryButton, open_confirm_dialog,
 };
 
 use crate::actions::{NextDiffChange, OpenDiffFile, PreviousDiffChange};
-use crate::state::comparer::Block;
 use crate::state::git_diff::{
     HeaderFit, LineSpans, block_at_row, block_new_line, diff_syntax, expand_tabs, header_fit,
     segments,
@@ -40,7 +39,6 @@ use crate::theme::{Palette, PaletteExt};
 
 use super::super::root::AppView;
 use super::super::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
-use super::comparer::{BlockShape, Comparer, STRIP_WIDTH, WorkFile, paint_strip};
 use super::letter_color;
 
 /// Above this many change blocks the buttons are left out: checking each block against the index
@@ -92,7 +90,7 @@ struct Loaded {
     /// Per line, its syntax spans; empty without a grammar.
     syntax: Arc<Vec<LineSpans>>,
     /// The file in the index and on disk, for the comparer; taken when it is built.
-    sides: Option<(String, Option<WorkFile>)>,
+    sides: Option<(String, Option<WorkSide>)>,
     additions: usize,
     deletions: usize,
 }
@@ -172,7 +170,7 @@ impl Loaded {
 
 /// The file in the index (empty when it is not there) and the file on disk (`None` when it was
 /// deleted or is not text), for the comparer (#144).
-fn read_sides(repo: &Repo, repo_path: &str) -> (String, Option<WorkFile>) {
+fn read_sides(repo: &Repo, repo_path: &str) -> (String, Option<WorkSide>) {
     let head = repo
         .file_at(repo_path, &FileVersion::Index)
         .ok()
@@ -184,11 +182,11 @@ fn read_sides(repo: &Repo, repo_path: &str) -> (String, Option<WorkFile>) {
             content: ted_workspace::FileContent::Text { buffer, lossy, bom },
             modified,
             ..
-        }) => Some(WorkFile {
-            path,
+        }) => Some(WorkSide {
             buffer,
             bom,
-            lossy,
+            read_only: lossy,
+            path: Some(path),
             modified,
         }),
         _ => None,
@@ -262,16 +260,9 @@ pub(crate) struct DiffView {
     area_width: Rc<Cell<f32>>,
     /// The minimap's bounds in the last frame, for a click or a drag on it.
     minimap_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// The side by side comparer, built once the files are read while the setting is on (#144).
-    pub(crate) comparer: Option<Comparer>,
-    /// The height of the comparer's strip in the last frame, to leave out the buttons below it.
-    strip_height: Rc<Cell<f32>>,
-    /// The share of the comparer's width the left side takes, moved by dragging the strip.
-    split: f32,
-    /// Whether the strip is being dragged.
-    split_drag: bool,
-    /// The comparer's row (both sides, the strip and the marks) in the last frame.
-    panes_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The side by side comparer (telaio's), built once the files are read while the setting is
+    /// on (#144).
+    pub(crate) comparer: Option<Entity<CompareView>>,
 }
 
 impl DiffView {
@@ -303,10 +294,6 @@ impl DiffView {
             area_width: Rc::new(Cell::new(f32::MAX)),
             minimap_bounds: Rc::default(),
             comparer: None,
-            strip_height: Rc::new(Cell::new(0.0)),
-            split: 0.5,
-            split_drag: false,
-            panes_bounds: Rc::default(),
         };
         view.reload(cx);
         view
@@ -346,14 +333,14 @@ impl DiffView {
 
     fn block_count(&self, cx: &App) -> usize {
         match (&self.loaded, self.comparer_shown(cx)) {
-            (_, Some(comparer)) => comparer.blocks.len(),
+            (_, Some(comparer)) => comparer.read(cx).blocks().len(),
             (Some(Ok(loaded)), None) => loaded.diff.blocks.len(),
             _ => 0,
         }
     }
 
     /// The comparer, when the diff shows side by side now.
-    fn comparer_shown(&self, cx: &App) -> Option<&Comparer> {
+    fn comparer_shown(&self, cx: &App) -> Option<&Entity<CompareView>> {
         self.comparer.as_ref().filter(|_| self.side_active(cx))
     }
 
@@ -513,7 +500,8 @@ impl DiffView {
         }
         let line = match (&self.loaded, self.comparer_shown(cx)) {
             (_, Some(comparer)) => comparer
-                .blocks
+                .read(cx)
+                .blocks()
                 .get(self.current)
                 .map(|block| block.right.start),
             (Some(Ok(loaded)), None) => block_new_line(&loaded.diff, self.current),
@@ -661,7 +649,7 @@ impl DiffView {
         let summary = match (&self.loaded, self.comparer_shown(cx)) {
             // Side by side, what is left between the index and the file being edited.
             (Some(Ok(_)), Some(comparer)) => {
-                let blocks = &comparer.blocks;
+                let blocks = comparer.read(cx).blocks();
                 let added = blocks.iter().map(|block| block.right.len()).sum();
                 let removed = blocks.iter().map(|block| block.left.len()).sum();
                 Some((added, removed, blocks.len()))
@@ -947,7 +935,7 @@ impl Render for DiffView {
             if !loaded.diff.binary && !loaded.diff.lines.is_empty())
             && self.comparer_shown(cx).is_some();
         let body = if comparing {
-            self.render_comparer(&palette, cx)
+            self.render_comparer(cx)
         } else {
             self.render_lines(&palette, window, cx)
         };
@@ -1291,15 +1279,6 @@ fn kind_style(kind: LineKind, palette: &Palette) -> (Option<Hsla>, Hsla, &'stati
     }
 }
 
-/// Height of the row that names the two sides over the comparer.
-const SIDES_HEADER_HEIGHT: f32 = 28.0;
-/// Side of a block's buttons in the strip.
-const STRIP_BUTTON: f32 = 22.0;
-/// Width of the column of change marks at the right of the comparer.
-const MARKS_WIDTH: f32 = 12.0;
-/// The least share of the comparer's width a side keeps when the strip is dragged.
-const MIN_SPLIT: f32 = 0.15;
-
 impl DiffView {
     /// Builds the comparer from a new read, or gives it the new texts, while the setting is on.
     fn update_comparer(&mut self, cx: &mut Context<Self>) {
@@ -1313,368 +1292,85 @@ impl DiffView {
         if !wanted || loaded.diff.binary {
             return;
         }
-        let Some((head, work)) = loaded.sides.take() else {
+        let Some((index, work)) = loaded.sides.take() else {
             return;
         };
-        if let Some(comparer) = &mut self.comparer {
-            comparer.refresh(head, work, cx);
+        if let Some(comparer) = &self.comparer {
+            comparer.update(cx, |comparer, cx| comparer.refresh(index, work, cx));
             return;
         }
-        let (language, max_bytes) = {
-            let language = telaio_syntax::Language::detect(Path::new(&self.repo_path));
-            let max_bytes = self.app.upgrade().map_or(HIGHLIGHT_MAX_BYTES, |app| {
-                app.read(cx).settings.highlight_max_bytes()
-            });
-            (language, max_bytes)
+        let language = telaio_syntax::Language::detect(Path::new(&self.repo_path));
+        let max_bytes = self.app.upgrade().map_or(HIGHLIGHT_MAX_BYTES, |app| {
+            app.read(cx).settings.highlight_max_bytes()
+        });
+        let labels = CompareLabels {
+            left: SideLabel {
+                icon: IconName::Lock,
+                title: t!("git.diff.index_side").into_owned().into(),
+                detail: t!("git.diff.index_detail").into_owned().into(),
+            },
+            right: SideLabel {
+                icon: IconName::Pencil,
+                title: t!("git.diff.work_side").into_owned().into(),
+                detail: t!("git.diff.editable").into_owned().into(),
+            },
+            right_unsaved: t!("git.diff.unsaved").into_owned().into(),
+            right_read_only: t!("git.diff.read_only").into_owned().into(),
+            revert: t!("git.diff.from_index").into_owned().into(),
         };
-        let comparer = Comparer::new(head, work, language, max_bytes, cx);
+        let comparer = cx.new(|cx| {
+            CompareView::new(
+                index,
+                work,
+                language,
+                max_bytes,
+                labels,
+                super::super::root::new_editor,
+                cx,
+            )
+        });
+        cx.subscribe(&comparer, |view, comparer, event: &CompareEvent, cx| {
+            match event {
+                CompareEvent::BlocksChanged => {
+                    let count = view.block_count(cx);
+                    view.current = view.current.min(count.saturating_sub(1));
+                }
+                CompareEvent::CurrentChanged(block) => {
+                    view.current = *block;
+                    view.edge_hint = None;
+                }
+                // The block was put back as in the index. When the right side had no unsaved
+                // changes it is saved at once, so the file, the Git panel and the open tab
+                // follow. It does not ask: Ctrl+Z undoes it.
+                CompareEvent::Reverted { clean } => {
+                    // Deferred: saving needs the window, and the root is being updated now.
+                    if *clean && let Some(window) = cx.active_window() {
+                        let (right, app) = (comparer.read(cx).right().clone(), view.app.clone());
+                        cx.defer(move |cx| {
+                            let _ = window.update(cx, |_, window, cx| {
+                                let _ = app.update(cx, |app, cx| {
+                                    app.save_editor(right, window, cx).detach();
+                                });
+                            });
+                        });
+                    }
+                }
+            }
+            cx.notify();
+        })
+        .detach();
         self.comparer = Some(comparer);
     }
 
-    /// The right side changed: the blocks again, in the background.
-    pub(crate) fn comparer_text_changed(&mut self, cx: &mut Context<Self>) {
-        if let Some(comparer) = &mut self.comparer {
-            comparer.recompute(cx);
-        }
-        cx.notify();
-    }
-
-    /// One side notified: when it scrolled, the other follows and the strip is painted again.
-    pub(crate) fn comparer_scrolled(&mut self, from_right: bool, cx: &mut Context<Self>) {
-        if let Some(comparer) = &mut self.comparer
-            && comparer.sync_scroll(from_right, cx)
-        {
-            cx.notify();
-        }
-    }
-
-    /// New blocks: the current one stays in range.
-    pub(crate) fn comparer_blocks_changed(&mut self, cx: &mut Context<Self>) {
-        let count = self.block_count(cx);
-        self.current = self.current.min(count.saturating_sub(1));
-    }
-
-    /// `»` in the strip: the block back as it is in the index, in the right side, as an edit
-    /// that can be undone. When the right side had no unsaved changes it is saved at once, so
-    /// the file, the Git panel and the open tab follow. It does not ask: Ctrl+Z undoes it.
-    fn revert_compared(&mut self, block: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(comparer) = &mut self.comparer else {
-            return;
-        };
-        let Some(clean) = comparer.revert_block(block, cx) else {
-            return;
-        };
-        comparer.recompute(cx);
-        if clean {
-            let right = comparer.right.clone();
-            let _ = self.app.update(cx, |app, cx| {
-                app.save_editor(right, window, cx).detach();
-            });
-        }
-        cx.notify();
-    }
-
-    /// The comparer: the names of the two sides, then the last commit, the strip with the
-    /// blocks and their buttons, the file, and the column of change marks.
-    fn render_comparer(&mut self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        if std::mem::take(&mut self.scroll_pending) {
-            let current = self.current;
-            if let Some(comparer) = &mut self.comparer {
-                comparer.show_block(current, cx);
-            }
-        }
-        let Some(comparer) = &self.comparer else {
+    /// The comparer, scrolled to the current block when the navigation moved.
+    fn render_comparer(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(comparer) = self.comparer.clone() else {
             return div().flex_1().into_any_element();
         };
-        let (left, right) = (comparer.left.clone(), comparer.right.clone());
-        let blocks = comparer.blocks.clone();
-        let shapes = comparer.geometry(cx);
-        let right_state = &right.read(cx).state;
-        let (unsaved, read_only) = (right_state.has_unsaved(), right_state.read_only);
-        let line_count = right_state.buffer.line_count();
-        let current = self.current;
-
-        // The left side's width from the row's width in the last frame; halves until it is known.
-        let left_width = self.panes_bounds.get().map(|bounds| {
-            let sides = (f32::from(bounds.size.width) - STRIP_WIDTH - MARKS_WIDTH).max(0.0);
-            px(sides * self.split)
-        });
-        let side_name = |icon: IconName, name: String, detail: String, width: Option<Pixels>| {
-            h_flex()
-                .map(|cell| match width {
-                    Some(width) => cell.flex_none().w(width),
-                    None => cell.flex_1(),
-                })
-                .min_w_0()
-                .gap_2()
-                .px_3()
-                .items_center()
-                .child(Icon::new(icon).size(px(13.0)).text_color(palette.fg_muted))
-                .child(div().font_weight(FontWeight::MEDIUM).child(name))
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(11.5))
-                        .text_color(palette.fg_muted)
-                        .child(detail),
-                )
-        };
-        let right_detail = match (read_only, unsaved) {
-            (true, _) => t!("git.diff.read_only"),
-            (false, true) => t!("git.diff.unsaved"),
-            (false, false) => t!("git.diff.editable"),
-        };
-        let header = h_flex()
-            .flex_none()
-            .h(px(SIDES_HEADER_HEIGHT))
-            .items_center()
-            .border_b_1()
-            .border_color(palette.border)
-            .bg(palette.surface)
-            .text_size(px(12.0))
-            .child(side_name(
-                IconName::Lock,
-                t!("git.diff.index_side").into_owned(),
-                t!("git.diff.index_detail").into_owned(),
-                left_width,
-            ))
-            .child(div().flex_none().w(px(STRIP_WIDTH)))
-            .child(side_name(
-                IconName::Pencil,
-                t!("git.diff.work_side").into_owned(),
-                right_detail.into_owned(),
-                None,
-            ))
-            .child(div().flex_none().w(px(MARKS_WIDTH)));
-
-        let strip = self.render_strip(&shapes, current, palette, cx);
-        let cell = self.panes_bounds.clone();
-        let measure = canvas(move |bounds, _, _| cell.set(Some(bounds)), |_, _, _, _| {})
-            .absolute()
-            .inset_0();
-        let left_pane = match left_width {
-            Some(width) => div().flex_none().w(width),
-            None => div().flex_1(),
-        };
-        // While the strip is dragged, a layer over the row follows the pointer and ends the drag.
-        let drag = self.split_drag.then(|| {
-            div()
-                .id("compare-split-drag")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .cursor(CursorStyle::ResizeLeftRight)
-                .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
-                    view.drag_split(event.position.x, cx)
-                }))
-                // The second press of a double click lands here: halves again.
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|view, event: &MouseDownEvent, _, cx| {
-                        if event.click_count >= 2 {
-                            view.split = 0.5;
-                            view.split_drag = false;
-                            cx.notify();
-                        }
-                    }),
-                )
-                .on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(|view, _: &MouseUpEvent, _, cx| {
-                        view.split_drag = false;
-                        cx.notify();
-                    }),
-                )
-                .on_mouse_up_out(
-                    MouseButton::Left,
-                    cx.listener(|view, _: &MouseUpEvent, _, cx| {
-                        view.split_drag = false;
-                        cx.notify();
-                    }),
-                )
-        });
-        let marks = self.render_marks(&blocks, line_count, current, palette, cx);
-        v_flex()
-            .flex_1()
-            .min_h_0()
-            .child(header)
-            .child(
-                h_flex()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(measure)
-                    .child(left_pane.min_w_0().h_full().child(left))
-                    .child(strip)
-                    .child(div().flex_1().min_w_0().h_full().child(right))
-                    .child(marks)
-                    .children(drag),
-            )
-            .into_any_element()
-    }
-
-    /// Moves the strip to `x`, keeping each side at least [`MIN_SPLIT`] of the width.
-    fn drag_split(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        let Some(bounds) = self.panes_bounds.get() else {
-            return;
-        };
-        let sides = f32::from(bounds.size.width) - STRIP_WIDTH - MARKS_WIDTH;
-        if sides <= 0.0 {
-            return;
+        if std::mem::take(&mut self.scroll_pending) {
+            let current = self.current;
+            comparer.update(cx, |comparer, cx| comparer.set_current(current, cx));
         }
-        let left = f32::from(x - bounds.left()) - STRIP_WIDTH / 2.0;
-        self.split = (left / sides).clamp(MIN_SPLIT, 1.0 - MIN_SPLIT);
-        cx.notify();
-    }
-
-    /// The strip between the sides: the shapes and each block's Revert. Dragging it moves it.
-    fn render_strip(
-        &self,
-        shapes: &[BlockShape],
-        current: usize,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let height = self.strip_height.clone();
-        let painted: Vec<BlockShape> = shapes.to_vec();
-        let paint_palette = palette.clone();
-        let painter = canvas(
-            move |bounds, _, _| height.set(f32::from(bounds.size.height)),
-            move |bounds, _, window, _| {
-                paint_strip(bounds, &painted, current, &paint_palette, window)
-            },
-        )
-        .absolute()
-        .inset_0();
-        let visible = self.strip_height.get();
-        let mut buttons = Vec::new();
-        for (index, shape) in shapes.iter().enumerate() {
-            let top = shape.middle() - STRIP_BUTTON / 2.0;
-            if top + STRIP_BUTTON < 0.0 || top > visible {
-                continue;
-            }
-            let revert = IconButton::new(("compare-revert", index), IconName::ChevronsRight)
-                .box_size(STRIP_BUTTON)
-                .tooltip(t!("git.diff.from_index"))
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    view.current = index;
-                    view.revert_compared(index, window, cx)
-                }));
-            buttons.push(
-                h_flex()
-                    .absolute()
-                    .top(px(top))
-                    .left_0()
-                    .right_0()
-                    .justify_center()
-                    .child(
-                        div()
-                            // A press on the button is not a drag of the strip.
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .rounded(px(5.0))
-                            .bg(palette.raised)
-                            .border_1()
-                            .border_color(palette.border_strong)
-                            .child(revert),
-                    ),
-            );
-        }
-        div()
-            .id("compare-strip")
-            .relative()
-            .flex_none()
-            .w(px(STRIP_WIDTH))
-            .h_full()
-            .overflow_hidden()
-            .cursor(CursorStyle::ResizeLeftRight)
-            // Drag to share the width differently; a double click shares it in halves again.
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|view, event: &MouseDownEvent, _, cx| {
-                    if event.click_count >= 2 {
-                        view.split = 0.5;
-                    } else {
-                        view.split_drag = true;
-                    }
-                    cx.notify();
-                }),
-            )
-            .bg(palette.surface)
-            .border_l_1()
-            .border_r_1()
-            .border_color(palette.border)
-            .child(painter)
-            .children(buttons)
-            .into_any_element()
-    }
-
-    /// The column of change marks: one per block, at its place in the whole file. A click goes
-    /// to the block it is on, or the nearest one.
-    fn render_marks(
-        &self,
-        blocks: &Arc<Vec<Block>>,
-        line_count: usize,
-        current: usize,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let marks = blocks.clone();
-        let count = line_count.max(1) as f32;
-        let paint_palette = palette.clone();
-        let cell = self.minimap_bounds.clone();
-        let painter = canvas(
-            move |bounds, _, _| cell.set(Some(bounds)),
-            move |bounds, _, window, _| {
-                let height = f32::from(bounds.size.height);
-                for (index, block) in marks.iter().enumerate() {
-                    let top = block.right.start as f32 / count * height;
-                    let tall = (block.right.len().max(1) as f32 / count * height)
-                        .max(MINIMAP_MIN_MARK + 1.0);
-                    let color = super::comparer::kind_color(block.kind(), &paint_palette);
-                    let inset = if index == current { 1.0 } else { 3.0 };
-                    window.paint_quad(fill(
-                        Bounds::new(
-                            point(bounds.left() + px(inset), bounds.top() + px(top)),
-                            size(bounds.size.width - px(inset * 2.0), px(tall)),
-                        ),
-                        color,
-                    ));
-                }
-            },
-        )
-        .size_full();
-        let blocks = blocks.clone();
-        div()
-            .id("compare-marks")
-            .flex_none()
-            .w(px(MARKS_WIDTH))
-            .h_full()
-            .border_l_1()
-            .border_color(palette.border)
-            .cursor_pointer()
-            .child(painter)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |view, event: &MouseDownEvent, _, cx| {
-                    let Some(bounds) = view.minimap_bounds.get() else {
-                        return;
-                    };
-                    let height = f32::from(bounds.size.height).max(1.0);
-                    let fraction = f32::from(event.position.y - bounds.top()) / height;
-                    let line = (fraction.clamp(0.0, 1.0) * count) as usize;
-                    let nearest = blocks
-                        .iter()
-                        .enumerate()
-                        .min_by_key(|(_, block)| block.right.start.abs_diff(line))
-                        .map(|(index, _)| index);
-                    if let Some(index) = nearest {
-                        view.current = index;
-                        view.scroll_pending = true;
-                        view.edge_hint = None;
-                        cx.notify();
-                    }
-                }),
-            )
-            .into_any_element()
+        div().flex_1().min_h_0().child(comparer).into_any_element()
     }
 }

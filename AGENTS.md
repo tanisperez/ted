@@ -33,7 +33,7 @@ Expo/React Native conventions here.
   repository `tanisperez/ted`.
 - License: Apache-2.0, as Postino.
 - Stack: Rust (edition 2024, stable toolchain) + `gpui-kit` 0.13.0 + telaio (`telaio-ui`,
-  `telaio-app`) pinned to one tag in `[workspace.dependencies]`, (`v0.37.0` today), plus `telaio-git`, the git client shared with Postino.
+  `telaio-app`) pinned to one tag in `[workspace.dependencies]`, (`v0.38.0` today), plus `telaio-git`, the git client shared with Postino.
   `cargo tree -d --depth 0 | grep gpui` must stay empty.
 - **Text engine: our own.** No `gpui-kit` `InputState` for the document editor: it costs about
   460 MB of RSS for a 15 MB file in Postino and we do not control its render cost. ted has its
@@ -71,8 +71,10 @@ Expo/React Native conventions here.
 - Diff side by side (decided on 2026-12-13, #144): an IntelliJ style comparer, two telaio editors
   (the index read only, the file on disk editable and saved with Ctrl+S from the diff tab) and a
   strip with `»` (revert to the index) per block. A `«` to stage was tried and dropped. Its blocks are computed in memory with `similar` (the version
-  gpui-component builds) in `state/comparer.rs`, not with git, so they follow every keystroke.
-  The one column diff stays as it was.
+  gpui-component builds), not with git, so they follow every keystroke. The comparer moved to
+  telaio's `telaio-diff` in telaio 0.38.0, and the workspace switcher (#139) to its
+  `WorkspaceSwitcher`, for Postino to share them: ted keeps only the glue (`views/git/diff_view.rs`,
+  `views/title_bar.rs`). The one column diff stays as it was.
 - What's new (decided on 2026-11-08): as Postino, from `release-notes/X.Y.Z.md`, embedded by
   `crates/ted-app/build.rs`.
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
@@ -101,7 +103,7 @@ crate is added). Dependency direction, no cycles, no crate depends on `ted-app`:
 
 ```
 ted-app ──> ted-workspace ──> telaio-text
-   ├──────> telaio-editor, telaio-syntax, telaio-text (from telaio)
+   ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff (from telaio)
    └──────> ted-cli (standalone, depends on no other ted crate)
 ```
 

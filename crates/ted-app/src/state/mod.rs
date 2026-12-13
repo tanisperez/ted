@@ -1,7 +1,6 @@
 //! UI state and logic in plain Rust, outside the gpui views, so it is unit tested without a window
 //! or a GPU.
 
-pub mod comparer;
 pub mod config;
 pub mod explorer;
 pub mod file_icon;
@@ -22,7 +21,6 @@ pub mod recents;
 pub mod settings;
 pub mod shortcuts;
 pub mod status;
-pub mod switcher;
 pub mod tabs;
 pub mod update;
 pub mod whats_new;

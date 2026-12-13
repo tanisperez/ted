@@ -23,13 +23,14 @@ A Cargo workspace of small crates. Dependency direction, no cycles, and no crate
 
 ```
 ted-app ──> ted-workspace ──> telaio-text
-   ├──────> telaio-editor, telaio-syntax, telaio-text (from telaio)
+   ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff (from telaio)
    └──────> ted-cli (standalone, depends on no other ted crate)
 ```
 
 | Crate | Responsibility | gpui |
 | --- | --- | --- |
 | `telaio-text`, `telaio-syntax`, `telaio-editor` | From telaio: the text buffer and undo history, highlighting and the Markdown preview blocks, and the editor component (element, folding, wrap, minimap, gutter marks, find, Go to line). | the editor only |
+| `telaio-diff` | From telaio: the side by side comparer of the diff tab (#144), two editors and the strip between them. | yes |
 | `ted-workspace` | Filesystem access. Reads files in the background, lists one folder at a time (lazily, honoring `.gitignore` and the exclude patterns), watches for changes, saves atomically (write a temporary file, then rename). | no |
 | `ted-cli` | `-h/--help`, `-V/--version` and the path argument, `IDENTITY` (the `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`. | no |
 | `ted-app` | The gpui binary (`ted`). Views and glue. | yes |

@@ -332,6 +332,8 @@ secondary buttons.
 
 ### Title bar switcher
 
+telaio's `WorkspaceSwitcher` (telaio-ui), fed by `views/title_bar.rs`.
+
 Right of the logo and the separator: a ghost button 26 px high (radius 6, `fg_muted`) with an
 icon and the name of what is open: folder icon and the folder name, file-text icon and the file
 name, or folder-clock and "Open recent" with nothing open. Its popover (400 px, padding 6, scrolled
