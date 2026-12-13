@@ -6931,7 +6931,6 @@ dependencies = [
 [[package]]
 name = "telaio-editor"
 version = "0.37.0"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.37.0#4cad273ff2768631a87266114132d63c5c587235"
 dependencies = [
  "gpui-kit",
  "log",

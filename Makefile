@@ -22,7 +22,7 @@ run:
 	cargo run
 
 build:
-	cargo build
+	cargo buildasd asd
 
 release:
 	cargo build --release

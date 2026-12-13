@@ -1370,48 +1370,22 @@ impl DiffView {
 
     /// `»` in the strip: the block back as it is in the index, in the right side, as an edit
     /// that can be undone. When the right side had no unsaved changes it is saved at once, so
-    /// the file, the Git panel and the open tab follow. Asks first when the setting says so.
+    /// the file, the Git panel and the open tab follow. It does not ask: Ctrl+Z undoes it.
     fn revert_compared(&mut self, block: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let confirm = self
-            .app
-            .upgrade()
-            .is_some_and(|app| app.read(cx).settings.git_confirm_discard);
-        let this = cx.weak_entity();
-        let revert = move |window: &mut Window, cx: &mut App| {
-            let _ = this.update(cx, |view, cx| {
-                let Some(comparer) = &mut view.comparer else {
-                    return;
-                };
-                let Some(clean) = comparer.revert_block(block, cx) else {
-                    return;
-                };
-                comparer.recompute(cx);
-                if clean {
-                    let right = comparer.right.clone();
-                    let _ = view.app.update(cx, |app, cx| {
-                        app.save_editor(right, window, cx).detach();
-                    });
-                }
-                cx.notify();
-            });
-        };
-        if !confirm {
-            revert(window, cx);
+        let Some(comparer) = &mut self.comparer else {
             return;
+        };
+        let Some(clean) = comparer.revert_block(block, cx) else {
+            return;
+        };
+        comparer.recompute(cx);
+        if clean {
+            let right = comparer.right.clone();
+            let _ = self.app.update(cx, |app, cx| {
+                app.save_editor(right, window, cx).detach();
+            });
         }
-        open_confirm_dialog(
-            window,
-            cx,
-            ConfirmDialog {
-                title: t!("git.diff.revert_title").into(),
-                text: t!("git.diff.revert_index_text").into(),
-                confirm_label: t!("git.diff.revert").into(),
-                destructive: true,
-                show_cancel: true,
-                icon: None,
-                on_confirm: Rc::new(revert),
-            },
-        );
+        cx.notify();
     }
 
     /// The comparer: the names of the two sides, then the last commit, the strip with the

@@ -32,7 +32,7 @@ description: The Git panel of ted: see what changed in a folder, stage, discard 
 <h3 id="comparer">Side by side</h3>
 <p>Side by side, the tab is a comparer, as in IntelliJ: the <strong>Index</strong> on the left, read only, which is what the next commit takes, and the file on disk (<strong>Working tree</strong>) on the right. Changed lines are blue, added lines green and removed lines red, and the words that changed are highlighted. Between the two sides, a strip joins each change on the left to its lines on the right, and holds its two arrows:</p>
 <ul>
-    <li><kbd>»</kbd> reverts the change: the lines of the right side go back to how they are in the index. It is an edit like any other, so <kbd>Ctrl</kbd> <kbd>Z</kbd> on the right side undoes it. When the right side had no unsaved changes, ted saves the file at once. ted asks first, unless <strong>Confirm before discarding changes</strong> is off.</li>
+    <li><kbd>»</kbd> reverts the change: the lines of the right side go back to how they are in the index. It is an edit like any other, so <kbd>Ctrl</kbd> <kbd>Z</kbd> on the right side undoes it. When the right side had no unsaved changes, ted saves the file at once. It does not ask first, since it can be undone.</li>
     <li><kbd>«</kbd> takes the change into the commit: its lines go into the index (git's <em>stage</em>), as they are on the right side, saved or not. The left side takes them and the change is no longer listed. Not for a file git does not track yet.</li>
 </ul>
 <p>While nothing is staged, the index is the same as the last commit. To take a change back out of the index, use <strong>Unstage</strong> in one column.</p>

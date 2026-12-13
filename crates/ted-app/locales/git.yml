@@ -420,9 +420,6 @@ _version: 2
 "git.diff.from_index":
   en: "Revert this change"
   es: "Revertir este cambio"
-"git.diff.revert_index_text":
-  en: "The lines go back to how they are in the index, what the next commit takes. Ctrl+Z on the right side undoes it."
-  es: "Las líneas vuelven a como están en el índice, lo que entra en el próximo commit. Ctrl+Z en el lado derecho lo deshace."
 "git.diff.work_side":
   en: "Working tree"
   es: "Copia de trabajo"
