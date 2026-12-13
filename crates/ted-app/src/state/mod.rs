@@ -21,6 +21,7 @@ pub mod recents;
 pub mod settings;
 pub mod shortcuts;
 pub mod status;
+pub mod switcher;
 pub mod tabs;
 pub mod update;
 pub mod whats_new;

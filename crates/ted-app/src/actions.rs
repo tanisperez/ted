@@ -36,6 +36,9 @@ actions!(
         CheckForUpdates,
         /// Opens the global search, files and actions (`Ctrl+K`).
         OpenSearch,
+        /// Opens the workspace switcher of the title bar, with the focus in its filter (`Ctrl+P`,
+        /// #139).
+        OpenSwitcher,
         /// Opens the keyboard shortcuts cheat sheet (`F1`, `Cmd+Shift+/` on macOS).
         OpenShortcuts,
         /// Closes the active tab (`Ctrl+W`).
@@ -118,6 +121,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-w", CloseTab, None),
         KeyBinding::new("cmd-,", OpenSettings, None),
         KeyBinding::new("cmd-k", OpenSearch, None),
+        KeyBinding::new("cmd-p", OpenSwitcher, None),
         KeyBinding::new("cmd-alt-c", CopyPath, None),
         KeyBinding::new("cmd-alt-r", RevealInFileManager, None),
         // The last binding of an action is the one shown as its shortcut.
@@ -140,6 +144,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-w", CloseTab, None),
         KeyBinding::new("ctrl-,", OpenSettings, None),
         KeyBinding::new("ctrl-k", OpenSearch, None),
+        KeyBinding::new("ctrl-p", OpenSwitcher, None),
         KeyBinding::new("ctrl-alt-c", CopyPath, None),
         KeyBinding::new("ctrl-alt-r", RevealInFileManager, None),
         // The last binding of an action is the one shown as its shortcut.

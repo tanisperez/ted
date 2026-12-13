@@ -27,8 +27,8 @@ use telaio_ui::components::{
 
 use crate::actions::{
     ChangeLanguage, CloseTab, CycleMarkdownView, NewFile, NewWindow, NextTab, OpenFile, OpenFolder,
-    OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts, PreviousTab, Save, ShowWhatsNew,
-    ToggleExplorer, ToggleGit, ZoomIn, ZoomOut, ZoomReset,
+    OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts, OpenSwitcher, PreviousTab, Save,
+    ShowWhatsNew, ToggleExplorer, ToggleGit, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::state::git::GitState;
 use crate::state::launch::{self, LaunchError, Target};
@@ -146,6 +146,13 @@ pub struct AppView {
     pub(crate) recents: Recents,
     /// The scroll of the switcher's popover.
     pub(crate) switcher_scroll: ScrollHandle,
+    /// Whether the switcher's popover is open: by its button or by `Ctrl+P` (#139).
+    pub(crate) switcher_open: bool,
+    /// The filter at the top of the switcher.
+    pub(crate) switcher_input: Entity<InputState>,
+    /// The recent row Enter opens, among those the filter leaves; `None` until the user types
+    /// or moves with the arrows.
+    pub(crate) switcher_active: Option<usize>,
     /// What is open: `None` in the empty state.
     pub(crate) target: Option<Target>,
     content: Content,
@@ -260,6 +267,17 @@ impl AppView {
             }
         })
         .detach();
+        let switcher_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("open.filter_placeholder")));
+        // Typing filters the recents, and the first one that matches becomes the active row.
+        cx.subscribe(&switcher_input, |view, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let typed = !input.read(cx).value().trim().is_empty();
+                view.switcher_active = typed.then_some(0);
+                cx.notify();
+            }
+        })
+        .detach();
         let branch_menu_context = Rc::new(RefCell::new(MenuContext::default()));
         let branch_menu = new_branch_menu(Rc::clone(&branch_menu_context), window, cx);
         let language_menu = super::language_menu::new_language_menu(window, cx);
@@ -267,6 +285,9 @@ impl AppView {
             settings,
             recents: recents::load(),
             switcher_scroll: ScrollHandle::new(),
+            switcher_open: false,
+            switcher_input,
+            switcher_active: None,
             target: None,
             content: Content::Welcome,
             documents: Tabs::default(),
@@ -1236,6 +1257,9 @@ impl Render for AppView {
                 cx.listener(|this, _: &OpenShortcuts, window, cx| this.open_shortcuts(window, cx)),
             )
             .on_action(cx.listener(|this, _: &OpenSearch, window, cx| this.open_search(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenSwitcher, window, cx| {
+                this.set_switcher_open(true, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ChangeLanguage, window, cx| {
                 this.open_language_menu(window, cx)
             }))

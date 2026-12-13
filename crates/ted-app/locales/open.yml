@@ -24,6 +24,15 @@ _version: 2
 "open.current":
   en: "Open"
   es: "Abierto"
+"open.enter":
+  en: "Enter"
+  es: "Intro"
+"open.filter_placeholder":
+  en: "Search recent folders and files"
+  es: "Buscar carpetas y archivos recientes"
+"open.no_match":
+  en: "No recent item matches “%{query}”."
+  es: "Ningún reciente coincide con «%{query}»."
 "open.remove_recent":
   en: "Remove from history"
   es: "Quitar del historial"

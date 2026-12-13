@@ -87,6 +87,9 @@ _version: 2
 "search.action.zoom_reset":
   en: "Default editor font size"
   es: "Tamaño de letra por defecto"
+"search.action.switcher":
+  en: "Switch folder or file"
+  es: "Cambiar de carpeta o archivo"
 "search.action.copy_path":
   en: "Copy path"
   es: "Copiar ruta"

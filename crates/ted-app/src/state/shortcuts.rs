@@ -60,6 +60,7 @@ pub fn groups() -> Vec<ShortcutGroup> {
             title: t!("shortcuts.group.window").to_string(),
             shortcuts: vec![
                 row("shortcuts.action.search", &[modifier, "K"]),
+                row("shortcuts.action.switcher", &[modifier, "P"]),
                 Shortcut::open_sheet(),
                 row("shortcuts.action.settings", &[modifier, ","]),
                 row("shortcuts.action.tab_menu", &["Shift", "F10"]),
