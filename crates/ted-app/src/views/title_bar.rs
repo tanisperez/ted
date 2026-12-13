@@ -21,7 +21,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 use telaio_ui::components::{SectionLabel, edit_menu_area, no_input_menu};
 
-use crate::actions::{OpenSettings, hints};
+use crate::actions::{OpenSettings, OpenSwitcher, hints};
 use crate::state::launch::{Target, display_name};
 use crate::state::recents;
 use crate::state::switcher::{self, SwitcherMatch};
@@ -109,14 +109,25 @@ impl AppView {
     /// The popover is rebuilt from the view's state on every render, so a recent taken off with
     /// its X disappears while it stays open, and the list follows the filter as the user types.
     fn render_switcher(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let (icon, label) = match &self.target {
-            Some(Target::Folder(path)) => (IconName::Folder, display_name(path)),
-            Some(Target::File(path)) => (IconName::FileText, display_name(path)),
+        let (icon, label, path) = match &self.target {
+            Some(Target::Folder(path)) => (IconName::Folder, display_name(path), Some(path)),
+            Some(Target::File(path)) => (IconName::FileText, display_name(path), Some(path)),
             // A new document, not saved yet.
             None => match self.documents.active() {
-                Some(document) => (IconName::FileText, document.name()),
-                None => (IconName::FolderClock, t!("open.recent").into_owned()),
+                Some(document) => (IconName::FileText, document.name(), None),
+                None => (IconName::FolderClock, t!("open.recent").into_owned(), None),
             },
+        };
+        // The name and the whole path (with `~` for the home folder), and the shortcut.
+        let tooltip = match path {
+            Some(path) => {
+                let home = std::env::home_dir();
+                format!(
+                    "{label}\n{}",
+                    switcher::shown_path(path, true, home.as_deref())
+                )
+            }
+            None => label.clone(),
         };
         let trigger = Button::new("switcher")
             .ghost()
@@ -126,7 +137,8 @@ impl AppView {
             .text_color(palette.fg_muted)
             .icon(Icon::new(icon).small())
             .label(label)
-            .dropdown_caret(true);
+            .dropdown_caret(true)
+            .tooltip_with_action(tooltip, &OpenSwitcher, None);
         let weak = cx.weak_entity();
         let opened = cx.weak_entity();
         Popover::new("switcher-popover")
