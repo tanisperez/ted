@@ -348,6 +348,7 @@ fn boxed_action(action: ActionId) -> Option<Box<dyn Action>> {
         ZoomReset => Box::new(actions::ZoomReset),
         CopyPath => Box::new(actions::CopyPath),
         Reveal => Box::new(actions::RevealInFileManager),
+        OpenSwitcher => Box::new(actions::OpenSwitcher),
         Find => Box::new(telaio_editor::views::find::OpenFind),
         Replace => Box::new(telaio_editor::views::find::OpenReplace),
         GoToLine => Box::new(telaio_editor::views::goto::OpenGoto),
@@ -673,12 +674,13 @@ fn action_icon(action: ActionId) -> Lucide {
         ZoomReset => Lucide::RotateCcw,
         CopyPath => Lucide::Copy,
         Reveal => Lucide::FolderSearch,
+        OpenSwitcher => Lucide::FolderClock,
     }
 }
 
 /// `text` with the chars at `positions` (char indices, ignoring those past its end) colored
 /// `color`.
-fn highlighted(text: &str, positions: &[usize], color: Hsla) -> AnyElement {
+pub(crate) fn highlighted(text: &str, positions: &[usize], color: Hsla) -> AnyElement {
     let runs: Vec<(std::ops::Range<usize>, HighlightStyle)> = text
         .char_indices()
         .enumerate()

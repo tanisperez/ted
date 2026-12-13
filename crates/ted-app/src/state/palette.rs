@@ -42,6 +42,7 @@ pub enum ActionId {
     ZoomReset,
     CopyPath,
     Reveal,
+    OpenSwitcher,
 }
 
 /// What is open, which decides the actions listed: one that would do nothing is left out.
@@ -63,7 +64,7 @@ impl ActionId {
     /// The actions available in `context`, in the order the search lists them.
     pub fn available(context: Context) -> Vec<ActionId> {
         use ActionId::*;
-        let mut actions = vec![NewFile, NewWindow, OpenFile, OpenFolder];
+        let mut actions = vec![NewFile, NewWindow, OpenFile, OpenFolder, OpenSwitcher];
         if context.document {
             actions.extend([Save, CloseTab]);
         }
@@ -131,6 +132,7 @@ impl ActionId {
             ZoomReset => "search.action.zoom_reset",
             CopyPath => "search.action.copy_path",
             Reveal => "search.action.reveal",
+            OpenSwitcher => "search.action.switcher",
         };
         t!(key).into_owned()
     }
@@ -449,7 +451,7 @@ mod tests {
             markdown: true,
             updates: true,
         });
-        assert_eq!(all.len(), 26);
+        assert_eq!(all.len(), 27);
     }
 
     #[test]

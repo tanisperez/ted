@@ -1,14 +1,17 @@
 //! The title bar: the app icon, "ted" and the switcher with what is open (the folder or the file),
-//! whose popover starts with its path (Copy path, Show in file manager), then lists the recent
-//! folders and files, each with an X that takes it off the list, and the two Open actions. With a
+//! whose popover (also `Ctrl+P`) starts with a filter, then its path (Copy path, Show in file
+//! manager), then lists the recent folders and files, each with an X that takes it off the list,
+//! and the two Open actions. Typing in the filter keeps the recents that match (#139). With a
 //! folder or a file open, the search box of the
 //! global search sits in the middle of the window. At the right, the settings gear, then the window controls
 //! drawn by gpui-kit's `TitleBar`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::actions::Cancel;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::popover::{Popover, PopoverState};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::tooltip::Tooltip;
@@ -16,11 +19,12 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use telaio_ui::components::SectionLabel;
+use telaio_ui::components::{SectionLabel, edit_menu_area, no_input_menu};
 
 use crate::actions::{OpenSettings, hints};
-use crate::state::launch::{Target, display_name, shorten_path};
+use crate::state::launch::{Target, display_name};
 use crate::state::recents;
+use crate::state::switcher::{self, SwitcherMatch};
 use crate::theme::metrics::{
     LOGO_SIZE, RADIUS_MD, SEARCH_TRIGGER_HEIGHT, SEARCH_TRIGGER_WIDTH, SETTINGS_GEAR_SIZE,
     TITLE_BAR_HEIGHT,
@@ -30,6 +34,7 @@ use crate::theme::{Palette, PaletteExt};
 use super::location;
 use super::logo::logo;
 use super::root::AppView;
+use super::search::highlighted;
 
 /// Width of the switcher's popover.
 const MENU_WIDTH: f32 = 400.0;
@@ -45,6 +50,8 @@ const FORGET_SIZE: f32 = 28.0;
 const ACTION_ROW_HEIGHT: f32 = 30.0;
 /// Height of the switcher button.
 const SWITCHER_HEIGHT: f32 = 26.0;
+/// Height of the filter at the top of the switcher's popover (#139).
+const FILTER_HEIGHT: f32 = 32.0;
 
 impl AppView {
     /// Renders the whole title bar.
@@ -100,7 +107,7 @@ impl AppView {
 
     /// The switcher: an icon and the name of what is open (or "Open recent"), and its popover.
     /// The popover is rebuilt from the view's state on every render, so a recent taken off with
-    /// its X disappears while it stays open.
+    /// its X disappears while it stays open, and the list follows the filter as the user types.
     fn render_switcher(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let (icon, label) = match &self.target {
             Some(Target::Folder(path)) => (IconName::Folder, display_name(path)),
@@ -121,14 +128,81 @@ impl AppView {
             .label(label)
             .dropdown_caret(true);
         let weak = cx.weak_entity();
-        let scroll = self.switcher_scroll.clone();
+        let opened = cx.weak_entity();
         Popover::new("switcher-popover")
             .w(px(MENU_WIDTH))
             .p(px(6.0))
             .trigger(trigger)
-            // It opens at the top, wherever it was left.
-            .on_open_change(move |_, _, _| scroll.set_offset(point(px(0.0), px(0.0))))
+            .open(self.switcher_open)
+            .track_focus(&self.switcher_input.focus_handle(cx))
+            .on_open_change(move |open, window, cx| {
+                let _ = opened.update(cx, |view, cx| view.set_switcher_open(*open, window, cx));
+            })
             .content(move |_, window, cx| render_switcher_menu(weak.clone(), window, cx))
+    }
+
+    /// Opens or closes the switcher. It opens at the top, with an empty filter and no active row.
+    pub(crate) fn set_switcher_open(
+        &mut self,
+        open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if open == self.switcher_open {
+            return;
+        }
+        self.switcher_open = open;
+        if open {
+            self.switcher_active = None;
+            self.switcher_scroll.set_offset(point(px(0.0), px(0.0)));
+            self.switcher_input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The recents the filter leaves, folders then files: the folder flag, its path and where it
+    /// matched.
+    fn switcher_rows(&self, cx: &App) -> Vec<(bool, PathBuf, SwitcherMatch)> {
+        let query = self.switcher_input.read(cx).value();
+        let home = std::env::home_dir();
+        [(true, &self.recents.folders), (false, &self.recents.files)]
+            .into_iter()
+            .flat_map(|(folder, paths)| {
+                switcher::filter(paths, folder, &query, home.as_deref())
+                    .into_iter()
+                    .map(move |found| (folder, paths[found.index].clone(), found))
+            })
+            .collect()
+    }
+
+    /// The keys of the switcher's filter: Up and Down move the active row and Enter opens it.
+    fn switcher_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.switcher_rows(cx).len();
+        match event.keystroke.key.as_str() {
+            "up" | "down" => {
+                let forward = event.keystroke.key == "down";
+                self.switcher_active = switcher::step(self.switcher_active, count, forward);
+            }
+            "enter" => {
+                let rows = self.switcher_rows(cx);
+                let chosen = self.switcher_active.and_then(|row| rows.get(row));
+                if let Some((_, path, _)) = chosen {
+                    let path = path.clone();
+                    let current = self
+                        .target
+                        .as_ref()
+                        .map(|target| target.path().to_path_buf());
+                    self.set_switcher_open(false, window, cx);
+                    if current.as_deref() != Some(path.as_path()) {
+                        self.open_path(&path, window, cx);
+                    }
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
     }
 
     /// Takes `path` off the recents, never off the disk.
@@ -136,13 +210,15 @@ impl AppView {
         self.recents.remove(path);
         recents::save(&self.recents);
         log::debug!("removed an entry from the recents");
+        self.switcher_active = None;
         cx.notify();
     }
 }
 
-/// The switcher's popover: where what is open lives, the recent folders and files, and the two
-/// Open actions. It scrolls instead of running past the window, as the design's
-/// `max-height: calc(100vh - 56px)`.
+/// The switcher's popover: the filter, where what is open lives, the recent folders and files,
+/// and the two Open actions. While the filter has text, only the recents that match show, and
+/// the location block hides. It scrolls instead of running past the window, as the design's
+/// `max-height: calc(100vh - 56px)`. Every text is in the UI font (#139).
 fn render_switcher_menu(
     weak: WeakEntity<AppView>,
     window: &mut Window,
@@ -156,27 +232,34 @@ fn render_switcher_menu(
         .target
         .as_ref()
         .map(|target| target.path().to_path_buf());
+    let filtering = !view.switcher_input.read(cx).value().trim().is_empty();
     // The location block at the top: the folder in folder mode, the file shown otherwise.
     let location = match &view.target {
-        Some(Target::Folder(root)) => Some((root.clone(), true)),
-        _ => view
+        Some(target) => Some((
+            target.path().to_path_buf(),
+            matches!(target, Target::Folder(_)),
+        )),
+        None => view
             .documents
             .active()
             .and_then(|document| document.path.clone())
             .map(|path| (path, false)),
-    };
-    let folders = view.recents.folders.clone();
-    let files = view.recents.files.clone();
+    }
+    .filter(|_| !filtering);
+    let rows = view.switcher_rows(cx);
+    let active = view.switcher_active;
+    let input = view.switcher_input.clone();
     let scroll = view.switcher_scroll.clone();
     let home = std::env::home_dir();
     let palette = cx.palette();
-    let mono_font = cx.theme().mono_font_family.clone();
 
-    let mut column = v_flex().text_sm();
+    let mut column = v_flex()
+        .text_sm()
+        .child(render_filter(&input, &palette, cx));
     if let Some((path, folder)) = location {
         let (copy, reveal) = (path.display().to_string(), path.clone());
         column = column
-            .child(location_heading(&path, folder, &palette, mono_font.clone()))
+            .child(location_heading(&path, folder, &palette))
             .child(
                 action_row(
                     "switcher-copy-path",
@@ -184,7 +267,6 @@ fn render_switcher_menu(
                     t!("open.copy_path"),
                     hints::COPY_PATH,
                     &palette,
-                    mono_font.clone(),
                 )
                 .on_click(cx.listener(move |popover, _, window, cx| {
                     popover.dismiss(window, cx);
@@ -198,7 +280,6 @@ fn render_switcher_menu(
                     t!("open.reveal"),
                     hints::REVEAL,
                     &palette,
-                    mono_font.clone(),
                 )
                 .on_click(cx.listener(move |popover, _, window, cx| {
                     popover.dismiss(window, cx);
@@ -207,11 +288,16 @@ fn render_switcher_menu(
             )
             .child(separator(&palette));
     }
-    for (folder, heading, paths) in [
-        (true, t!("welcome.recent_folders"), &folders),
-        (false, t!("welcome.recent_files"), &files),
+    for (folder, heading) in [
+        (true, t!("welcome.recent_folders")),
+        (false, t!("welcome.recent_files")),
     ] {
-        if paths.is_empty() {
+        let group: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, (is_folder, _, _))| *is_folder == folder)
+            .collect();
+        if group.is_empty() {
             continue;
         }
         column = column.child(
@@ -221,23 +307,38 @@ fn render_switcher_menu(
                 .pb(px(4.0))
                 .child(SectionLabel::new(heading)),
         );
-        for (index, path) in paths.iter().enumerate() {
+        for (row, (_, path, found)) in group {
             let selected = current.as_deref() == Some(path.as_path());
-            let row = recent_row(
-                (folder, index),
+            column = column.child(recent_row(
+                (folder, row),
                 path,
-                selected,
+                found,
+                RowState {
+                    selected,
+                    active: active == Some(row),
+                },
                 home.as_deref(),
                 weak.clone(),
                 &palette,
-                mono_font.clone(),
                 cx,
-            );
-            column = column.child(row);
+            ));
         }
         column = column.child(separator(&palette));
     }
-    let (open_file, open_folder) = (weak.clone(), weak);
+    if filtering && rows.is_empty() {
+        let query = input.read(cx).value().trim().to_string();
+        column = column
+            .child(
+                div()
+                    .px_2()
+                    .py(px(18.0))
+                    .text_center()
+                    .text_color(palette.fg_muted)
+                    .child(t!("open.no_match", query = query).into_owned()),
+            )
+            .child(separator(&palette));
+    }
+    let (open_file, open_folder) = (weak.clone(), weak.clone());
     column = column
         .child(
             action_row(
@@ -246,7 +347,6 @@ fn render_switcher_menu(
                 t!("welcome.open_file"),
                 hints::OPEN_FILE,
                 &palette,
-                mono_font.clone(),
             )
             .on_click(cx.listener(move |popover, _, window, cx| {
                 popover.dismiss(window, cx);
@@ -260,7 +360,6 @@ fn render_switcher_menu(
                 t!("welcome.open_folder"),
                 hints::OPEN_FOLDER,
                 &palette,
-                mono_font,
             )
             .on_click(cx.listener(move |popover, _, window, cx| {
                 popover.dismiss(window, cx);
@@ -268,8 +367,28 @@ fn render_switcher_menu(
             })),
         );
 
+    let clearing = weak.clone();
     div()
         .relative()
+        // Before the filter's own keys: Up, Down and Enter drive the list.
+        .capture_key_down(move |event, window, cx| {
+            let _ = weak.update(cx, |view, cx| view.switcher_key(event, window, cx));
+        })
+        // Escape (the popover's Cancel) clears the filter first; with no text it lets the
+        // popover close.
+        .on_action(move |_: &Cancel, window, cx| {
+            let cleared = clearing.update(cx, |view, cx| {
+                let typed = !view.switcher_input.read(cx).value().is_empty();
+                if typed {
+                    view.switcher_input
+                        .update(cx, |input, cx| input.set_value("", window, cx));
+                }
+                typed
+            });
+            if !cleared.unwrap_or(false) {
+                cx.propagate();
+            }
+        })
         .child(
             div()
                 .id("switcher-menu")
@@ -287,24 +406,67 @@ fn render_switcher_menu(
         .into_any_element()
 }
 
-/// A recent folder or file: its name over its path (the folder that holds it, for a file). The
-/// open one has a check and says so; any other opens on click and has the X that takes it off the
-/// list.
+/// The filter at the top of the switcher: a search icon and the text field, which has the focus
+/// while the switcher is open. Its border turns to the accent once it has text, as in the design.
+fn render_filter(input: &Entity<InputState>, palette: &Palette, cx: &App) -> impl IntoElement {
+    let typed = !input.read(cx).value().is_empty();
+    h_flex()
+        .h(px(FILTER_HEIGHT))
+        .mx(px(2.0))
+        .mt(px(2.0))
+        .mb(px(6.0))
+        .px(px(10.0))
+        .gap_2()
+        .items_center()
+        .rounded(px(RADIUS_MD - 1.0))
+        .bg(palette.bg)
+        .border_1()
+        .border_color(if typed {
+            palette.accent
+        } else {
+            palette.border_strong
+        })
+        .child(
+            Icon::new(IconName::Search)
+                .small()
+                .text_color(palette.fg_muted),
+        )
+        .child(
+            edit_menu_area(input).flex_1().child(
+                Input::new(input)
+                    .context_menu(no_input_menu())
+                    .appearance(false)
+                    .p_0(),
+            ),
+        )
+}
+
+/// Whether a recent row is the open one (`selected`) or the one Enter opens (`active`).
+struct RowState {
+    selected: bool,
+    active: bool,
+}
+
+/// A recent folder or file: its name over its path (the folder that holds it, for a file), with
+/// what matched the filter in the accent color. The open one has a check and says so; any other
+/// opens on click and has the X that takes it off the list. The active row, the one Enter opens,
+/// has the hover background and says Enter.
 #[allow(clippy::too_many_arguments)]
 fn recent_row(
     (folder, index): (bool, usize),
     path: &Path,
-    selected: bool,
+    found: &SwitcherMatch,
+    state: RowState,
     home: Option<&Path>,
     weak: WeakEntity<AppView>,
     palette: &Palette,
-    mono_font: SharedString,
     cx: &mut Context<PopoverState>,
 ) -> impl IntoElement + use<> {
+    let RowState { selected, active } = state;
     let id = if folder { "folder" } else { "file" };
-    let (icon, location) = match folder {
-        true => (IconName::Folder, path),
-        false => (IconName::FileText, path.parent().unwrap_or(path)),
+    let icon = match folder {
+        true => IconName::Folder,
+        false => IconName::FileText,
     };
     let leading = if selected {
         Icon::new(IconName::Check)
@@ -313,14 +475,19 @@ fn recent_row(
     } else {
         Icon::new(icon).small().text_color(palette.fg_muted)
     };
-    let trailing = if selected {
+    let label = |text: SharedString| {
         div()
             .flex_none()
             .px_2()
             .text_size(px(11.0))
             .text_color(palette.fg_subtle)
-            .child(t!("open.current"))
+            .child(text)
             .into_any_element()
+    };
+    let trailing = if selected {
+        label(t!("open.current").into_owned().into())
+    } else if active {
+        label(t!("open.enter").into_owned().into())
     } else {
         let (fg, hover, pressed) = (palette.fg, palette.hover, palette.pressed);
         let tooltip = SharedString::from(t!("open.remove_recent").into_owned());
@@ -348,6 +515,7 @@ fn recent_row(
     };
     let (hover, pressed) = (palette.hover, palette.pressed);
     let target = path.to_path_buf();
+    let accent = palette.accent_text;
     h_flex()
         .id(SharedString::from(format!("recent-{id}-{index}")))
         .h(px(RECENT_ROW_HEIGHT))
@@ -358,6 +526,7 @@ fn recent_row(
         .rounded(px(RADIUS_MD - 2.0))
         .cursor_pointer()
         .when(selected, |row| row.bg(palette.list_active))
+        .when(!selected && active, |row| row.bg(hover))
         .when(!selected, |row| {
             row.hover(move |style| style.bg(hover))
                 .active(move |style| style.bg(pressed))
@@ -368,19 +537,21 @@ fn recent_row(
                 .flex_1()
                 .min_w_0()
                 .gap(px(2.0))
+                .child(div().truncate().text_color(palette.fg).child(highlighted(
+                    &display_name(path),
+                    &found.name,
+                    accent,
+                )))
                 .child(
                     div()
                         .truncate()
-                        .text_color(palette.fg)
-                        .child(display_name(path)),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .font_family(mono_font)
-                        .text_size(px(11.0))
+                        .text_size(px(11.5))
                         .text_color(palette.fg_subtle)
-                        .child(shorten_path(location, home)),
+                        .child(highlighted(
+                            &switcher::shown_path(path, folder, home),
+                            &found.path,
+                            accent,
+                        )),
                 ),
         )
         .child(trailing)
@@ -399,7 +570,6 @@ fn action_row(
     label: impl Into<SharedString>,
     hint: &'static str,
     palette: &Palette,
-    mono_font: SharedString,
 ) -> Stateful<Div> {
     let (hover, pressed) = (palette.hover, palette.pressed);
     h_flex()
@@ -418,7 +588,6 @@ fn action_row(
         .child(
             div()
                 .flex_none()
-                .font_family(mono_font)
                 .text_size(px(11.0))
                 .text_color(palette.fg_subtle)
                 .child(hint),
@@ -430,13 +599,8 @@ fn separator(palette: &Palette) -> impl IntoElement + use<> {
     div().h(px(1.0)).my(px(5.0)).mx(px(2.0)).bg(palette.border)
 }
 
-/// The top of the switcher's popover: Folder or File and the full path in mono, truncated.
-fn location_heading(
-    path: &Path,
-    folder: bool,
-    palette: &Palette,
-    mono_font: SharedString,
-) -> impl IntoElement + use<> {
+/// The top of the switcher's popover: Folder or File and the full path, truncated.
+fn location_heading(path: &Path, folder: bool, palette: &Palette) -> impl IntoElement + use<> {
     let heading = match folder {
         true => t!("open.location_folder"),
         false => t!("open.location_file"),
@@ -455,7 +619,6 @@ fn location_heading(
         .child(
             div()
                 .truncate()
-                .font_family(mono_font)
                 .text_size(px(11.5))
                 .text_color(palette.fg_muted)
                 .child(path.display().to_string()),
