@@ -205,6 +205,9 @@ pub struct AppView {
     pub(crate) welcome_scroll: ScrollHandle,
     /// Git: availability, the folder's repository and its status, read by render.
     pub(crate) git: GitState,
+    /// The comparer's split (the left side's share of the width), remembered while ted runs
+    /// (#151).
+    pub(crate) diff_split: Option<f32>,
     /// The git work in flight.
     pub(crate) git_tasks: GitTasks,
     /// The Git panel's commit message.
@@ -310,6 +313,7 @@ impl AppView {
             git_select: None,
             welcome_scroll: ScrollHandle::new(),
             git: GitState::default(),
+            diff_split: None,
             git_tasks: GitTasks::default(),
             commit_input,
             branch_menu,

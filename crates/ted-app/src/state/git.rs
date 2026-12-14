@@ -11,6 +11,8 @@ use std::sync::Arc;
 use ted_workspace::natural_cmp;
 use telaio_git::{Change, DetectError, Entry, Git, Head, Repo, Status};
 
+use crate::state::git_selection::Selection;
+
 /// Whether the git executable could be used, as last detected.
 #[derive(Debug, Clone, Default)]
 pub enum GitAvailability {
@@ -107,8 +109,8 @@ pub struct GitState {
     pub rows: Arc<Vec<ChangeRow>>,
     /// The explorer's status letters, by path relative to the open folder ([`explorer_marks`]).
     pub marks: Arc<HashMap<String, char>>,
-    /// [`staged_outside`] of the last status.
-    pub staged_outside: Arc<Vec<String>>,
+    /// What the next commit takes (#151).
+    pub selection: crate::state::git_selection::Selection,
     /// The commit box: Amend and what the next commit includes.
     pub commit: crate::state::git_sync::CommitBox,
     /// The command running against the history or the remote, and the last failure.
@@ -163,14 +165,15 @@ impl GitState {
     }
 }
 
-/// The checkbox of a panel row. It mirrors the git index, so it agrees with the terminal.
+/// The checkbox of a panel row: what the next commit takes, as in IntelliJ (#151). It is not
+/// the git index (see `state::git_selection`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Check {
-    /// Every change is staged.
+    /// Every change goes in.
     On,
-    /// Nothing is staged.
+    /// None does.
     Off,
-    /// Some changes are staged and some are not.
+    /// Some changes go in and some do not.
     Partial,
 }
 
@@ -231,6 +234,8 @@ pub struct ChangeRow {
     pub count: usize,
     /// The checkbox.
     pub check: Check,
+    /// For a file checked in part: how many of its blocks go in, of how many.
+    pub partial: Option<(usize, usize)>,
     /// Whether a group or folder is expanded.
     pub expanded: bool,
     /// The repository relative paths of every file under the row, what staging or discarding it
@@ -246,6 +251,7 @@ pub fn change_rows(
     prefix: &str,
     collapsed: &HashSet<String>,
     flat: bool,
+    selection: &Selection,
 ) -> Vec<ChangeRow> {
     let (entries, _) = status.split_by_prefix(prefix);
     let mut rows = Vec::new();
@@ -253,7 +259,7 @@ pub fn change_rows(
         let files: Vec<FileInfo> = entries
             .iter()
             .filter(|entry| entry.untracked == (group == ChangeGroup::Unversioned))
-            .map(|entry| FileInfo::new(entry, prefix))
+            .map(|entry| FileInfo::new(entry, prefix, selection))
             .collect();
         if files.is_empty() {
             continue;
@@ -268,6 +274,7 @@ pub fn change_rows(
             path: String::new(),
             count: files.len(),
             check: Check::combine(files.iter().map(|file| file.check)),
+            partial: None,
             expanded,
             repo_paths: files.iter().map(|file| file.repo_path.clone()).collect(),
         });
@@ -286,15 +293,37 @@ pub fn change_rows(
     rows
 }
 
-/// The repository relative paths outside the folder that have a staged change: they would go
-/// into the next commit although the panel does not list them.
-pub fn staged_outside(status: &Status, prefix: &str) -> Vec<String> {
-    status
-        .entries
-        .iter()
-        .filter(|entry| entry.index != Change::Unmodified && !inside(&entry.path, prefix))
-        .map(|entry| entry.path.clone())
-        .collect()
+/// What the next commit takes inside `prefix`: the tracked files checked whole or in part, and
+/// the unversioned files checked.
+pub fn commit_counts(status: &Status, prefix: &str, selection: &Selection) -> CommitCounts {
+    let (entries, _) = status.split_by_prefix(prefix);
+    let mut counts = CommitCounts::default();
+    for entry in entries {
+        match (
+            entry.untracked,
+            selection.check(&entry.path, entry.untracked),
+        ) {
+            (_, Check::Off) => {}
+            (true, _) => counts.new += 1,
+            (false, _) => counts.modified += 1,
+        }
+    }
+    counts
+}
+
+/// How many files the next commit takes, for the panel's counter ("1 modified, 1 new").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CommitCounts {
+    /// Tracked files, whole or in part.
+    pub modified: usize,
+    /// Unversioned files.
+    pub new: usize,
+}
+
+impl CommitCounts {
+    pub fn total(&self) -> usize {
+        self.modified + self.new
+    }
 }
 
 /// The status letter of every changed file inside `prefix`, and of every folder above one, by
@@ -305,7 +334,8 @@ pub fn explorer_marks(status: &Status, prefix: &str) -> HashMap<String, char> {
     let (entries, _) = status.split_by_prefix(prefix);
     let mut marks = HashMap::new();
     for entry in entries {
-        let file = FileInfo::new(entry, prefix);
+        // Only the letter is used: the checks do not matter here.
+        let file = FileInfo::new(entry, prefix, &Selection::default());
         let letter = file.letter;
         let mut path = file.path.as_str();
         marks.insert(path.to_string(), letter);
@@ -332,14 +362,6 @@ fn rank(letter: char) -> u8 {
     }
 }
 
-/// Whether the repository relative `path` is inside `prefix`.
-fn inside(path: &str, prefix: &str) -> bool {
-    prefix.is_empty()
-        || path
-            .strip_prefix(prefix)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
 fn group_key(group: ChangeGroup) -> &'static str {
     match group {
         ChangeGroup::Changes => "changes",
@@ -353,12 +375,13 @@ struct FileInfo {
     path: String,
     repo_path: String,
     check: Check,
+    partial: Option<(usize, usize)>,
     letter: char,
     deleted: bool,
 }
 
 impl FileInfo {
-    fn new(entry: &Entry, prefix: &str) -> Self {
+    fn new(entry: &Entry, prefix: &str, selection: &Selection) -> Self {
         let path = if prefix.is_empty() {
             entry.path.clone()
         } else {
@@ -366,13 +389,8 @@ impl FileInfo {
                 .trim_start_matches('/')
                 .to_string()
         };
-        let staged = entry.index != Change::Unmodified;
-        let unstaged = entry.untracked || entry.worktree != Change::Unmodified;
-        let check = match (staged, unstaged) {
-            (true, false) => Check::On,
-            (true, true) => Check::Partial,
-            _ => Check::Off,
-        };
+        let check = selection.check(&entry.path, entry.untracked);
+        let partial = selection.partial_counts(&entry.path);
         let change = if entry.worktree != Change::Unmodified {
             entry.worktree
         } else {
@@ -395,6 +413,7 @@ impl FileInfo {
             path,
             repo_path: entry.path.clone(),
             check,
+            partial,
             letter,
             deleted: change == Change::Deleted,
         }
@@ -449,6 +468,7 @@ impl FolderNode {
                 path: path.clone(),
                 count: files.len(),
                 check: Check::combine(files.iter().map(|file| file.check)),
+                partial: None,
                 expanded,
                 repo_paths: files.iter().map(|file| file.repo_path.clone()).collect(),
             });
@@ -472,6 +492,7 @@ impl FolderNode {
                 path: file.path.clone(),
                 count: 0,
                 check: file.check,
+                partial: file.partial,
                 expanded: false,
                 repo_paths: vec![file.repo_path.clone()],
             });
@@ -554,18 +575,18 @@ mod tests {
             entry("health.txt", Change::Unmodified, Change::Deleted),
             untracked("users/delete.txt"),
         ]);
-        let rows = change_rows(&status, "", &HashSet::new(), false);
+        let rows = change_rows(&status, "", &HashSet::new(), false, &Selection::default());
         assert_eq!(
             summary(&rows),
             vec![
-                "[-] changes(5)",
+                "[x] changes(5)",
                 "  [x] auth/ (2)",
                 "    [x] login.txt M",
                 "    [x] refresh.txt A",
-                "  [-] users/ (2)",
+                "  [x] users/ (2)",
                 "    [x] create.txt M",
-                "    [ ] list.txt M",
-                "  [ ] health.txt D",
+                "    [x] list.txt M",
+                "  [x] health.txt D",
                 "[ ] unversioned(1)",
                 "  [ ] users/ (1)",
                 "    [ ] delete.txt U",
@@ -579,28 +600,51 @@ mod tests {
     }
 
     #[test]
-    fn a_file_with_staged_and_unstaged_changes_is_partial() {
-        let status = status(vec![entry("a.txt", Change::Modified, Change::Modified)]);
-        let rows = change_rows(&status, "", &HashSet::new(), false);
+    fn the_checks_are_the_selection_not_the_index() {
+        let status = status(vec![
+            entry("a.txt", Change::Modified, Change::Modified),
+            entry("b.txt", Change::Modified, Change::Unmodified),
+            untracked("c.txt"),
+        ]);
+        let mut selection = Selection::default();
+        selection.set_block("a.txt", false, &[1, 2, 3], 0, false);
+        selection.set_whole(&["b.txt".to_string()], false);
+        let rows = change_rows(&status, "", &HashSet::new(), false, &selection);
         assert_eq!(rows[1].check, Check::Partial);
+        assert_eq!(rows[1].partial, Some((2, 3)));
+        assert_eq!(rows[2].check, Check::Off);
+        assert_eq!(rows[0].check, Check::Partial);
+        assert_eq!(
+            commit_counts(&status, "", &selection),
+            CommitCounts {
+                modified: 1,
+                new: 0
+            }
+        );
+        selection.set_whole(&["c.txt".to_string()], true);
+        assert_eq!(commit_counts(&status, "", &selection).total(), 2);
     }
 
     #[test]
-    fn only_lists_the_folder_and_counts_staged_files_outside_it() {
+    fn only_lists_the_folder() {
         let status = status(vec![
             entry("api/auth/login.txt", Change::Modified, Change::Unmodified),
             entry("src/main.rs", Change::Modified, Change::Unmodified),
             entry("README.md", Change::Unmodified, Change::Modified),
         ]);
-        let rows = change_rows(&status, "api", &HashSet::new(), false);
+        let rows = change_rows(
+            &status,
+            "api",
+            &HashSet::new(),
+            false,
+            &Selection::default(),
+        );
         assert_eq!(
             summary(&rows),
             vec!["[x] changes(1)", "  [x] auth/ (1)", "    [x] login.txt M"]
         );
         assert_eq!(rows[2].path, "auth/login.txt");
         assert_eq!(rows[2].repo_paths, vec!["api/auth/login.txt"]);
-        assert_eq!(staged_outside(&status, "api"), vec!["src/main.rs"]);
-        assert!(staged_outside(&status, "").is_empty());
     }
 
     #[test]
@@ -612,7 +656,7 @@ mod tests {
         let collapsed: HashSet<String> = ["changes:auth".to_string(), "unversioned".to_string()]
             .into_iter()
             .collect();
-        let rows = change_rows(&status, "", &collapsed, false);
+        let rows = change_rows(&status, "", &collapsed, false, &Selection::default());
         assert_eq!(
             summary(&rows),
             vec!["[x] changes(1)", "  [x] auth/ (1)", "[ ] unversioned(1)"]
@@ -626,10 +670,10 @@ mod tests {
             entry("b/x.txt", Change::Modified, Change::Unmodified),
             entry("a/y.txt", Change::Unmodified, Change::Modified),
         ]);
-        let rows = change_rows(&status, "", &HashSet::new(), true);
+        let rows = change_rows(&status, "", &HashSet::new(), true, &Selection::default());
         assert_eq!(
             summary(&rows),
-            vec!["[-] changes(2)", "  [ ] y.txt M", "  [x] x.txt M"]
+            vec!["[x] changes(2)", "  [x] y.txt M", "  [x] x.txt M"]
         );
     }
 
@@ -639,7 +683,7 @@ mod tests {
             conflicted: true,
             ..entry("a.txt", Change::Modified, Change::Modified)
         }]);
-        let rows = change_rows(&status, "", &HashSet::new(), false);
+        let rows = change_rows(&status, "", &HashSet::new(), false, &Selection::default());
         assert!(matches!(
             rows[1].kind,
             ChangeRowKind::File { letter: '!', .. }
@@ -671,7 +715,7 @@ mod tests {
             entry("v10/a.txt", Change::Unmodified, Change::Modified),
             entry("v2/a.txt", Change::Unmodified, Change::Modified),
         ]);
-        let rows = change_rows(&status, "", &HashSet::new(), false);
+        let rows = change_rows(&status, "", &HashSet::new(), false, &Selection::default());
         assert_eq!(rows[1].label, "v2");
         assert_eq!(rows[3].label, "v10");
     }

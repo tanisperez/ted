@@ -30,15 +30,6 @@ _version: 2
 "git.panel.unversioned":
   en: "Unversioned"
   es: "Sin versionar"
-"git.panel.staged_outside.one":
-  en: "1 file outside this folder is staged and will be in the next commit."
-  es: "1 archivo fuera de esta carpeta está preparado y entrará en el próximo commit."
-"git.panel.staged_outside.other":
-  en: "%{count} files outside this folder are staged and will be in the next commit."
-  es: "%{count} archivos fuera de esta carpeta están preparados y entrarán en el próximo commit."
-"git.panel.unstage_them":
-  en: "Unstage them"
-  es: "Quitarlos"
 "git.discard.title":
   en: "Discard changes?"
   es: "¿Descartar los cambios?"
@@ -99,12 +90,6 @@ _version: 2
 "git.commit.amend":
   en: "Amend"
   es: "Amend"
-"git.commit.files.one":
-  en: "%{count} file"
-  es: "%{count} archivo"
-"git.commit.files.other":
-  en: "%{count} files"
-  es: "%{count} archivos"
 "git.commit.commit":
   en: "Commit"
   es: "Commit"
@@ -405,15 +390,6 @@ _version: 2
 "git.diff.revert_text":
   en: "The lines go back to the last commit. This cannot be undone."
   es: "Las líneas vuelven a como estaban en el último commit. No se puede deshacer."
-"git.diff.index_side":
-  en: "Index"
-  es: "Índice"
-"git.diff.index_detail":
-  en: "read only, what the next commit takes"
-  es: "solo lectura, lo que entra en el próximo commit"
-"git.diff.from_index":
-  en: "Revert this change"
-  es: "Revertir este cambio"
 "git.diff.work_side":
   en: "Working tree"
   es: "Copia de trabajo"
@@ -471,3 +447,42 @@ _version: 2
 "git.log.no_match":
   en: "No commit matches"
   es: "Ningún commit coincide"
+"git.diff.head_detail":
+  en: "%{hash} · read only"
+  es: "%{hash} · solo lectura"
+"git.diff.read_only_side":
+  en: "read only"
+  es: "solo lectura"
+"git.diff.revert_block":
+  en: "Revert this change"
+  es: "Revertir este cambio"
+"git.diff.in_commit":
+  en: "In the commit:"
+  es: "En el commit:"
+"git.diff.of":
+  en: "%{chosen} of %{total}"
+  es: "%{chosen} de %{total}"
+"git.panel.partial":
+  en: "%{chosen} of %{total} changes"
+  es: "%{chosen} de %{total} cambios"
+"git.panel.show_diff":
+  en: "Show diff"
+  es: "Ver diff"
+"git.panel.expand_all":
+  en: "Expand all"
+  es: "Expandir todo"
+"git.panel.collapse_all":
+  en: "Collapse all"
+  es: "Contraer todo"
+"git.commit.modified.one":
+  en: "%{count} modified"
+  es: "%{count} modificado"
+"git.commit.modified.other":
+  en: "%{count} modified"
+  es: "%{count} modificados"
+"git.commit.new.one":
+  en: "%{count} new"
+  es: "%{count} nuevo"
+"git.commit.new.other":
+  en: "%{count} new"
+  es: "%{count} nuevos"

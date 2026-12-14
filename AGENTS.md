@@ -69,8 +69,14 @@ Expo/React Native conventions here.
   plus heading sections and fenced code in Markdown (`state/fold.rs`), not from tree-sitter. Folds
   are not saved.
 - Diff side by side (decided on 2026-12-13, #144): an IntelliJ style comparer, two telaio editors
-  (the index read only, the file on disk editable and saved with Ctrl+S from the diff tab) and a
-  strip with `»` (revert to the index) per block. A `«` to stage was tried and dropped. Its blocks are computed in memory with `similar` (the version
+  (the left read only, the file on disk editable and saved with Ctrl+S from the diff tab) and a
+  strip with `»` (revert) per block. A `«` to stage was tried and dropped. Since 1.2.0 (#151) the
+  left side is `HEAD`, the strip holds the line numbers of both sides and a check per block.
+- Commits follow IntelliJ's model (decided on 2026-12-14, #151): the panel's checks and the
+  comparer's per block checks are the selection of the next commit (`state/git_selection.rs`),
+  never the git index. Committing builds a temporary index from `HEAD` with what is checked
+  (`telaio_git::Repo::commit_selection`, `GIT_INDEX_FILE`), then resets the committed paths in
+  the real index. Stage and Unstage left the panel. Its blocks are computed in memory with `similar` (the version
   gpui-component builds), not with git, so they follow every keystroke. The comparer moved to
   telaio's `telaio-diff` in telaio 0.38.0, and the workspace switcher (#139) to its
   `WorkspaceSwitcher`, for Postino to share them: ted keeps only the glue (`views/git/diff_view.rs`,

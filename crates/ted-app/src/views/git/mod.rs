@@ -2,18 +2,18 @@
 //! the opened folder's repository and reading its status, always on the background executor. The
 //! results land in [`AppView::git`] (`state::git`), which render reads.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use telaio_git::{DiffSource, Executable};
+use telaio_git::Executable;
 
 use crate::state::git::{
-    GitAvailability, RepoState, change_rows, explorer_marks, needs_detection, staged_outside,
+    GitAvailability, RepoState, change_rows, commit_counts, explorer_marks, needs_detection,
     wsl_distro_of,
 };
-use crate::state::git_sync::CommitStats;
 use crate::state::launch::Target;
 
 use super::root::AppView;
@@ -44,7 +44,6 @@ pub(crate) struct GitTasks {
     /// The write in flight (`write.rs`); the next one waits for it.
     write: Option<Task<()>>,
     /// The commit box's summary line being read.
-    commit_stats: Option<Task<()>>,
     /// The branches being read for the menu (`branches.rs`).
     branches: Option<Task<()>>,
     /// The watcher of the open repository's `.git` folder (`watch.rs`).
@@ -237,7 +236,6 @@ impl AppView {
                         {
                             *current = Some(Arc::new(status));
                             view.rebuild_git_rows(cx);
-                            view.load_commit_stats(cx);
                             view.reload_git_diff(cx);
                             view.update_git_history(cx);
                             view.update_all_gutters(cx);
@@ -257,40 +255,36 @@ impl AppView {
         }));
     }
 
-    /// Reads what the next commit would include, for the commit box's summary line.
-    fn load_commit_stats(&mut self, cx: &mut Context<Self>) {
-        let Some(repo) = self.git.repo().cloned() else {
-            return;
-        };
-        self.git_tasks.commit_stats = Some(cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move { repo.numstat(&DiffSource::HeadToIndex) })
-                .await;
-            let _ = this.update(cx, |view, cx| match result {
-                Ok(numstat) => {
-                    let stats = CommitStats::from_numstat(&numstat);
-                    if view.git.commit.stats != stats {
-                        view.git.commit.stats = stats;
-                        cx.notify();
-                    }
-                }
-                Err(error) => log::warn!("reading the staged changes failed: {error}"),
-            });
-        }));
-    }
-
     /// Rebuilds the panel's rows from the last status and the foldings. Never called in render.
     pub(crate) fn rebuild_git_rows(&mut self, cx: &mut App) {
-        let (rows, outside, marks) = match self.git.status() {
+        // A file that is no longer changed forgets its checks.
+        if let Some(status) = self.git.status().map(|(_, status)| status.clone()) {
+            let changed: HashSet<&str> = status
+                .entries
+                .iter()
+                .map(|entry| entry.path.as_str())
+                .collect();
+            let mut selection = std::mem::take(&mut self.git.selection);
+            selection.retain_changed(&changed);
+            self.git.selection = selection;
+        }
+        let selection = &self.git.selection;
+        let (rows, counts, marks) = match self.git.status() {
             Some((repo, status)) => (
-                change_rows(status, repo.prefix(), &self.git.collapsed, self.git.flat),
-                staged_outside(status, repo.prefix()),
+                change_rows(
+                    status,
+                    repo.prefix(),
+                    &self.git.collapsed,
+                    self.git.flat,
+                    selection,
+                ),
+                commit_counts(status, repo.prefix(), selection),
                 explorer_marks(status, repo.prefix()),
             ),
-            None => (Vec::new(), Vec::new(), Default::default()),
+            None => (Vec::new(), Default::default(), Default::default()),
         };
         self.git.rows = Arc::new(rows);
-        self.git.staged_outside = Arc::new(outside);
+        self.git.commit.counts = counts;
         let marks = Arc::new(marks);
         if *marks != *self.git.marks {
             self.git.marks = marks.clone();

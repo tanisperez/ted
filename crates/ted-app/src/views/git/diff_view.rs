@@ -26,7 +26,8 @@ use telaio_git::{
     block_patch, parse_file_diff,
 };
 use telaio_ui::components::{
-    ConfirmDialog, EmptyState, GhostButton, NeutralButtonExt, SecondaryButton, open_confirm_dialog,
+    CheckState, ConfirmDialog, EmptyState, GhostButton, NeutralButtonExt, SecondaryButton,
+    TriCheckbox, open_confirm_dialog,
 };
 
 use crate::actions::{NextDiffChange, OpenDiffFile, PreviousDiffChange};
@@ -89,7 +90,7 @@ struct Loaded {
     marks: Arc<Vec<(usize, usize, LineKind)>>,
     /// Per line, its syntax spans; empty without a grammar.
     syntax: Arc<Vec<LineSpans>>,
-    /// The file in the index and on disk, for the comparer; taken when it is built.
+    /// The file in `HEAD` and on disk, for the comparer; taken when it is built.
     sides: Option<(String, Option<WorkSide>)>,
     additions: usize,
     deletions: usize,
@@ -168,11 +169,12 @@ impl Loaded {
     }
 }
 
-/// The file in the index (empty when it is not there) and the file on disk (`None` when it was
-/// deleted or is not text), for the comparer (#144).
+/// The file in `HEAD` (empty when it is not there) and the file on disk (`None` when it was
+/// deleted or is not text), for the comparer (#144). `HEAD`, not the index: what is checked in
+/// the comparer goes into the next commit over `HEAD` (#151).
 fn read_sides(repo: &Repo, repo_path: &str) -> (String, Option<WorkSide>) {
     let head = repo
-        .file_at(repo_path, &FileVersion::Index)
+        .file_at(repo_path, &FileVersion::Head)
         .ok()
         .flatten()
         .unwrap_or_default();
@@ -782,6 +784,7 @@ impl DiffView {
                     .flex_none()
                     .whitespace_nowrap()
             }))
+            .children(self.render_commit_checks(palette, cx))
             .child(div().flex_1())
             .children(self.render_layout_toggle(palette, cx))
             .children(navigation)
@@ -1333,11 +1336,22 @@ impl DiffView {
         let max_bytes = self.app.upgrade().map_or(HIGHLIGHT_MAX_BYTES, |app| {
             app.read(cx).settings.highlight_max_bytes()
         });
+        let head = self.app.upgrade().and_then(|app| {
+            let app = app.read(cx);
+            app.git
+                .status()
+                .and_then(|(_, status)| status.head_oid.clone())
+        });
         let labels = CompareLabels {
             left: SideLabel {
                 icon: IconName::Lock,
-                title: t!("git.diff.index_side").into_owned().into(),
-                detail: t!("git.diff.index_detail").into_owned().into(),
+                title: "HEAD".into(),
+                detail: match head {
+                    Some(hash) => t!("git.diff.head_detail", hash = hash),
+                    None => t!("git.diff.read_only_side"),
+                }
+                .into_owned()
+                .into(),
             },
             right: SideLabel {
                 icon: IconName::Pencil,
@@ -1346,7 +1360,7 @@ impl DiffView {
             },
             right_unsaved: t!("git.diff.unsaved").into_owned().into(),
             right_read_only: t!("git.diff.read_only").into_owned().into(),
-            revert: t!("git.diff.from_index").into_owned().into(),
+            revert: t!("git.diff.revert_block").into_owned().into(),
         };
         let comparer = cx.new(|cx| {
             CompareView::new(
@@ -1359,11 +1373,40 @@ impl DiffView {
                 cx,
             )
         });
+        if let Some(split) = self.app.upgrade().and_then(|app| app.read(cx).diff_split) {
+            comparer.update(cx, |comparer, cx| comparer.set_split(split, cx));
+        }
         cx.subscribe(&comparer, |view, comparer, event: &CompareEvent, cx| {
             match event {
                 CompareEvent::BlocksChanged => {
                     let count = view.block_count(cx);
                     view.current = view.current.min(count.saturating_sub(1));
+                    view.sync_checks(cx);
+                }
+                // A block chosen for the next commit, or not (#151).
+                CompareEvent::CheckToggled { block, checked } => {
+                    let keys = comparer.read(cx).keys().clone();
+                    let (path, untracked) = (view.repo_path.clone(), view.letter == 'U');
+                    let (block, checked) = (*block, *checked);
+                    if let Some(app) = view.app.upgrade() {
+                        cx.defer(move |cx| {
+                            app.update(cx, |app, cx| {
+                                app.git
+                                    .selection
+                                    .set_block(&path, untracked, &keys, block, checked);
+                                app.rebuild_git_rows(cx);
+                                app.update_diff_checks(cx);
+                                cx.notify();
+                            });
+                        });
+                    }
+                }
+                // Remembered while ted runs, for the next comparer.
+                CompareEvent::SplitChanged(split) => {
+                    let split = *split;
+                    if let Some(app) = view.app.upgrade() {
+                        cx.defer(move |cx| app.update(cx, |app, _| app.diff_split = Some(split)));
+                    }
                 }
                 CompareEvent::CurrentChanged(block) => {
                     view.current = *block;
@@ -1390,6 +1433,81 @@ impl DiffView {
         })
         .detach();
         self.comparer = Some(comparer);
+    }
+
+    /// Gives the comparer the checks of its blocks from the selection, and counts them for the
+    /// Git panel (#151).
+    pub(crate) fn sync_checks(&mut self, cx: &mut Context<Self>) {
+        let (Some(comparer), Some(app)) = (self.comparer.clone(), self.app.upgrade()) else {
+            return;
+        };
+        let keys = comparer.read(cx).keys().clone();
+        let (path, untracked) = (self.repo_path.clone(), self.letter == 'U');
+        cx.defer(move |cx| {
+            let checks = app.update(cx, |app, cx| {
+                let before = app.git.selection.partial_counts(&path);
+                let checks = app.git.selection.block_checks(&path, untracked, &keys);
+                if app.git.selection.partial_counts(&path) != before {
+                    app.rebuild_git_rows(cx);
+                    cx.notify();
+                }
+                checks
+            });
+            comparer.update(cx, |comparer, cx| comparer.set_checks(Some(checks), cx));
+        });
+    }
+
+    /// "In the commit: 2 of 3", with a check that takes every block or none, while the comparer
+    /// shows its checks (#151).
+    fn render_commit_checks(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let comparer = self.comparer_shown(cx)?;
+        let checks = comparer.read(cx).checks()?;
+        if checks.is_empty() {
+            return None;
+        }
+        let chosen = checks.iter().filter(|on| **on).count();
+        let state = if chosen == checks.len() {
+            CheckState::Checked
+        } else if chosen == 0 {
+            CheckState::Unchecked
+        } else {
+            CheckState::Mixed
+        };
+        let (path, all) = (self.repo_path.clone(), chosen == checks.len());
+        let app = self.app.clone();
+        Some(
+            h_flex()
+                .flex_none()
+                .gap(px(6.0))
+                .items_center()
+                .text_size(px(12.0))
+                .text_color(palette.fg_muted)
+                .whitespace_nowrap()
+                .child(
+                    TriCheckbox::new("diff-commit-all", state).on_click(move |_, _, cx| {
+                        let _ = app.update(cx, |app, cx| {
+                            app.git
+                                .selection
+                                .set_whole(std::slice::from_ref(&path), !all);
+                            app.rebuild_git_rows(cx);
+                            app.update_diff_checks(cx);
+                            cx.notify();
+                        });
+                    }),
+                )
+                .child(t!("git.diff.in_commit"))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.fg)
+                        .child(t!("git.diff.of", chosen = chosen, total = checks.len())),
+                )
+                .into_any_element(),
+        )
     }
 
     /// The comparer, scrolled to the current block when the navigation moved.

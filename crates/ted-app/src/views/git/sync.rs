@@ -2,6 +2,7 @@
 //! `write.rs`), shows its progress in the status bar, and a failure becomes a notification in
 //! plain language with git's own output one click away.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::component::button::Button;
@@ -10,13 +11,14 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use telaio_git::{FailureKind, GitError, PullMode, PushTarget};
+use telaio_git::{CommitPart, FailureKind, FileVersion, GitError, PullMode, PushTarget, Repo};
 
 use telaio_ui::components::{
     ConfirmDialog, ModalPlacement, NeutralButtonExt, PrimaryButton, framed_dialog, modal_body,
     modal_footer, modal_header, open_confirm_dialog,
 };
 
+use crate::state::git_selection::FileChoice;
 use crate::state::git_sync::{GitFailure, GitOp, auto_fetch_due, can_commit};
 use crate::state::locale::plural;
 use crate::theme::PaletteExt;
@@ -75,34 +77,57 @@ impl AppView {
         }));
     }
 
-    /// Commits the staged changes with the commit box's message, then pushes when `push` (the
-    /// push asks first, listing the commits). Ctrl+Enter and the two buttons call this.
+    /// Commits what the panel has checked (#151) with the commit box's message, then pushes when
+    /// `push` (the push asks first, listing the commits). Ctrl+Enter and the two buttons call
+    /// this. The git index plays no part (see `telaio_git::Repo::commit_selection`).
     pub(crate) fn commit_from_box(
         &mut self,
         push: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((repo, _)) = self.git.status() else {
+        let Some((repo, status)) = self.git.status() else {
             return;
         };
         let message = self.commit_input.read(cx).value().to_string();
         let amend = self.git.commit.amend;
         if !can_commit(
             &message,
-            self.git.commit.stats,
+            self.git.commit.counts,
             amend,
             self.git.sync.running.is_some(),
         ) {
             return;
         }
+        let (entries, _) = status.split_by_prefix(repo.prefix());
+        let chosen: Vec<(String, FileChoice)> = entries
+            .iter()
+            .map(|entry| {
+                let choice = self.git.selection.choice(&entry.path, entry.untracked);
+                (entry.path.clone(), choice)
+            })
+            .filter(|(_, choice)| *choice != FileChoice::Nothing)
+            .collect();
         let repo = repo.clone();
         self.run_git_op(
             GitOp::Commit,
             false,
-            move || repo.commit(&message, amend),
+            move || {
+                let parts = chosen
+                    .into_iter()
+                    .map(|(path, choice)| match choice {
+                        FileChoice::Some { keys, .. } => {
+                            let text = partial_content(&repo, &path, &keys)?;
+                            Ok(CommitPart::Content { path, text })
+                        }
+                        _ => Ok(CommitPart::Whole(path)),
+                    })
+                    .collect::<Result<Vec<_>, GitError>>()?;
+                repo.commit_selection(&parts, &message, amend)
+            },
             move |view, (), window, cx| {
                 log::info!("committed{}", if amend { " (amend)" } else { "" });
+                view.git.selection.after_commit();
                 view.commit_input
                     .update(cx, |input, cx| input.set_value("", window, cx));
                 view.git.commit.amend = false;
@@ -414,4 +439,18 @@ pub(crate) fn open_git_output(output: SharedString, window: &mut Window, cx: &mu
             },
         )
     });
+}
+
+/// The content of `path` (repository relative) with only the blocks whose keys are in `keys`:
+/// its text in `HEAD` with those changes of the file on disk (#151). The blocks are found as the
+/// comparer finds them, so the keys match.
+fn partial_content(repo: &Repo, path: &str, keys: &HashSet<u64>) -> Result<Vec<u8>, GitError> {
+    let head = repo.file_at(path, &FileVersion::Head)?.unwrap_or_default();
+    let disk = std::fs::read_to_string(repo.root().join(path))?;
+    let blocks = telaio_diff::state::blocks(&head, &disk);
+    let block_keys = telaio_diff::state::block_keys(&head, &disk, &blocks);
+    let text = telaio_diff::state::apply_blocks(&head, &disk, &blocks, |index| {
+        keys.contains(&block_keys[index])
+    });
+    Ok(text.into_bytes())
 }

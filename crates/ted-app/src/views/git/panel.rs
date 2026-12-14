@@ -1,6 +1,6 @@
-//! The Git panel, shown in place of the explorer (design v2, ported from Postino's Source Control
-//! panel): the folder's changed files as a tree with checkboxes that mirror the git index, and the
-//! empty states (git missing, not a repository, no changes). The rows come from
+//! The Git panel, shown in place of the explorer, as IntelliJ's Commit window (#151): the
+//! folder's changed files as a tree with checkboxes that choose what the next commit takes (not
+//! the git index, see `state::git_selection`), the commit box, and the empty states (git missing, not a repository, no changes). The rows come from
 //! `state::git::change_rows`, rebuilt by [`AppView::rebuild_git_rows`] when the status changes,
 //! never in render. They are a `uniform_list`, so thousands of untracked files cost only the rows
 //! on screen.
@@ -39,13 +39,6 @@ use super::super::settings_git::INSTALL_GIT_URL;
 /// this, the two buttons wrap onto their own rows (Postino #238).
 const COMMIT_BUTTON_MIN_WIDTH: f32 = 140.0;
 
-/// What a click on a row's checkbox does.
-#[derive(Clone, Copy)]
-pub(crate) enum IndexAction {
-    Stage,
-    Unstage,
-}
-
 impl AppView {
     /// Folds or unfolds a group or folder of the panel.
     fn toggle_git_row(&mut self, key: String, cx: &mut Context<Self>) {
@@ -56,25 +49,30 @@ impl AppView {
         cx.notify();
     }
 
-    /// Stages or unstages `paths` (repository relative) on the background executor, then reads
-    /// the status again.
-    pub(crate) fn change_index(
-        &mut self,
-        action: IndexAction,
-        paths: Vec<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(repo) = self.git.repo().cloned() else {
-            return;
-        };
-        if paths.is_empty() {
-            return;
+    /// Checks `paths` (repository relative) whole for the next commit, or unchecks them.
+    fn set_commit_checks(&mut self, paths: &[String], on: bool, cx: &mut Context<Self>) {
+        self.git.selection.set_whole(paths, on);
+        self.rebuild_git_rows(cx);
+        self.update_diff_checks(cx);
+        cx.notify();
+    }
+
+    /// Unfolds every group and folder of the panel, or folds them all.
+    fn fold_all_git_rows(&mut self, fold: bool, cx: &mut Context<Self>) {
+        if fold {
+            let keys: Vec<String> = self
+                .git
+                .rows
+                .iter()
+                .filter(|row| !matches!(row.kind, ChangeRowKind::File { .. }))
+                .map(|row| row.key.clone())
+                .collect();
+            self.git.collapsed.extend(keys);
+        } else {
+            self.git.collapsed.clear();
         }
-        self.run_git_write(window, cx, move || match action {
-            IndexAction::Stage => repo.stage(&paths),
-            IndexAction::Unstage => repo.unstage(&paths),
-        });
+        self.rebuild_git_rows(cx);
+        cx.notify();
     }
 
     /// Discards the changes of `paths`, after a confirmation when the setting asks for one.
@@ -133,6 +131,13 @@ impl AppView {
             .filter(|row| matches!(row.kind, ChangeRowKind::Group(_)))
             .flat_map(|row| row.repo_paths.iter().cloned())
             .collect();
+        // The toolbar's diff opens the first changed file.
+        let first_file = self.git.rows.iter().find_map(|row| match row.kind {
+            ChangeRowKind::File { letter, .. } => {
+                Some((row.repo_paths.first()?.clone(), row.path.clone(), letter))
+            }
+            _ => None,
+        });
         let (grouping_icon, grouping_tooltip) = if self.git.flat {
             (IconName::ListTree, t!("git.panel.group_by_folder"))
         } else {
@@ -159,6 +164,25 @@ impl AppView {
                     })),
             )
             .child(
+                IconButton::new("git-show-diff", IconName::GitCompare)
+                    .icon_size(HEADER_ICON_SIZE)
+                    .box_size(HEADER_BUTTON_SIZE)
+                    .tooltip(t!("git.panel.show_diff"))
+                    .disabled(first_file.is_none())
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        if let Some((repo_path, path, letter)) = first_file.clone() {
+                            view.open_git_diff(repo_path, path, letter, window, cx);
+                        }
+                    })),
+            )
+            .child(
+                IconButton::new("git-history", IconName::GitGraph)
+                    .icon_size(HEADER_ICON_SIZE)
+                    .box_size(HEADER_BUTTON_SIZE)
+                    .tooltip(t!("git.panel.history"))
+                    .on_click(cx.listener(|view, _, window, cx| view.open_git_history(window, cx))),
+            )
+            .child(
                 IconButton::new("git-grouping", grouping_icon)
                     .icon_size(HEADER_ICON_SIZE)
                     .box_size(HEADER_BUTTON_SIZE)
@@ -170,11 +194,18 @@ impl AppView {
                     })),
             )
             .child(
-                IconButton::new("git-history", IconName::GitGraph)
+                IconButton::new("git-expand-all", IconName::ChevronsUpDown)
                     .icon_size(HEADER_ICON_SIZE)
                     .box_size(HEADER_BUTTON_SIZE)
-                    .tooltip(t!("git.panel.history"))
-                    .on_click(cx.listener(|view, _, window, cx| view.open_git_history(window, cx))),
+                    .tooltip(t!("git.panel.expand_all"))
+                    .on_click(cx.listener(|view, _, _, cx| view.fold_all_git_rows(false, cx))),
+            )
+            .child(
+                IconButton::new("git-collapse-all", IconName::ChevronsDownUp)
+                    .icon_size(HEADER_ICON_SIZE)
+                    .box_size(HEADER_BUTTON_SIZE)
+                    .tooltip(t!("git.panel.collapse_all"))
+                    .on_click(cx.listener(|view, _, _, cx| view.fold_all_git_rows(true, cx))),
             )
             .into_any_element()
     }
@@ -253,7 +284,6 @@ impl AppView {
                     return v_flex()
                         .flex_1()
                         .min_h_0()
-                        .children(self.render_outside_notice(palette, cx))
                         .child(panel_empty(
                             EmptyState::new(t!("git.empty.no_changes"))
                                 .icon(Icon::new(IconName::CircleCheck))
@@ -288,7 +318,6 @@ impl AppView {
                 v_flex()
                     .flex_1()
                     .min_h_0()
-                    .children(self.render_outside_notice(palette, cx))
                     .child(div().relative().flex_1().min_h_0().child(rows).child(
                         scrollbar_overlay(
                             &self.git_scroll,
@@ -301,37 +330,6 @@ impl AppView {
             }
         }
     }
-
-    /// The notice over the rows when files outside the folder are staged: they would go into the
-    /// next commit although the panel does not list them.
-    fn render_outside_notice(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<Div> {
-        let outside = self.git.staged_outside.clone();
-        if outside.is_empty() {
-            return None;
-        }
-        Some(
-            v_flex()
-                .flex_none()
-                .mx(px(8.0))
-                .mb(px(6.0))
-                .p(px(8.0))
-                .gap(px(6.0))
-                .rounded(px(6.0))
-                .bg(palette.warning.opacity(0.10))
-                .text_size(px(12.0))
-                .text_color(palette.fg_muted)
-                .child(plural("git.panel.staged_outside", outside.len()))
-                .child(
-                    div().child(
-                        SecondaryButton::new("git-unstage-outside", t!("git.panel.unstage_them"))
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                let paths = outside.to_vec();
-                                view.change_index(IndexAction::Unstage, paths, window, cx);
-                            })),
-                    ),
-                ),
-        )
-    }
 }
 
 impl AppView {
@@ -340,10 +338,10 @@ impl AppView {
     fn render_commit_box(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.git.status()?;
         let running = self.git.sync.running.is_some();
-        let stats = self.git.commit.stats;
+        let counts = self.git.commit.counts;
         let amend = self.git.commit.amend;
         let message = self.commit_input.read(cx).value();
-        let enabled = can_commit(&message, stats, amend, running);
+        let enabled = can_commit(&message, counts, amend, running);
 
         let message_box = div()
             .key_context("CommitMessage")
@@ -351,7 +349,7 @@ impl AppView {
                 let push = view.settings.git_commit_action == GitCommitAction::CommitAndPush;
                 view.commit_from_box(push, window, cx);
             }))
-            .child(TextArea::new(&self.commit_input).disabled(!can_write_message(stats, amend)));
+            .child(TextArea::new(&self.commit_input).disabled(!can_write_message(counts, amend)));
         let amend_box = TriCheckbox::new(
             "git-amend",
             if amend {
@@ -363,24 +361,18 @@ impl AppView {
         .label(t!("git.commit.amend"))
         .disabled(running)
         .on_click(cx.listener(|view, _, window, cx| view.toggle_amend(window, cx)));
-        let mono = cx.theme().mono_font_family.clone();
-        let summary = h_flex()
-            .gap(px(4.0))
-            .font_family(mono)
-            .text_size(px(11.5))
+        // What goes in, as IntelliJ counts it: "1 modified, 1 new".
+        let mut parts = Vec::new();
+        if counts.modified > 0 {
+            parts.push(plural("git.commit.modified", counts.modified));
+        }
+        if counts.new > 0 {
+            parts.push(plural("git.commit.new", counts.new));
+        }
+        let summary = div()
+            .text_size(px(12.0))
             .text_color(palette.fg_subtle)
-            .child(format!(
-                "{} \u{b7}",
-                plural("git.commit.files", stats.files)
-            ))
-            .child(div().text_color(palette.success).child(format!(
-                "+{}",
-                telaio_app::number::format_integer(stats.additions)
-            )))
-            .child(div().text_color(palette.danger).child(format!(
-                "\u{2212}{}",
-                telaio_app::number::format_integer(stats.deletions)
-            )));
+            .child(parts.join(", "));
         let commit = PrimaryButton::new("git-commit", t!("git.commit.commit"))
             .icon(Icon::new(IconName::GitCommitHorizontal))
             .full_width()
@@ -508,14 +500,11 @@ fn render_change_row(
     let paths = row.repo_paths.clone();
     let checkbox = {
         let paths = paths.clone();
+        // Checked turns off; unchecked or in part checks everything under the row.
         TriCheckbox::new(("git-check", index), check_state(check)).on_click(cx.listener(
-            move |view, _, window, cx| {
+            move |view, _, _, cx| {
                 cx.stop_propagation();
-                let action = match check {
-                    Check::On => IndexAction::Unstage,
-                    Check::Off | Check::Partial => IndexAction::Stage,
-                };
-                view.change_index(action, paths.clone(), window, cx);
+                view.set_commit_checks(&paths, check != Check::On, cx);
             },
         ))
     };
@@ -586,6 +575,19 @@ fn render_change_row(
                 .items_center()
                 .child(checkbox)
                 .child(Icon::new(icon).size(px(ICON_SIZE)).text_color(color));
+            // In part: "2 of 3 changes", in italics.
+            let suffix = h_flex()
+                .gap(px(8.0))
+                .items_center()
+                .children(row.partial.map(|(chosen, total)| {
+                    div()
+                        .italic()
+                        .text_size(px(11.5))
+                        .text_color(palette.fg_subtle)
+                        .whitespace_nowrap()
+                        .child(t!("git.panel.partial", chosen = chosen, total = total))
+                }))
+                .child(letter_element);
             let path = row.path.clone();
             let repo_path = row.repo_paths.first().cloned().unwrap_or_default();
             let (letter, deleted) = (*letter, *deleted);
@@ -603,7 +605,7 @@ fn render_change_row(
                 .strikethrough(deleted)
                 .leading(leading)
                 .trailing(discard)
-                .suffix(letter_element)
+                .suffix(suffix)
                 .on_click(cx.listener(move |view, _, window, cx| {
                     view.open_git_diff(repo_path.clone(), path.clone(), letter, window, cx);
                 }))

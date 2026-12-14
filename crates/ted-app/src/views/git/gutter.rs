@@ -111,18 +111,20 @@ impl AppView {
         let Some((repo, status)) = self.git.status() else {
             return;
         };
-        let Some((path, letter)) =
-            change_rows(status, repo.prefix(), &HashSet::new(), self.git.flat)
-                .into_iter()
-                .find_map(|row| match row.kind {
-                    ChangeRowKind::File { letter, .. }
-                        if row.repo_paths.first() == Some(&repo_path) =>
-                    {
-                        Some((row.path, letter))
-                    }
-                    _ => None,
-                })
-        else {
+        let Some((path, letter)) = change_rows(
+            status,
+            repo.prefix(),
+            &HashSet::new(),
+            self.git.flat,
+            &self.git.selection,
+        )
+        .into_iter()
+        .find_map(|row| match row.kind {
+            ChangeRowKind::File { letter, .. } if row.repo_paths.first() == Some(&repo_path) => {
+                Some((row.path, letter))
+            }
+            _ => None,
+        }) else {
             return;
         };
         self.open_git_diff(repo_path, path, letter, window, cx);
@@ -136,6 +138,15 @@ impl AppView {
                 })
         {
             diff.update(cx, |diff, _| diff.land_on_line(line));
+        }
+    }
+
+    /// Gives the open comparer the checks of its blocks again, after the selection changed.
+    pub(crate) fn update_diff_checks(&mut self, cx: &mut App) {
+        for document in self.documents.items() {
+            if let DocumentView::Diff(diff) = &document.view {
+                diff.update(cx, |diff, cx| diff.sync_checks(cx));
+            }
         }
     }
 

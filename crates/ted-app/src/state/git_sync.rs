@@ -5,7 +5,9 @@
 use std::time::{Duration, Instant};
 
 use rust_i18n::t;
-use telaio_git::{FailureKind, NumStat};
+use telaio_git::FailureKind;
+
+use crate::state::git::CommitCounts;
 
 /// The least time between two automatic fetches, so coming back to the window often costs at
 /// most one fetch every five minutes.
@@ -92,35 +94,13 @@ impl GitFailure {
     }
 }
 
-/// The commit box's summary line: "4 files · +31 −9".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct CommitStats {
-    /// Files staged for the next commit.
-    pub files: usize,
-    /// Lines added by them.
-    pub additions: u64,
-    /// Lines removed by them.
-    pub deletions: u64,
-}
-
-impl CommitStats {
-    /// The totals of `numstat` (what `git diff --cached --numstat` printed).
-    pub fn from_numstat(numstat: &[NumStat]) -> CommitStats {
-        CommitStats {
-            files: numstat.len(),
-            additions: numstat.iter().map(|n| u64::from(n.additions)).sum(),
-            deletions: numstat.iter().map(|n| u64::from(n.deletions)).sum(),
-        }
-    }
-}
-
 /// The commit box: whether Amend is on and what the next commit includes.
 #[derive(Debug, Clone, Default)]
 pub struct CommitBox {
     /// The Amend checkbox.
     pub amend: bool,
-    /// What the next commit would include, read after every status change.
-    pub stats: CommitStats,
+    /// What the next commit takes, counted after every status or selection change.
+    pub counts: CommitCounts,
 }
 
 /// The sync state of the window: the command in flight and the last failure.
@@ -134,16 +114,16 @@ pub struct SyncState {
     pub last_fetch: Option<Instant>,
 }
 
-/// Whether the commit message can be written: something is staged, or Amend is ticked (which may
-/// only reword). With nothing to commit the message box stays disabled.
-pub fn can_write_message(stats: CommitStats, amend: bool) -> bool {
-    amend || stats.files > 0
+/// Whether the commit message can be written: something is checked, or Amend is ticked (which
+/// may only reword). With nothing to commit the message box stays disabled.
+pub fn can_write_message(counts: CommitCounts, amend: bool) -> bool {
+    amend || counts.total() > 0
 }
 
-/// Whether the commit buttons can run: a message, and something staged (unless amending, which
+/// Whether the commit buttons can run: a message, and something checked (unless amending, which
 /// may only reword), with nothing else running.
-pub fn can_commit(message: &str, stats: CommitStats, amend: bool, running: bool) -> bool {
-    !running && !message.trim().is_empty() && can_write_message(stats, amend)
+pub fn can_commit(message: &str, counts: CommitCounts, amend: bool, running: bool) -> bool {
+    !running && !message.trim().is_empty() && can_write_message(counts, amend)
 }
 
 /// Whether getting the focus back should fetch: the setting is on, the branch tracks a remote,
@@ -179,38 +159,12 @@ mod tests {
     }
 
     #[test]
-    fn stats_add_up_the_numstat() {
-        let numstat = [
-            NumStat {
-                path: "a".into(),
-                additions: 3,
-                deletions: 1,
-                binary: false,
-            },
-            NumStat {
-                path: "b".into(),
-                additions: 0,
-                deletions: 0,
-                binary: true,
-            },
-        ];
-        assert_eq!(
-            CommitStats::from_numstat(&numstat),
-            CommitStats {
-                files: 2,
-                additions: 3,
-                deletions: 1
-            }
-        );
-    }
-
-    #[test]
-    fn commit_needs_a_message_and_staged_files_unless_amending() {
-        let staged = CommitStats {
-            files: 1,
-            ..CommitStats::default()
+    fn commit_needs_a_message_and_checked_files_unless_amending() {
+        let staged = CommitCounts {
+            modified: 1,
+            new: 0,
         };
-        let empty = CommitStats::default();
+        let empty = CommitCounts::default();
         assert!(can_commit("Fix", staged, false, false));
         assert!(!can_commit("  \n", staged, false, false));
         assert!(!can_commit("Fix", empty, false, false));
@@ -219,13 +173,13 @@ mod tests {
     }
 
     #[test]
-    fn the_message_needs_something_staged_unless_amending() {
-        let staged = CommitStats {
-            files: 2,
-            ..CommitStats::default()
+    fn the_message_needs_something_checked_unless_amending() {
+        let staged = CommitCounts {
+            modified: 0,
+            new: 2,
         };
         assert!(can_write_message(staged, false));
-        assert!(!can_write_message(CommitStats::default(), false));
-        assert!(can_write_message(CommitStats::default(), true));
+        assert!(!can_write_message(CommitCounts::default(), false));
+        assert!(can_write_message(CommitCounts::default(), true));
     }
 }

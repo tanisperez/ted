@@ -212,17 +212,22 @@ impl AppView {
         let Some((repo, status)) = self.git.status() else {
             return;
         };
-        let files: Vec<(String, String, char)> =
-            change_rows(status, repo.prefix(), &HashSet::new(), self.git.flat)
-                .into_iter()
-                .filter_map(|row| match row.kind {
-                    ChangeRowKind::File { letter, .. } => {
-                        let repo_path = row.repo_paths.first()?.clone();
-                        Some((repo_path, row.path, letter))
-                    }
-                    _ => None,
-                })
-                .collect();
+        let files: Vec<(String, String, char)> = change_rows(
+            status,
+            repo.prefix(),
+            &HashSet::new(),
+            self.git.flat,
+            &self.git.selection,
+        )
+        .into_iter()
+        .filter_map(|row| match row.kind {
+            ChangeRowKind::File { letter, .. } => {
+                let repo_path = row.repo_paths.first()?.clone();
+                Some((repo_path, row.path, letter))
+            }
+            _ => None,
+        })
+        .collect();
         let Some(current) = files.iter().position(|(path, _, _)| path == repo_path) else {
             return;
         };
