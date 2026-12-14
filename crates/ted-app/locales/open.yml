@@ -84,3 +84,15 @@ _version: 2
 "open.drop_tabs":
   en: "Each in its own tab"
   es: "Cada uno en su pestaña"
+"open.where.title":
+  en: "Open %{name}"
+  es: "Abrir %{name}"
+"open.where.detail":
+  en: "This window already has the workspace %{current} open. Where should %{path} open?"
+  es: "Esta ventana ya tiene abierto el workspace %{current}. ¿Dónde quieres abrir %{path}?"
+"open.where.this_window":
+  en: "This window"
+  es: "Esta ventana"
+"open.where.new_window":
+  en: "New window"
+  es: "Ventana nueva"

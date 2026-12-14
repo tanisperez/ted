@@ -43,6 +43,7 @@ use crate::theme::metrics::{
 use telaio_editor::state::editor::{EditorState, estimate_lines};
 use telaio_editor::state::syntax::Syntax;
 
+use super::choice::{Choice, ChoiceStyle, ask};
 use super::document_icons::DocumentIcons;
 use super::explorer::{ExplorerEvent, ExplorerView};
 use super::find_files::{OpenFindInFiles, OpenReplaceInFiles};
@@ -468,12 +469,13 @@ impl AppView {
                 recents::save(&self.recents);
                 self.open_document(file, window, cx);
             }
-            Ok(target) => {
-                let editors = self.editors(cx);
-                self.confirm_discard(editors, window, cx, move |this, window, cx| {
-                    this.open_target(target, window, cx)
-                });
+            // Another folder with a workspace open: ask where (#147).
+            Ok(Target::Folder(folder))
+                if self.open_folder().is_some_and(|open| *open != folder) =>
+            {
+                self.ask_where_to_open(folder, window, cx);
             }
+            Ok(target) => self.replace_with(target, window, cx),
             Err(error) => {
                 let (title, path) = match &error {
                     LaunchError::NotFound(path) => (t!("open.not_found"), path),
@@ -496,6 +498,66 @@ impl AppView {
                 cx.notify();
             }
         }
+    }
+
+    /// Replaces what is open with `target`, asking first when it has unsaved changes.
+    fn replace_with(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        let editors = self.editors(cx);
+        self.confirm_discard(editors, window, cx, move |this, window, cx| {
+            this.open_target(target, window, cx)
+        });
+    }
+
+    /// The folder of the open workspace, if one is open.
+    fn open_folder(&self) -> Option<&PathBuf> {
+        match (&self.explorer, &self.target) {
+            (Some(_), Some(Target::Folder(root))) => Some(root),
+            _ => None,
+        }
+    }
+
+    /// Asks whether `folder` opens in a new window, in this one, or not at all (#147). The new
+    /// window is the suggested answer: it closes nothing.
+    fn ask_where_to_open(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let name = launch::display_name(&folder);
+        let current = self
+            .open_folder()
+            .map(|root| launch::display_name(root))
+            .unwrap_or_default();
+        let answer = ask(
+            window,
+            cx,
+            t!("open.where.title", name = name),
+            t!(
+                "open.where.detail",
+                current = current,
+                path = folder.display().to_string()
+            ),
+            vec![
+                Choice::new(t!("common.cancel"), ChoiceStyle::Secondary),
+                Choice::new(t!("open.where.this_window"), ChoiceStyle::Secondary),
+                Choice::new(t!("open.where.new_window"), ChoiceStyle::Primary),
+            ],
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let choice = answer.recv().await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                // The dialog gives the focus back to the switcher, gone by now: take it here, so
+                // the shortcuts keep working whatever the answer.
+                window.focus(&this.focus_handle, cx);
+                match choice {
+                    Ok(1) => this.replace_with(Target::Folder(folder), window, cx),
+                    Ok(2) => {
+                        this.recents.add(&Target::Folder(folder.clone()));
+                        recents::save(&this.recents);
+                        spawn_window(Some(&folder));
+                    }
+                    // Cancel, Esc or the close button.
+                    _ => {}
+                }
+            });
+        })
+        .detach();
     }
 
     /// Opens a file alone (file mode) or a folder, replacing what was open.
@@ -1046,10 +1108,10 @@ impl AppView {
     }
 }
 
-/// Opens another window by running ted again: each window is its own process, with nothing shared
-/// but the files in the config directory. The thread only waits for it, so that a window closed
-/// first does not stay as a zombie process.
-fn open_new_window() {
+/// Opens another window by running ted again, on `path` when given: each window is its own
+/// process, with nothing shared but the files in the config directory. The thread only waits for
+/// it, so that a window closed first does not stay as a zombie process.
+fn spawn_window(path: Option<&Path>) {
     let program = launch::new_window_program(
         std::env::var_os("APPIMAGE").map(PathBuf::from),
         std::env::current_exe().ok(),
@@ -1058,7 +1120,10 @@ fn open_new_window() {
         log::warn!("cannot open a new window: the path of the executable is unknown");
         return;
     };
-    std::thread::spawn(move || match std::process::Command::new(&program).spawn() {
+    log::info!("opening a new window");
+    let mut command = std::process::Command::new(&program);
+    command.args(path);
+    std::thread::spawn(move || match command.spawn() {
         Ok(mut child) => {
             let _ = child.wait();
         }
@@ -1247,7 +1312,7 @@ impl Render for AppView {
             .key_context("App")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &NewFile, window, cx| this.new_document(window, cx)))
-            .on_action(|_: &NewWindow, _, _| open_new_window())
+            .on_action(|_: &NewWindow, _, _| spawn_window(None))
             .on_action(
                 cx.listener(|this, _: &OpenFile, window, cx| this.prompt_open(false, window, cx)),
             )
