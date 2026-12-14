@@ -2,21 +2,31 @@
 //! background, rendered as a virtualized list (only the visible rows are built), and kept live by a
 //! watcher on the expanded folders. The tree logic is `state::explorer`; this view lists, watches,
 //! renders and takes the keyboard. Opening a file is an [`ExplorerEvent`] for the root view. A
-//! right click on a row, or below the rows for the root, copies its path or shows it in the file
-//! manager.
+//! right click on a row, or below the rows for the root, creates, renames or deletes entries
+//! (#153), copies its path or shows it in the file manager. A new or renamed entry gets its name
+//! in a field on its own row.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::menu::ContextMenuExt as _;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollbarAxis;
 use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use ted_workspace::{ExplorerFilter, FolderWatcher, list_dir, pointless_move};
+use ted_workspace::{
+    EntryError, ExplorerFilter, FolderWatcher, create_entry, list_dir, pointless_move, rename_entry,
+};
+use telaio_ui::components::{menu_shortcut_item, no_input_menu};
+use telaio_ui::metrics::{
+    TREE_ROW_COMPACT_HEIGHT, TREE_ROW_COMPACT_INDENT, TREE_ROW_ICON_WIDTH, TREE_ROW_LEADING_GAP,
+    TREE_ROW_PADDING_LEFT,
+};
 
 use super::folder_icon::folder_icon;
 use telaio_ui::components::{IconButton, TreeRow};
@@ -44,8 +54,24 @@ actions!(
         ExpandOrChild,
         /// Opens the selected file, or toggles the selected folder.
         OpenSelected,
+        /// Creates a file next to the selected file, or inside the selected folder (#153).
+        NewEntry,
+        /// Renames the selected entry in place.
+        RenameSelected,
+        /// Moves the selected entry to the trash, after a confirmation.
+        DeleteSelected,
     ]
 );
+
+/// The shortcut labels of the explorer's menu.
+mod hints {
+    pub const NEW_FILE: &str = "Alt+Insert";
+    pub const RENAME: &str = "F2";
+    #[cfg(target_os = "macos")]
+    pub const DELETE: &str = "\u{2318}\u{232b}";
+    #[cfg(not(target_os = "macos"))]
+    pub const DELETE: &str = "Delete";
+}
 
 /// The key context of the explorer, for its bindings.
 const KEY_CONTEXT: &str = "Explorer";
@@ -59,6 +85,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("left", CollapseOrParent, context),
         KeyBinding::new("right", ExpandOrChild, context),
         KeyBinding::new("enter", OpenSelected, context),
+        KeyBinding::new("alt-insert", NewEntry, context),
+        KeyBinding::new("f2", RenameSelected, context),
+        KeyBinding::new("delete", DeleteSelected, context),
+        KeyBinding::new("cmd-backspace", DeleteSelected, context),
     ]);
 }
 
@@ -70,6 +100,27 @@ pub enum ExplorerEvent {
     Move { from: PathBuf, to_dir: PathBuf },
     /// The Select opened file button: reveal the file of the active tab (#121).
     RevealActive,
+    /// An entry was renamed on disk: the tabs inside it follow (#153).
+    Renamed { from: PathBuf, to: PathBuf },
+    /// Delete on an entry: confirm, then move it to the trash (#153).
+    Delete { path: PathBuf, folder: bool },
+}
+
+/// What the name field of the explorer is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EditKind {
+    NewFile,
+    NewFolder,
+    Rename,
+}
+
+/// The name being typed on a row of its own (#153).
+struct EntryEdit {
+    kind: EditKind,
+    /// The folder the new entry goes in, or the entry renamed.
+    path: PathBuf,
+    input: Entity<InputState>,
+    _subscription: Subscription,
 }
 
 /// A file or a folder of the explorer while it is dragged, drawn as a chip under the pointer.
@@ -118,6 +169,8 @@ pub struct ExplorerView {
     focus_handle: FocusHandle,
     /// The git status letters, by path relative to the root (`state::git::explorer_marks`).
     git_marks: Arc<HashMap<String, char>>,
+    /// The name field of a new or renamed entry, while it is open.
+    edit: Option<EntryEdit>,
 }
 
 impl EventEmitter<ExplorerEvent> for ExplorerView {}
@@ -160,6 +213,7 @@ impl ExplorerView {
             scroll: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             git_marks: Arc::default(),
+            edit: None,
         };
         view.list(root, cx);
         view
@@ -298,6 +352,216 @@ impl ExplorerView {
         let (path, folder) = (row.path.clone(), row.folder.is_some());
         self.activate(path, folder, cx);
     }
+
+    /// Where a new entry for `target` goes: inside it when it is a folder, next to it otherwise.
+    fn folder_of(&self, target: &Path, folder: bool) -> PathBuf {
+        match (folder, target.parent()) {
+            (false, Some(parent)) => parent.to_path_buf(),
+            _ => target.to_path_buf(),
+        }
+    }
+
+    /// The selected entry and whether it is a folder, or the root when nothing is selected.
+    fn selected_entry(&self) -> (PathBuf, bool) {
+        self.tree
+            .selected_index()
+            .and_then(|index| self.tree.rows().get(index))
+            .map(|row| (row.path.clone(), row.folder.is_some()))
+            .unwrap_or_else(|| (self.tree.root().to_path_buf(), true))
+    }
+
+    /// Opens the name field: for a new file or folder in `target` (or next to it, for a file), or
+    /// to rename `target`.
+    fn start_edit(
+        &mut self,
+        kind: EditKind,
+        target: PathBuf,
+        folder: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = match kind {
+            EditKind::Rename => {
+                if target == self.tree.root() {
+                    return;
+                }
+                target
+            }
+            EditKind::NewFile | EditKind::NewFolder => {
+                let dir = self.folder_of(&target, folder);
+                if dir != self.tree.root() && !self.tree.is_expanded(&dir) {
+                    if let Some(listed) = self.tree.expand(&dir) {
+                        self.list(listed, cx);
+                    }
+                    self.sync_watcher();
+                }
+                dir
+            }
+        };
+        let name = match kind {
+            EditKind::Rename => display_name(&path),
+            _ => String::new(),
+        };
+        // The name without its extension is selected, as the file manager does.
+        let stem = match (kind, folder) {
+            (EditKind::Rename, false) => name.rfind('.').filter(|dot| *dot > 0),
+            _ => None,
+        }
+        .unwrap_or(name.len());
+        let input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            input.set_value(name, window, cx);
+            input.set_selected_range(0..stem, cx);
+            input
+        });
+        let subscription =
+            cx.subscribe_in(&input, window, |view, _, event, window, cx| match event {
+                InputEvent::PressEnter { .. } => view.commit_edit(window, cx),
+                InputEvent::Blur => view.cancel_edit(window, cx),
+                _ => {}
+            });
+        // After the menu that started it has closed and given the focus back.
+        let focus = input.clone();
+        window.defer(cx, move |window, cx| {
+            focus.update(cx, |input, cx| input.focus(window, cx));
+        });
+        self.edit = Some(EntryEdit {
+            kind,
+            path,
+            input,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    /// Closes the name field without doing anything and gives the focus back to the tree.
+    fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.edit.take().is_some() {
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+        }
+    }
+
+    /// Enter in the name field: creates or renames on the background executor. A clash or a bad
+    /// name keeps the field open and says why.
+    fn commit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.edit.as_ref() else {
+            return;
+        };
+        let name = edit.input.read(cx).value().trim().to_string();
+        if name.is_empty() {
+            self.cancel_edit(window, cx);
+            return;
+        }
+        let (kind, path) = (edit.kind, edit.path.clone());
+        if kind == EditKind::Rename && name == display_name(&path) {
+            self.cancel_edit(window, cx);
+            return;
+        }
+        let task = cx.background_spawn({
+            let (path, name) = (path.clone(), name.clone());
+            async move {
+                match kind {
+                    EditKind::NewFile => create_entry(&path, &name, false),
+                    EditKind::NewFolder => create_entry(&path, &name, true),
+                    EditKind::Rename => rename_entry(&path, &name),
+                }
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |view, window, cx| match result {
+                Ok(created) => {
+                    log::debug!("{kind:?} {}", created.display());
+                    view.edit = None;
+                    window.focus(&view.focus_handle, cx);
+                    if let Some(parent) = created.parent() {
+                        view.list(parent.to_path_buf(), cx);
+                    }
+                    view.reveal(&created, cx);
+                    match kind {
+                        EditKind::NewFile => cx.emit(ExplorerEvent::Open(created)),
+                        EditKind::Rename => cx.emit(ExplorerEvent::Renamed {
+                            from: path,
+                            to: created,
+                        }),
+                        EditKind::NewFolder => {}
+                    }
+                }
+                Err(error) => {
+                    let message = match &error {
+                        EntryError::Exists(path) => {
+                            t!("explorer.entry.exists", name = display_name(path))
+                        }
+                        EntryError::InvalidName => t!("explorer.entry.invalid"),
+                        other => t!("explorer.entry.failed", error = other.to_string()),
+                    };
+                    log::warn!("{kind:?} failed: {error}");
+                    window.push_notification(Notification::error(message.into_owned()), cx);
+                    if let Some(edit) = view.edit.as_ref() {
+                        edit.input.update(cx, |input, cx| input.focus(window, cx));
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Where the name field of a new entry goes among the rows, and its depth.
+    fn new_row_slot(&self) -> Option<(usize, usize)> {
+        let edit = self
+            .edit
+            .as_ref()
+            .filter(|edit| edit.kind != EditKind::Rename)?;
+        if edit.path == self.tree.root() {
+            return Some((0, 0));
+        }
+        let index = self
+            .tree
+            .rows()
+            .iter()
+            .position(|row| row.path == edit.path)?;
+        Some((index + 1, self.tree.rows()[index].depth + 1))
+    }
+
+    /// The row with the name field: the chevron slot, `icon` and the field, at `depth`.
+    fn render_edit_row(
+        &self,
+        depth: usize,
+        icon: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(edit) = self.edit.as_ref() else {
+            return div().into_any_element();
+        };
+        h_flex()
+            .id("explorer-edit-row")
+            .w_full()
+            .h(px(TREE_ROW_COMPACT_HEIGHT))
+            .items_center()
+            .gap_1()
+            .pl(px(
+                TREE_ROW_PADDING_LEFT + depth as f32 * TREE_ROW_COMPACT_INDENT
+            ))
+            .pr(px(4.0))
+            .capture_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    view.cancel_edit(window, cx);
+                }
+            }))
+            .child(div().flex_none().w(px(TREE_ROW_ICON_WIDTH)))
+            .child(div().flex_none().mr(px(TREE_ROW_LEADING_GAP)).child(icon))
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&edit.input)
+                        .xsmall()
+                        .w_full()
+                        .context_menu(no_input_menu()),
+                ),
+            )
+            .into_any_element()
+    }
 }
 
 impl Focusable for ExplorerView {
@@ -311,7 +575,10 @@ impl Render for ExplorerView {
         let palette = cx.palette();
         let root_name = display_name(self.tree.root());
         let root_path = self.tree.root().to_path_buf();
-        let row_count = self.tree.rows().len();
+        // A new entry's name field is one more row.
+        let new_slot = self.new_row_slot();
+        let row_count = self.tree.rows().len() + usize::from(new_slot.is_some());
+        let this = cx.entity().downgrade();
         let list = uniform_list(
             "explorer-rows",
             row_count,
@@ -333,9 +600,41 @@ impl Render for ExplorerView {
                         .checked_sub(1)?;
                     Some((selected.parent()?.to_path_buf(), depth))
                 });
-                range
-                    .filter_map(|index| view.tree.rows().get(index).map(|row| (index, row)))
-                    .map(|(index, row)| {
+                let this = cx.entity().downgrade();
+                let new_slot = view.new_row_slot();
+                let renaming = view
+                    .edit
+                    .as_ref()
+                    .filter(|edit| edit.kind == EditKind::Rename)
+                    .map(|edit| edit.path.clone());
+                let mut rows: Vec<AnyElement> = Vec::new();
+                for index in range {
+                    if let Some((slot, depth)) = new_slot
+                        && index == slot
+                    {
+                        let folder =
+                            view.edit.as_ref().map(|edit| edit.kind) == Some(EditKind::NewFolder);
+                        let icon = if folder {
+                            folder_icon(false, palette.accent_text, ICON_SIZE).into_any_element()
+                        } else {
+                            Icon::new(IconName::File)
+                                .size(px(ICON_SIZE))
+                                .text_color(palette.fg_subtle)
+                                .into_any_element()
+                        };
+                        rows.push(view.render_edit_row(depth, icon, cx));
+                        continue;
+                    }
+                    let at = match new_slot {
+                        Some((slot, _)) if index > slot => index - 1,
+                        _ => index,
+                    };
+                    let Some(row) = view.tree.rows().get(at) else {
+                        continue;
+                    };
+                    let index = at;
+                    let this = this.clone();
+                    let element = {
                         // An entry Git ignores: its name and icon in orange (#135, #148).
                         let tint = row.ignored.then_some(ignored_color);
                         let icon = match row.folder {
@@ -352,6 +651,10 @@ impl Render for ExplorerView {
                                     .into_any_element()
                             }
                         };
+                        if renaming.as_deref() == Some(row.path.as_path()) {
+                            rows.push(view.render_edit_row(row.depth, icon, cx));
+                            continue;
+                        }
                         let active = holder
                             .as_ref()
                             .filter(|(folder, _)| {
@@ -433,11 +736,14 @@ impl Render for ExplorerView {
                             }))
                             .child(item)
                             .context_menu(move |menu, _, _| {
+                                let menu = entry_items(menu, &this, &menu_path, folder, false);
                                 location::path_items(menu, &menu_path, folder, Some(&menu_root))
                             })
                             .into_any_element()
-                    })
-                    .collect()
+                    };
+                    rows.push(element);
+                }
+                rows
             }),
         )
         .track_scroll(&self.scroll)
@@ -469,6 +775,20 @@ impl Render for ExplorerView {
                 cx.notify();
             }))
             .on_action(cx.listener(|view, _: &OpenSelected, _, cx| view.open_selected(cx)))
+            .on_action(cx.listener(|view, _: &NewEntry, window, cx| {
+                let (path, folder) = view.selected_entry();
+                view.start_edit(EditKind::NewFile, path, folder, window, cx);
+            }))
+            .on_action(cx.listener(|view, _: &RenameSelected, window, cx| {
+                let (path, folder) = view.selected_entry();
+                view.start_edit(EditKind::Rename, path, folder, window, cx);
+            }))
+            .on_action(cx.listener(|view, _: &DeleteSelected, _, cx| {
+                let (path, folder) = view.selected_entry();
+                if path != view.tree.root() {
+                    cx.emit(ExplorerEvent::Delete { path, folder });
+                }
+            }))
             .child(
                 h_flex()
                     .h(px(EXPLORER_HEADER_HEIGHT))
@@ -537,8 +857,66 @@ impl Render for ExplorerView {
                 }
             }))
             // The empty area below the rows: the root folder's menu.
-            .context_menu(move |menu, _, _| location::path_items(menu, &root_path, true, None))
+            .context_menu(move |menu, _, _| {
+                let menu = entry_items(menu, &this, &root_path, true, true);
+                location::path_items(menu, &root_path, true, None)
+            })
     }
+}
+
+/// New file, New folder and, unless `root`, Rename and Delete, for `path` (a folder when
+/// `folder`), then a separator (#153).
+fn entry_items(
+    menu: PopupMenu,
+    explorer: &WeakEntity<ExplorerView>,
+    path: &Path,
+    folder: bool,
+    root: bool,
+) -> PopupMenu {
+    let item = |icon: IconName, label: SharedString, hint: &'static str, kind: EditKind| {
+        let (explorer, path) = (explorer.clone(), path.to_path_buf());
+        menu_shortcut_item(icon, label, hint, move |window, cx| {
+            let path = path.clone();
+            let _ = explorer.update(cx, |view, cx| {
+                view.start_edit(kind, path, folder, window, cx)
+            });
+        })
+    };
+    let mut menu = menu
+        .item(item(
+            IconName::FilePlus,
+            t!("explorer.new_file").into(),
+            hints::NEW_FILE,
+            EditKind::NewFile,
+        ))
+        .item(item(
+            IconName::FolderPlus,
+            t!("explorer.new_folder").into(),
+            "",
+            EditKind::NewFolder,
+        ));
+    if !root {
+        let (explorer, delete_path) = (explorer.clone(), path.to_path_buf());
+        menu = menu
+            .separator()
+            .item(item(
+                IconName::Pencil,
+                t!("explorer.rename").into(),
+                hints::RENAME,
+                EditKind::Rename,
+            ))
+            .item(menu_shortcut_item(
+                IconName::Trash,
+                t!("explorer.delete"),
+                hints::DELETE,
+                move |_, cx| {
+                    let path = delete_path.clone();
+                    let _ = explorer
+                        .update(cx, |_, cx| cx.emit(ExplorerEvent::Delete { path, folder }));
+                },
+            ));
+    }
+    menu.separator()
 }
 
 /// The icon of a file of `kind` and its color, as in the design (#108): code in `warning`, text

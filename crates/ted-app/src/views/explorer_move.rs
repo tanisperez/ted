@@ -9,7 +9,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use ted_workspace::{move_into, move_target, pointless_move};
+use ted_workspace::{move_into, move_target, move_to_trash, pointless_move};
 
 use super::choice::{Choice, ChoiceStyle, ask};
 use super::root::AppView;
@@ -107,7 +107,7 @@ impl AppView {
     }
 
     /// The tabs of the files inside `from` follow it to `to`.
-    fn retarget_documents(
+    pub(crate) fn retarget_documents(
         &mut self,
         from: &Path,
         to: &Path,
@@ -130,6 +130,84 @@ impl AppView {
             }
         }
         cx.notify();
+    }
+}
+
+impl AppView {
+    /// Delete in the explorer (#153): asks, then moves `path` (a folder when `folder`) to the
+    /// trash on the background executor and closes the tabs of the files that were inside it.
+    pub(crate) fn delete_entry(
+        &mut self,
+        path: PathBuf,
+        folder: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = display_name(&path);
+        let detail = if folder {
+            t!("explorer.delete.detail_folder")
+        } else {
+            t!("explorer.delete.detail_file")
+        };
+        let answer = ask(
+            window,
+            cx,
+            t!("explorer.delete.title", name = name),
+            detail,
+            vec![
+                Choice::new(t!("common.cancel"), ChoiceStyle::Secondary),
+                Choice::new(t!("explorer.delete.confirm"), ChoiceStyle::Danger),
+            ],
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.recv().await != Ok(1) {
+                return;
+            }
+            let trashed = path.clone();
+            let result = cx
+                .background_spawn(async move { move_to_trash(&trashed) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(()) => {
+                    log::debug!("moved {} to the trash", path.display());
+                    this.close_documents_under(&path, window, cx);
+                }
+                Err(error) => {
+                    log::warn!("moving {} to the trash failed: {error}", path.display());
+                    window.push_notification(
+                        Notification::error(
+                            t!(
+                                "explorer.delete.failed",
+                                name = display_name(&path),
+                                error = error.to_string()
+                            )
+                            .into_owned(),
+                        ),
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Closes, without asking, the tabs of the files at or under `path`, which are gone.
+    fn close_documents_under(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<u64> = self
+            .documents
+            .items()
+            .iter()
+            .filter(|document| {
+                document
+                    .path
+                    .as_deref()
+                    .is_some_and(|p| p.starts_with(path))
+            })
+            .map(|document| document.id)
+            .collect();
+        for id in ids {
+            self.close_unchecked(id, window, cx);
+        }
     }
 }
 

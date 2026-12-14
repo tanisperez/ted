@@ -24,3 +24,39 @@ _version: 2
 "explorer.move.failed":
   en: "Could not move %{name}: %{error}"
   es: "No se pudo mover %{name}: %{error}"
+"explorer.new_file":
+  en: "New file"
+  es: "Nuevo archivo"
+"explorer.new_folder":
+  en: "New folder"
+  es: "Nueva carpeta"
+"explorer.rename":
+  en: "Rename…"
+  es: "Renombrar…"
+"explorer.delete":
+  en: "Delete…"
+  es: "Borrar…"
+"explorer.entry.exists":
+  en: "%{name} already exists"
+  es: "%{name} ya existe"
+"explorer.entry.invalid":
+  en: "That name is not valid"
+  es: "Ese nombre no es válido"
+"explorer.entry.failed":
+  en: "Could not do it: %{error}"
+  es: "No se pudo hacer: %{error}"
+"explorer.delete.title":
+  en: "Move %{name} to the trash?"
+  es: "¿Mover %{name} a la papelera?"
+"explorer.delete.detail_file":
+  en: "It can be restored from the system trash. Its tab closes if it is open."
+  es: "Se puede recuperar desde la papelera del sistema. Su pestaña se cierra si está abierta."
+"explorer.delete.detail_folder":
+  en: "The folder and everything in it can be restored from the system trash. The tabs of its files close."
+  es: "La carpeta y todo lo que contiene se pueden recuperar desde la papelera del sistema. Las pestañas de sus archivos se cierran."
+"explorer.delete.confirm":
+  en: "Move to trash"
+  es: "Mover a la papelera"
+"explorer.delete.failed":
+  en: "Could not move %{name} to the trash: %{error}"
+  es: "No se pudo mover %{name} a la papelera: %{error}"

@@ -525,6 +525,12 @@ impl AppView {
                             this.move_entry(from.clone(), to_dir.clone(), window, cx)
                         }
                         ExplorerEvent::RevealActive => this.reveal_active(window, cx),
+                        ExplorerEvent::Renamed { from, to } => {
+                            this.retarget_documents(from, to, window, cx)
+                        }
+                        ExplorerEvent::Delete { path, folder } => {
+                            this.delete_entry(path.clone(), *folder, window, cx)
+                        }
                     },
                 );
                 self.explorer = Some((explorer, subscription));
@@ -779,7 +785,7 @@ impl AppView {
     /// Close others: closes every document but `keep`, each asking first when it has unsaved
     /// changes.
     /// Closes the document with `id` without asking.
-    fn close_unchecked(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn close_unchecked(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.documents.position(|document| document.id == id) else {
             return;
         };
