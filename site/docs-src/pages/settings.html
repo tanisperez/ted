@@ -15,7 +15,7 @@ description: Every setting of ted, its default, and the settings.toml file.
     <tbody>
         <tr><td>Interface language</td><td>Automatic</td><td>English or Spanish. Automatic follows your system, English when it is neither.</td></tr>
         <tr><td>Theme</td><td>System</td><td>Light, Dark, or System, which follows the light or dark mode of your desktop.</td></tr>
-        <tr><td>Syntax colors</td><td>ted</td><td>The colors of the code in the editor: <strong>ted</strong>, or <strong>VS Code</strong>, the colors of Visual Studio Code (Dark+ in dark mode, Light+ in light mode). In the file, <code>ted</code> or <code>vscode</code>. They follow the theme, and logs keep their severity colors with both.</td></tr>
+        <tr><td>Syntax colors</td><td>ted</td><td>The colors of the code in the editor: <strong>ted</strong>, the colors of Visual Studio Code with ted's indigo instead of its blue, or <strong>VS Code</strong>, the colors of Visual Studio Code as they are (Dark+ in dark mode, Light+ in light mode). In the file, <code>ted</code> or <code>vscode</code>. They follow the theme, and logs keep their severity colors with both.</td></tr>
         <tr><td>Font size (Interface)</td><td>13 px</td><td>The size of the interface text, 11 to 16.</td></tr>
     </tbody>
 </table></div>
@@ -48,7 +48,7 @@ description: Every setting of ted, its default, and the settings.toml file.
         <tr><td>Startup, What's new after an update</td><td>On</td><td>On opens the <a href="interface.html#whats-new">What's new</a> tab once, the first time a new version starts.</td></tr>
         <tr><td>Trim trailing whitespace</td><td>On</td><td>Saving removes the spaces and tabs at the end of every line.</td></tr>
         <tr><td>Insert final newline</td><td>On</td><td>Saving ends the file with a line break.</td></tr>
-        <tr><td>Exclude</td><td><code>.git, target, node_modules</code></td><td>What the explorer hides, comma separated, in the <code>.gitignore</code> syntax (<code>*.log</code>, <code>/build</code>). Applied when you press <kbd>Enter</kbd> or leave the field. What <code>.gitignore</code> files list is not hidden but shown in gray.</td></tr>
+        <tr><td>Exclude</td><td><code>.git, target, node_modules</code></td><td>What the explorer hides, comma separated, in the <code>.gitignore</code> syntax (<code>*.log</code>, <code>/build</code>). Applied when you press <kbd>Enter</kbd> or leave the field. What <code>.gitignore</code> files list is not hidden but shown in orange.</td></tr>
         <tr><td>Show ted's icon on the files it opens by default</td><td>Off</td><td>Linux only. The file types whose default app is ted show its document icon in the file manager; see <a href="installation.html#default-app">ted as the default app</a>. ted writes the icons and a file type definition under <code>~/.local/share</code>, for your user only, and removes them when you turn it off.</td></tr>
     </tbody>
 </table></div>

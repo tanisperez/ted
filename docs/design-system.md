@@ -85,20 +85,23 @@ values of Postino's syntax theme, so ted and Postino look alike.
 | `--s-string` | `#1d7a4f` | `#86d7a5` | Strings, inline code, fenced code in markdown |
 | `--s-constant` | `#b03a78` | `#f3a2c6` | `true`, `null`, `None`, `Some`, XML entities, bold |
 
-Colors per token class (`COLORS` in `ted-lang.js`):
+Since 1.2.0 (#152) ted's own syntax theme is Visual Studio Code's (table below) with ted's indigo
+where VS Code uses its blue. The three tokens above are no longer used by the editor; they stay in
+the prototype's older pages. Colors per token class:
 
-| Class | Color | Light | Dark | Examples |
-| --- | --- | --- | --- | --- |
-| `comment` | `fg_muted` | `#5c606e` | `#a0a3ae` | `// ...`, `/* */`, `<!-- -->`, log dates, `#` in TOML, quotes in markdown |
-| `keyword` | `--s-keyword` | `#7a4fd6` | `#b597f7` | `fn`, `let`, `const`, `=>`, TOML tables, `<!DOCTYPE` |
-| `function` | `info` | `#1c6fb0` | `#62b3f0` | `name(`, Rust macros `name!`, log `INFO` |
-| `property` | `accent_text` | `#3f47c4` | `#a3a9ff` | JSON keys, TOML keys, log `[context]`, markdown links |
-| `attribute` | `accent_text` | `#3f47c4` | `#a3a9ff` | `#[derive(..)]`, XML attributes |
-| `string` | `--s-string` | `#1d7a4f` | `#86d7a5` | `"text"`, `'text'`, template literals |
-| `number` | `warning` | `#9a6500` | `#e8b75a` | `200`, `1.5e3`, `10ms`, log `WARN`, list markers |
-| `type` | `warning` | `#9a6500` | `#e8b75a` | Capitalized identifiers outside logs |
-| `constant` | `--s-constant` | `#b03a78` | `#f3a2c6` | `true`, `false`, `null`, `None`, `Ok`, `Err` |
-| `tag` | `danger` | `#cf3535` | `#f27171` | XML and HTML tags, log `ERROR` and `FATAL` |
+| Class | Light | Dark | Examples |
+| --- | --- | --- | --- |
+| `comment` | `#008000` | `#6a9955` | `// ...`, `/* */`, `<!-- -->`, `#` in TOML |
+| `keyword`, `boolean`, `self` | `#4f57d8` | `#8f95f7` | `fn`, `let`, `true`, `self`, TOML tables |
+| control keyword | `#af00db` | `#c586c0` | `if`, `for`, `return`, `import` |
+| `function` | `#795e26` | `#dcdcaa` | `name(`, Rust macros `name!` |
+| `property`, variable | `#2a2f8a` | `#c5c8ff` | identifiers, JSON and TOML keys |
+| `attribute` | `#e50000` | `#c5c8ff` | `#[derive(..)]`, XML attributes |
+| `string` | `#a31515` | `#ce9178` | `"text"`, `'text'`, template literals |
+| `number` | `#098658` | `#b5cea8` | `200`, `1.5e3` |
+| `type` | `#267f99` | `#4ec9b0` | Capitalized identifiers |
+| `constant` | `#3f47c4` | `#a3a9ff` | `None`, `null`, `Ok`, `Err` |
+| `tag` | `#800000` | `#8f95f7` | XML and HTML tags |
 
 Anything not listed (identifiers, operators, punctuation) is `fg`. In tree-sitter terms: `comment`,
 `keyword`, `function`, `property`, `attribute`, `string`, `number`, `type`, `constant`/`boolean`,
@@ -151,8 +154,7 @@ ted's tokens, its background included. A theme has a light and a dark table in
 | `constant` | `#4fc1ff` | `#0070c1` | `None`, `null` |
 | `tag` | `#569cd6` | `#800000` | HTML and XML tags |
 
-Control keywords and variables are classes of their own only for these colors: ted's theme paints
-them as `keyword` and `fg`. An identifier never paints over a class that encloses it. Log classes
+Control keywords and variables are classes of their own in both themes. An identifier never paints over a class that encloses it. Log classes
 take `danger`, `warning`, `info` and `fg_muted` in every theme, since they mean a severity.
 
 ### Semantic mappings

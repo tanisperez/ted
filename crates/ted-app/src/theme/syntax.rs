@@ -2,11 +2,11 @@
 //! setting `syntax_theme` chooses ([`themes`]). The editor paints with them through
 //! `telaio_editor::SyntaxColors`.
 //!
-//! In ted's own theme every color is one of the palette's (keep them in sync with
-//! `docs/design-system.md`): comments in `fg_muted`, keywords in the PATCH purple, functions in
-//! `info`, keys and attributes in `accent_text`, strings in green, numbers and types in
-//! `warning`, booleans and constants in pink, XML tags in `danger`. Captures left out (variables,
-//! operators, punctuation) take the text color.
+//! ted's own theme (#152) is Visual Studio Code's Dark+ and Light+ with ted's indigo where VS Code
+//! uses its blue: keywords, booleans, `self` and XML tags in the indigo, variables, fields and
+//! attributes in a light (dark mode) or deep (light mode) indigo, constants in `accent_text`. The
+//! rest keeps VS Code's colors: green comments, orange strings, yellow functions, teal types,
+//! light green numbers and magenta flow keywords. Keep them in sync with `docs/design-system.md`.
 //!
 //! Comments ask for italics, but the bundled Geist Mono has no italic face, so they show
 //! upright until it gets one.
@@ -24,34 +24,40 @@ pub fn themes(choice: SyntaxThemeChoice) -> (SyntaxTheme, SyntaxTheme) {
     }
 }
 
-/// The light mode syntax colors.
+/// The light mode syntax colors: Light+ with the accent indigo (`#4f57d8`) for its pure blue.
 pub const LIGHT: SyntaxTheme = SyntaxTheme(&[
-    ("comment", SyntaxStyle::color("#5c606e").italic()),
-    ("keyword", SyntaxStyle::color("#7a4fd6")),
-    ("function", SyntaxStyle::color("#1c6fb0")),
-    ("property", SyntaxStyle::color("#3f47c4")),
-    ("attribute", SyntaxStyle::color("#3f47c4")),
-    ("string", SyntaxStyle::color("#1d7a4f")),
-    ("number", SyntaxStyle::color("#9a6500")),
-    ("type", SyntaxStyle::color("#9a6500")),
-    ("boolean", SyntaxStyle::color("#b03a78")),
-    ("constant", SyntaxStyle::color("#b03a78")),
-    ("tag", SyntaxStyle::color("#cf3535")),
+    ("comment", SyntaxStyle::color("#008000")),
+    ("keyword", SyntaxStyle::color("#4f57d8")),
+    (CONTROL_CAPTURE, SyntaxStyle::color("#af00db")),
+    ("function", SyntaxStyle::color("#795e26")),
+    ("property", SyntaxStyle::color("#2a2f8a")),
+    ("attribute", SyntaxStyle::color("#e50000")),
+    ("string", SyntaxStyle::color("#a31515")),
+    ("number", SyntaxStyle::color("#098658")),
+    ("type", SyntaxStyle::color("#267f99")),
+    ("boolean", SyntaxStyle::color("#4f57d8")),
+    ("constant", SyntaxStyle::color("#3f47c4")),
+    ("tag", SyntaxStyle::color("#800000")),
+    ("variable", SyntaxStyle::color("#2a2f8a")),
+    ("variable.special", SyntaxStyle::color("#4f57d8")),
 ]);
 
-/// The dark mode syntax colors, the dark values of the same palette roles as [`LIGHT`].
+/// The dark mode syntax colors: Dark+ with a light indigo (`#8f95f7`) for its blue.
 pub const DARK: SyntaxTheme = SyntaxTheme(&[
-    ("comment", SyntaxStyle::color("#a0a3ae").italic()),
-    ("keyword", SyntaxStyle::color("#b597f7")),
-    ("function", SyntaxStyle::color("#62b3f0")),
-    ("property", SyntaxStyle::color("#a3a9ff")),
-    ("attribute", SyntaxStyle::color("#a3a9ff")),
-    ("string", SyntaxStyle::color("#86d7a5")),
-    ("number", SyntaxStyle::color("#e8b75a")),
-    ("type", SyntaxStyle::color("#e8b75a")),
-    ("boolean", SyntaxStyle::color("#f3a2c6")),
-    ("constant", SyntaxStyle::color("#f3a2c6")),
-    ("tag", SyntaxStyle::color("#f27171")),
+    ("comment", SyntaxStyle::color("#6a9955")),
+    ("keyword", SyntaxStyle::color("#8f95f7")),
+    (CONTROL_CAPTURE, SyntaxStyle::color("#c586c0")),
+    ("function", SyntaxStyle::color("#dcdcaa")),
+    ("property", SyntaxStyle::color("#c5c8ff")),
+    ("attribute", SyntaxStyle::color("#c5c8ff")),
+    ("string", SyntaxStyle::color("#ce9178")),
+    ("number", SyntaxStyle::color("#b5cea8")),
+    ("type", SyntaxStyle::color("#4ec9b0")),
+    ("boolean", SyntaxStyle::color("#8f95f7")),
+    ("constant", SyntaxStyle::color("#a3a9ff")),
+    ("tag", SyntaxStyle::color("#8f95f7")),
+    ("variable", SyntaxStyle::color("#c5c8ff")),
+    ("variable.special", SyntaxStyle::color("#8f95f7")),
 ]);
 
 /// Visual Studio Code's Light+: keywords in pure blue, flow keywords in magenta.
@@ -142,15 +148,22 @@ mod tests {
     }
 
     #[test]
-    fn json_keeps_the_colors_it_had_before_the_syntax_theme() {
+    fn ted_is_vs_code_with_the_indigo_for_its_blue() {
+        let (vs_light, vs_dark) = themes(SyntaxThemeChoice::VsCode);
         let color = |theme: telaio_ui::SyntaxTheme, capture| theme.get(capture).map(|s| s.color);
-        assert_eq!(color(LIGHT, "property"), Some("#3f47c4"));
-        assert_eq!(color(LIGHT, "string"), Some("#1d7a4f"));
-        assert_eq!(color(LIGHT, "number"), Some("#9a6500"));
-        assert_eq!(color(LIGHT, "boolean"), Some("#b03a78"));
-        assert_eq!(color(DARK, "property"), Some("#a3a9ff"));
-        assert_eq!(color(DARK, "string"), Some("#86d7a5"));
-        assert_eq!(color(DARK, "number"), Some("#e8b75a"));
-        assert_eq!(color(DARK, "boolean"), Some("#f3a2c6"));
+        assert_eq!(color(LIGHT, "keyword"), Some("#4f57d8"));
+        assert_eq!(color(DARK, "keyword"), Some("#8f95f7"));
+        // What VS Code does not paint blue is the same.
+        for capture in [
+            "comment",
+            "function",
+            "string",
+            "number",
+            "type",
+            CONTROL_CAPTURE,
+        ] {
+            assert_eq!(color(LIGHT, capture), color(vs_light, capture), "{capture}");
+            assert_eq!(color(DARK, capture), color(vs_dark, capture), "{capture}");
+        }
     }
 }
