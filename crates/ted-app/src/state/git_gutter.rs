@@ -15,6 +15,11 @@ pub fn gutter_marks(diff: &FileDiff) -> Vec<GutterMark> {
         .iter()
         .map(|block| {
             let start = (block.new_start as usize).saturating_sub(1);
+            let original: Vec<&str> = diff.lines
+                [block.first_line..block.first_line + block.removed]
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect();
             let (kind, end) = match (block.removed, block.added) {
                 (_, 0) => (MarkKind::Deleted, start),
                 (0, added) => (MarkKind::Added, start + added),
@@ -23,6 +28,7 @@ pub fn gutter_marks(diff: &FileDiff) -> Vec<GutterMark> {
             GutterMark {
                 lines: start..end,
                 kind,
+                original: original.join("\n").into(),
             }
         })
         .collect()
@@ -45,15 +51,18 @@ mod tests {
             vec![
                 GutterMark {
                     lines: 1..2,
-                    kind: MarkKind::Modified
+                    kind: MarkKind::Modified,
+                    original: "two".into(),
                 },
                 GutterMark {
                     lines: 3..4,
-                    kind: MarkKind::Added
+                    kind: MarkKind::Added,
+                    original: "".into(),
                 },
                 GutterMark {
                     lines: 5..5,
-                    kind: MarkKind::Deleted
+                    kind: MarkKind::Deleted,
+                    original: "five".into(),
                 },
             ]
         );

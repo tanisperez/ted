@@ -3,6 +3,7 @@
 //! the background executor and its marks are kept only while the buffer is still the text that
 //! was on disk: an edit hides them until the next save.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -10,10 +11,11 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use telaio_git::{Change, DiffSource, parse_file_diff};
 
+use crate::state::git::{ChangeRowKind, change_rows};
 use crate::state::git_gutter::{GitMarks, gutter_marks};
 use crate::state::launch::Target;
 
-use super::super::root::AppView;
+use super::super::root::{AppView, DocumentView};
 use telaio_editor::views::editor::EditorView;
 
 impl AppView {
@@ -91,6 +93,50 @@ impl AppView {
             });
         })
         .detach();
+    }
+
+    /// The change panel's Show diff: the diff tab of the editor's file, on the change at `line`
+    /// (#150).
+    pub(crate) fn show_change_diff(
+        &mut self,
+        editor: &Entity<EditorView>,
+        line: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = editor.read(cx).state.path.clone();
+        let Some(repo_path) = self.repo_path_of(path.as_deref()) else {
+            return;
+        };
+        let Some((repo, status)) = self.git.status() else {
+            return;
+        };
+        let Some((path, letter)) =
+            change_rows(status, repo.prefix(), &HashSet::new(), self.git.flat)
+                .into_iter()
+                .find_map(|row| match row.kind {
+                    ChangeRowKind::File { letter, .. }
+                        if row.repo_paths.first() == Some(&repo_path) =>
+                    {
+                        Some((row.path, letter))
+                    }
+                    _ => None,
+                })
+        else {
+            return;
+        };
+        self.open_git_diff(repo_path, path, letter, window, cx);
+        if let Some(diff) =
+            self.documents
+                .items()
+                .iter()
+                .find_map(|document| match &document.view {
+                    DocumentView::Diff(diff) => Some(diff.clone()),
+                    _ => None,
+                })
+        {
+            diff.update(cx, |diff, _| diff.land_on_line(line));
+        }
     }
 
     /// The path of `path` relative to the repository root, `/` separated, when it is inside the

@@ -252,6 +252,9 @@ pub(crate) struct DiffView {
     scroll_pending: bool,
     /// Land on the last block of the next file read (`Shift+F7` past the first block).
     land_last: bool,
+    /// Land on the block at this line (0 based, of the file on disk) of the next file read: the
+    /// change panel's Show diff (#150).
+    land_line: Option<usize>,
     /// The "press again" hint while it shows: `true` for the next file, `false` for the previous.
     edge_hint: Option<bool>,
     /// Hides the hint after [`EDGE_HINT_TIME`], a one-shot timer.
@@ -289,6 +292,7 @@ impl DiffView {
             current: 0,
             scroll_pending: false,
             land_last: false,
+            land_line: None,
             edge_hint: None,
             hint_task: None,
             area_width: Rc::new(Cell::new(f32::MAX)),
@@ -307,6 +311,27 @@ impl DiffView {
     /// Makes the next file read land on its last block, for `Shift+F7` from the previous file.
     pub(crate) fn land_on_last(&mut self) {
         self.land_last = true;
+    }
+
+    /// Makes the next file read land on the block at `line` (0 based, of the file on disk).
+    pub(crate) fn land_on_line(&mut self, line: usize) {
+        self.land_line = Some(line);
+    }
+
+    /// The first block that reaches `line` of the file on disk, or comes after it.
+    fn block_at_line(&self, line: usize, cx: &App) -> Option<usize> {
+        match (&self.loaded, self.comparer_shown(cx)) {
+            (_, Some(comparer)) => comparer
+                .read(cx)
+                .blocks()
+                .iter()
+                .position(|block| block.right.end.max(block.right.start + 1) > line),
+            (Some(Ok(loaded)), None) => loaded.diff.blocks.iter().position(|block| {
+                let start = (block.new_start as usize).saturating_sub(1);
+                start + block.added.max(1) > line
+            }),
+            _ => None,
+        }
     }
 
     /// Whether the diff shows its two sides side by side now: the setting, in a wide enough tab.
@@ -562,7 +587,12 @@ impl DiffView {
                 let count = view.block_count(cx);
                 if fresh {
                     let last = std::mem::take(&mut view.land_last);
-                    view.current = if last { count.saturating_sub(1) } else { 0 };
+                    let line = view.land_line.take();
+                    view.current = match (last, line) {
+                        (true, _) => count.saturating_sub(1),
+                        (false, Some(line)) => view.block_at_line(line, cx).unwrap_or(0),
+                        (false, None) => 0,
+                    };
                     view.scroll_pending = count > 0;
                 } else {
                     view.current = view.current.min(count.saturating_sub(1));

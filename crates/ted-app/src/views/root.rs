@@ -48,7 +48,7 @@ use super::document_icons::DocumentIcons;
 use super::explorer::{ExplorerEvent, ExplorerView};
 use super::find_files::{OpenFindInFiles, OpenReplaceInFiles};
 use super::git::{CheckoutChoice, GitTasks, MenuContext, new_branch_menu};
-use telaio_editor::views::editor::EditorView;
+use telaio_editor::views::editor::{EditorEvent, EditorView};
 
 /// Files at least this big show their first [`HEAD_BYTES`] while the rest loads.
 const HEAD_THRESHOLD: u64 = 8 * 1024 * 1024;
@@ -1089,10 +1089,19 @@ impl AppView {
                 state.path = Some(path);
                 state.disk_modified = modified;
                 let editor = cx.new(|cx| new_editor(state, cx));
-                document._subscription =
-                    Some(cx.observe_in(&editor, window, |this, _, window, cx| {
-                        this.update_title(window, cx)
-                    }));
+                let observe = cx.observe_in(&editor, window, |this, _, window, cx| {
+                    this.update_title(window, cx)
+                });
+                let show_diff = cx.subscribe_in(
+                    &editor,
+                    window,
+                    |this, editor, event: &EditorEvent, window, cx| {
+                        if let EditorEvent::ShowDiff { line } = event {
+                            this.show_change_diff(editor, *line, window, cx);
+                        }
+                    },
+                );
+                document._subscription = Some(Subscription::join(observe, show_diff));
                 if active {
                     let focus = editor.read(cx).focus_handle().clone();
                     focus.focus(window, cx);
