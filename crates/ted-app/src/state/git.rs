@@ -109,6 +109,9 @@ pub struct GitState {
     pub rows: Arc<Vec<ChangeRow>>,
     /// The explorer's status letters, by path relative to the open folder ([`explorer_marks`]).
     pub marks: Arc<HashMap<String, char>>,
+    /// The folders git ignores whole, as absolute paths: the explorer shows them and everything
+    /// in them in orange (#148).
+    pub ignored_dirs: Arc<std::collections::HashSet<std::path::PathBuf>>,
     /// What the next commit takes (#151).
     pub selection: crate::state::git_selection::Selection,
     /// The commit box: Amend and what the next commit includes.

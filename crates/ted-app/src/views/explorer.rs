@@ -169,6 +169,8 @@ pub struct ExplorerView {
     focus_handle: FocusHandle,
     /// The git status letters, by path relative to the root (`state::git::explorer_marks`).
     git_marks: Arc<HashMap<String, char>>,
+    /// The folders git ignores whole (#148), absolute.
+    ignored_dirs: Arc<HashSet<PathBuf>>,
     /// The name field of a new or renamed entry, while it is open.
     edit: Option<EntryEdit>,
 }
@@ -213,6 +215,7 @@ impl ExplorerView {
             scroll: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             git_marks: Arc::default(),
+            ignored_dirs: Arc::default(),
             edit: None,
         };
         view.list(root, cx);
@@ -222,6 +225,12 @@ impl ExplorerView {
     /// Shows the git status letters `marks` from now on.
     pub fn set_git_marks(&mut self, marks: Arc<HashMap<String, char>>, cx: &mut Context<Self>) {
         self.git_marks = marks;
+        cx.notify();
+    }
+
+    /// Shows the folders git ignores whole, `dirs`, in orange from now on.
+    pub fn set_ignored_dirs(&mut self, dirs: Arc<HashSet<PathBuf>>, cx: &mut Context<Self>) {
+        self.ignored_dirs = dirs;
         cx.notify();
     }
 
@@ -588,6 +597,7 @@ impl Render for ExplorerView {
                 let selected = view.tree.selected().map(Path::to_path_buf);
                 let root = view.tree.root().to_path_buf();
                 let marks = view.git_marks.clone();
+                let ignored_dirs = view.ignored_dirs.clone();
                 let ignored_color = crate::theme::ignored_color(cx);
                 // The folder that holds the selection, and its level: its guide stands out.
                 let holder = view.tree.selected().and_then(|selected| {
@@ -636,7 +646,11 @@ impl Render for ExplorerView {
                     let this = this.clone();
                     let element = {
                         // An entry Git ignores: its name and icon in orange (#135, #148).
-                        let tint = row.ignored.then_some(ignored_color);
+                        // A folder git ignores whole (`.cargo/` with only an ignored file in it)
+                        // matches no pattern itself, so git's list completes the patterns.
+                        let ignored =
+                            row.ignored || under_ignored_dir(&ignored_dirs, &root, &row.path);
+                        let tint = ignored.then_some(ignored_color);
                         let icon = match row.folder {
                             Some(open) => {
                                 folder_icon(open, tint.unwrap_or(palette.accent_text), ICON_SIZE)
@@ -684,7 +698,7 @@ impl Render for ExplorerView {
                         let menu_path = row.path.clone();
                         let menu_root = root.clone();
                         if let Some(letter) =
-                            git_mark(&marks, &root, &row.path).filter(|_| !row.ignored)
+                            git_mark(&marks, &root, &row.path).filter(|_| !ignored)
                         {
                             // A folder shows a dot in the color of the change under it.
                             let text = if folder { '\u{25cf}' } else { letter };
@@ -947,6 +961,15 @@ pub(crate) const HEADER_BUTTON_SIZE: f32 = 26.0;
 const HEADER_NAME_SIZE: f32 = 13.0;
 
 /// The git status letter of `path` (a row of the explorer of `root`), if it has one.
+/// Whether `path`, or a folder above it inside `root`, is one of `dirs`.
+fn under_ignored_dir(dirs: &HashSet<PathBuf>, root: &Path, path: &Path) -> bool {
+    !dirs.is_empty()
+        && path
+            .ancestors()
+            .take_while(|dir| dir.starts_with(root) && *dir != root)
+            .any(|dir| dirs.contains(dir))
+}
+
 fn git_mark(marks: &HashMap<String, char>, root: &Path, path: &Path) -> Option<char> {
     if marks.is_empty() {
         return None;
@@ -957,4 +980,26 @@ fn git_mark(marks: &HashMap<String, char>, root: &Path, path: &Path) -> Option<c
         .map(|part| part.as_os_str().to_string_lossy().into_owned())
         .collect();
     marks.get(&key.join("/")).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::path::{Path, PathBuf};
+
+    use super::under_ignored_dir;
+
+    #[test]
+    fn rows_under_a_folder_git_ignores_whole_are_ignored() {
+        let root = Path::new("/ws");
+        let dirs: HashSet<PathBuf> = [PathBuf::from("/ws/.cargo")].into();
+        assert!(under_ignored_dir(&dirs, root, Path::new("/ws/.cargo")));
+        assert!(under_ignored_dir(
+            &dirs,
+            root,
+            Path::new("/ws/.cargo/config.toml")
+        ));
+        assert!(!under_ignored_dir(&dirs, root, Path::new("/ws/src")));
+        assert!(!under_ignored_dir(&dirs, root, Path::new("/ws")));
+    }
 }

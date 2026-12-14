@@ -3,7 +3,7 @@
 //! results land in [`AppView::git`] (`state::git`), which render reads.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -124,6 +124,7 @@ impl AppView {
         self.git.branches = None;
         // A new explorer starts without marks.
         self.git.marks = Arc::default();
+        self.git.ignored_dirs = Arc::default();
         self.git_tasks.status = None;
         self.git.collapsed.clear();
         self.git.sync.last_fetch = None;
@@ -214,10 +215,19 @@ impl AppView {
                 .background_spawn(async move {
                     let started = std::time::Instant::now();
                     let status = reading.status();
+                    // Folders git ignores whole, for the explorer's orange (#148). A failure
+                    // only leaves them uncolored.
+                    let ignored: HashSet<PathBuf> = reading
+                        .ignored_dirs()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|dir| reading.root().join(dir))
+                        .collect();
                     log::debug!("git status read in {:?}", started.elapsed());
-                    status
+                    (status, ignored)
                 })
                 .await;
+            let (result, ignored) = result;
             let _ = this.update(cx, |view, cx| {
                 // The folder may have changed while git ran.
                 let same_repo = view
@@ -226,6 +236,13 @@ impl AppView {
                     .is_some_and(|current| current.root() == repo.root());
                 if !same_repo {
                     return;
+                }
+                if *view.git.ignored_dirs != ignored {
+                    let ignored = Arc::new(ignored);
+                    view.git.ignored_dirs = ignored.clone();
+                    if let Some((explorer, _)) = &view.explorer {
+                        explorer.update(cx, |explorer, cx| explorer.set_ignored_dirs(ignored, cx));
+                    }
                 }
                 match result {
                     Ok(status) => {
