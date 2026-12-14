@@ -321,7 +321,7 @@ impl Render for ExplorerView {
                 let selected = view.tree.selected().map(Path::to_path_buf);
                 let root = view.tree.root().to_path_buf();
                 let marks = view.git_marks.clone();
-                let ignored_color = palette.fg_muted;
+                let ignored_color = crate::theme::ignored_color(cx);
                 // The folder that holds the selection, and its level: its guide stands out.
                 let holder = view.tree.selected().and_then(|selected| {
                     let depth = view
@@ -336,7 +336,7 @@ impl Render for ExplorerView {
                 range
                     .filter_map(|index| view.tree.rows().get(index).map(|row| (index, row)))
                     .map(|(index, row)| {
-                        // An entry Git ignores: its name and icon in `fg_muted` (#135).
+                        // An entry Git ignores: its name and icon in orange (#135, #148).
                         let tint = row.ignored.then_some(ignored_color);
                         let icon = match row.folder {
                             Some(open) => {
@@ -361,6 +361,7 @@ impl Render for ExplorerView {
                         let path = row.path.clone();
                         let folder = row.folder.is_some();
                         let mut item = TreeRow::new(("row", index), row.name.clone())
+                            .compact()
                             .depth(row.depth)
                             .selected(selected.as_deref() == Some(row.path.as_path()))
                             .neutral_selection(focused)

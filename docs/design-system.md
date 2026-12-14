@@ -159,7 +159,8 @@ take `danger`, `warning`, `info` and `fg_muted` in every theme, since they mean 
 
 - Git status letters (explorer and Git panel): `A` and `U` `success`, `D` `danger`, `R` `info`,
   anything else (`M`) `warning`. The file name takes the same color in the explorer.
-- Entries Git ignores (explorer): name and icon in `fg_muted`, with no Git letter. Everything inside an ignored folder takes it too.
+- Entries Git ignores (explorer): name and icon in IntelliJ's orange (`#d29a5c` dark, `#9a5510` light, `theme::ignored_color`), with no Git letter. Everything inside an ignored folder takes it too.
+- Explorer rows: telaio's compact `TreeRow`, 22 px high, 14 px per level, with a 13 px bold chevron in `fg_muted`.
 - Selected explorer row: `accent_subtle` background, `accent_text` text. Selected tab: `bg`
   background, `fg` text and a 2 px `accent` line on its top edge. Inactive tab: `fg_muted`.
 - Current editor line: `hover` background, its number in `fg_muted` (others `fg_subtle`).

@@ -12,9 +12,22 @@ pub mod syntax;
 // Re-exported for views (`cx.palette()`).
 pub use telaio_ui::{Palette, PaletteExt};
 
-use gpui_kit::App;
+use gpui_kit::component::*;
+use gpui_kit::{App, Hsla, rgb};
 
 use crate::state::settings::Settings;
+
+/// The color of the entries Git ignores in the explorer: IntelliJ's orange (#148), which tells
+/// them apart from the rest better than a gray. Not a palette token, since only the explorer uses
+/// it. Both pass 4.5:1 on the explorer's background and on a selected row.
+pub fn ignored_color(cx: &App) -> Hsla {
+    rgb(if cx.theme().is_dark() {
+        0xd29a5c
+    } else {
+        0x9a5510
+    })
+    .into()
+}
 
 /// Loads the ted Light/Dark theme family built from `settings`'s font choices and makes it the
 /// registry's default light and dark themes. Call once, after `gpui_kit::init`, before opening
