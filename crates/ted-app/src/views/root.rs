@@ -520,8 +520,8 @@ impl AppView {
         }
     }
 
-    /// Asks whether `folder` opens in a new window, in this one, or not at all (#147). The new
-    /// window is the suggested answer: it closes nothing.
+    /// Asks whether `folder` opens in this window, in a new one, or not at all (#147). This window
+    /// is the suggested answer, taken with Enter (#155).
     fn ask_where_to_open(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let name = launch::display_name(&folder);
         let current = self
@@ -539,8 +539,8 @@ impl AppView {
             ),
             vec![
                 Choice::new(t!("common.cancel"), ChoiceStyle::Secondary),
-                Choice::new(t!("open.where.this_window"), ChoiceStyle::Secondary),
-                Choice::new(t!("open.where.new_window"), ChoiceStyle::Primary),
+                Choice::new(t!("open.where.new_window"), ChoiceStyle::Secondary),
+                Choice::new(t!("open.where.this_window"), ChoiceStyle::Primary),
             ],
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -550,8 +550,8 @@ impl AppView {
                 // the shortcuts keep working whatever the answer.
                 window.focus(&this.focus_handle, cx);
                 match choice {
-                    Ok(1) => this.replace_with(Target::Folder(folder), window, cx),
-                    Ok(2) => {
+                    Ok(2) => this.replace_with(Target::Folder(folder), window, cx),
+                    Ok(1) => {
                         this.recents.add(&Target::Folder(folder.clone()));
                         recents::save(&this.recents);
                         spawn_window(Some(&folder));
