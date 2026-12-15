@@ -1464,7 +1464,13 @@ impl Render for AppView {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    this.resizing_explorer = false;
+                    if std::mem::take(&mut this.resizing_explorer) {
+                        let width = this.explorer_width.round();
+                        cx.background_spawn(async move {
+                            crate::state::window::save_explorer_width(width)
+                        })
+                        .detach();
+                    }
                     if std::mem::take(&mut this.resizing_markdown) {
                         cx.notify();
                     }

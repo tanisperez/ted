@@ -54,7 +54,34 @@ pub fn load() -> Option<WindowState> {
 /// Saves the window. Runs once, when it closes.
 pub fn save(state: &WindowState) {
     if let Some(base) = config_dir() {
-        write(&base, state);
+        write(&base, &closing(&base, state));
+    }
+}
+
+/// Saves the width of the left panel, when a drag of its edge ends (#162). Several windows of ted
+/// are several processes: saving the width only on close made the last window closed win, even
+/// one whose panel was never touched. Blocking I/O: call it off the main thread.
+pub fn save_explorer_width(width: f32) {
+    if let Some(base) = config_dir() {
+        write_explorer_width(&base, width);
+    }
+}
+
+fn write_explorer_width(base: &Path, width: f32) {
+    // With no saved window yet, the width is saved with the size when the window closes.
+    if let Some(mut state) = read(base) {
+        state.explorer_width = Some(width);
+        write(base, &state);
+    }
+}
+
+/// What a closing window saves: its own size, and the panel width saved last by any window
+/// ([`save_explorer_width`]), its own only when none was saved yet.
+fn closing(base: &Path, state: &WindowState) -> WindowState {
+    let saved_width = read(base).and_then(|saved| saved.explorer_width);
+    WindowState {
+        explorer_width: saved_width.or(state.explorer_width),
+        ..*state
     }
 }
 
@@ -114,6 +141,30 @@ mod tests {
         };
         write(dir.path(), &saved);
         assert_eq!(read(dir.path()), Some(saved));
+    }
+
+    #[test]
+    fn a_window_closing_keeps_the_panel_width_saved_by_a_drag() {
+        let dir = tempfile::tempdir().unwrap();
+        // Nothing saved yet: the drag waits for the close, which saves its own width.
+        write_explorer_width(dir.path(), 450.0);
+        assert_eq!(read(dir.path()), None);
+        let first = WindowState {
+            explorer_width: Some(320.0),
+            ..state(1100.0, 700.0)
+        };
+        write(dir.path(), &closing(dir.path(), &first));
+        assert_eq!(read(dir.path()).unwrap().explorer_width, Some(320.0));
+        // A window drags its panel to 450; another one, never touched, closes after it.
+        write_explorer_width(dir.path(), 450.0);
+        let other = WindowState {
+            explorer_width: Some(320.0),
+            ..state(1300.0, 800.0)
+        };
+        write(dir.path(), &closing(dir.path(), &other));
+        let saved = read(dir.path()).unwrap();
+        assert_eq!(saved.explorer_width, Some(450.0));
+        assert_eq!((saved.width, saved.height), (1300.0, 800.0));
     }
 
     #[test]
