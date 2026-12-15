@@ -92,7 +92,7 @@ impl RepoState {
 }
 
 /// The Git state of the window: availability, repository, and what the panel folds.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct GitState {
     /// Whether git can be used.
     pub availability: GitAvailability,
@@ -103,7 +103,8 @@ pub struct GitState {
     pub repo: RepoState,
     /// The panel's collapsed groups and folders, by [`ChangeRow::key`].
     pub collapsed: HashSet<String>,
-    /// Whether the panel lists files without their folders (its "Group by folder" button off).
+    /// Whether the panel lists files without their folders (its "Group by folder" button off),
+    /// the default since #156.
     pub flat: bool,
     /// The panel's rows, rebuilt when the status, the tree or a folding changes, never in render.
     pub rows: Arc<Vec<ChangeRow>>,
@@ -130,6 +131,25 @@ pub struct BranchList {
     pub branches: Vec<telaio_git::BranchInfo>,
     /// The local branches checked out last, most recent first.
     pub recent: Vec<String>,
+}
+
+impl Default for GitState {
+    fn default() -> Self {
+        Self {
+            availability: GitAvailability::default(),
+            detected_for: None,
+            repo: RepoState::default(),
+            collapsed: HashSet::new(),
+            flat: true,
+            rows: Arc::default(),
+            marks: Arc::default(),
+            ignored_dirs: Arc::default(),
+            selection: Default::default(),
+            commit: Default::default(),
+            sync: Default::default(),
+            branches: None,
+        }
+    }
 }
 
 impl GitState {
@@ -479,11 +499,15 @@ impl FolderNode {
                 folder.push_rows(group_key, &path, depth + 1, collapsed, rows);
             }
         }
+        // By name, then by folder: a flat list is alphabetical by what it shows (#156).
         let mut files: Vec<&FileInfo> = self.files.iter().collect();
-        files.sort_by(|a, b| name_order(&a.path, &b.path));
+        files.sort_by(|a, b| {
+            let (a_name, b_name) = (file_name(&a.path), file_name(&b.path));
+            natural_cmp(&a_name.to_lowercase(), &b_name.to_lowercase())
+                .then_with(|| name_order(&a.path, &b.path))
+        });
         for file in files {
-            let name = file.path.rsplit('/').next().unwrap_or(&file.path);
-            let label = name.to_string();
+            let label = file_name(&file.path).to_string();
             rows.push(ChangeRow {
                 key: format!("{group_key}:{}", file.path),
                 kind: ChangeRowKind::File {
@@ -501,6 +525,11 @@ impl FolderNode {
             });
         }
     }
+}
+
+/// The last component of a `/` separated path.
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
 }
 
 fn join(parent: &str, name: &str) -> String {
@@ -676,8 +705,29 @@ mod tests {
         let rows = change_rows(&status, "", &HashSet::new(), true, &Selection::default());
         assert_eq!(
             summary(&rows),
-            vec!["[x] changes(2)", "  [x] y.txt M", "  [x] x.txt M"]
+            vec!["[x] changes(2)", "  [x] x.txt M", "  [x] y.txt M"]
         );
+    }
+
+    #[test]
+    fn flat_sorts_by_name_then_folder() {
+        let status = status(vec![
+            entry("b/Main.rs", Change::Unmodified, Change::Modified),
+            entry("a/main.rs", Change::Unmodified, Change::Modified),
+            entry("z/build.rs", Change::Unmodified, Change::Modified),
+            entry("lib.rs", Change::Unmodified, Change::Modified),
+        ]);
+        let rows = change_rows(&status, "", &HashSet::new(), true, &Selection::default());
+        let paths: Vec<&str> = rows[1..].iter().map(|row| row.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            vec!["z/build.rs", "lib.rs", "a/main.rs", "b/Main.rs"]
+        );
+    }
+
+    #[test]
+    fn the_panel_starts_flat() {
+        assert!(GitState::default().flat);
     }
 
     #[test]
