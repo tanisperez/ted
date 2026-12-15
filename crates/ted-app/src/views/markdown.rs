@@ -20,6 +20,7 @@ use crate::theme::{Palette, PaletteExt};
 
 use super::markdown_preview::MarkdownPreview;
 use super::root::{AppView, DocumentView};
+use super::splitter::{splitter, splitter_line};
 use telaio_editor::views::editor::EditorView;
 
 /// Size of a toolbar button.
@@ -97,48 +98,51 @@ impl AppView {
                         .child(editor.clone()),
                 )
             })
+            // The room of the line; its handle comes after the preview, to be above both panes.
             .when(split, |row| {
-                row.child(self.render_split_divider(&palette, cx))
+                row.child(div().flex_none().h_full().w(px(1.0)))
             })
             .when(view.shows_preview(), |row| {
                 row.child(div().flex_1().min_w_0().h_full().child(preview.clone()))
+            })
+            .when(split, |row| {
+                row.child(self.render_split_divider(share, &palette, cx))
             })
             .child(render_toolbar(&preview, view, &palette, cx))
     }
 
     /// The line between the editor and the preview of the split view: drag it to share the
-    /// width, double click it for half and half (#102, design `ted 0.7.0`). At rest the 1 px border;
-    /// on hover and while dragged, 3 px of accent with the editor's share beside it.
-    fn render_split_divider(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    /// width, double click it for half and half (#102, design `ted 0.7.0`). The divider of every
+    /// splitter (#161), with the editor's share beside it while it is dragged.
+    fn render_split_divider(
+        &self,
+        share: f32,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let active = self.resizing_markdown;
-        let percent = (self.markdown_share * 100.0).round() as u32;
-        let (accent, border) = (palette.accent, palette.border);
-        div()
-            .id("markdown-split-divider")
-            .group("markdown-split-divider")
-            .relative()
-            .flex_none()
-            .h_full()
-            .w(px(7.0))
-            .mx(px(-3.0))
-            .flex()
-            .justify_center()
-            .cursor_col_resize()
+        let percent = (share * 100.0).round() as u32;
+        splitter_line(relative(share))
             .child(
-                div()
-                    .h_full()
-                    .w(px(if active { 3.0 } else { 1.0 }))
-                    .bg(if active { accent } else { border })
-                    .group_hover("markdown-split-divider", move |line| {
-                        line.w(px(3.0)).bg(accent)
+                splitter("markdown-split-divider", Axis::Horizontal).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                        if event.click_count >= 2 {
+                            this.markdown_share = 0.5;
+                        } else {
+                            this.resizing_markdown = true;
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
                     }),
+                ),
             )
             .when(active, |divider| {
                 divider.child(
                     div()
                         .absolute()
                         .top(relative(0.5))
-                        .left(px(-36.0))
+                        .right(px(8.0))
                         .px(px(6.0))
                         .py(px(2.0))
                         .rounded(px(5.0))
@@ -147,21 +151,10 @@ impl AppView {
                         .border_color(palette.border_strong)
                         .text_size(px(11.0))
                         .text_color(palette.fg_muted)
+                        .whitespace_nowrap()
                         .child(format!("{percent} %")),
                 )
             })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    if event.click_count >= 2 {
-                        this.markdown_share = 0.5;
-                    } else {
-                        this.resizing_markdown = true;
-                    }
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
     }
 
     /// `Ctrl+Shift+V`: the next view of the active Markdown document.

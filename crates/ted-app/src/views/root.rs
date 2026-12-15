@@ -37,9 +37,7 @@ use crate::state::recents::{self, Recents};
 use crate::state::settings::{Settings, SettingsCategory, Startup};
 use crate::state::tabs::Tabs;
 use crate::theme::PaletteExt;
-use crate::theme::metrics::{
-    EXPLORER_RESIZE_HANDLE, EXPLORER_WIDTH, EXPLORER_WIDTH_MAX, EXPLORER_WIDTH_MIN,
-};
+use crate::theme::metrics::{EXPLORER_WIDTH, EXPLORER_WIDTH_MAX, EXPLORER_WIDTH_MIN};
 use telaio_editor::state::editor::{EditorState, estimate_lines};
 use telaio_editor::state::syntax::Syntax;
 
@@ -48,6 +46,7 @@ use super::document_icons::DocumentIcons;
 use super::explorer::{ExplorerEvent, ExplorerView};
 use super::find_files::{OpenFindInFiles, OpenReplaceInFiles};
 use super::git::{CheckoutChoice, GitTasks, MenuContext, new_branch_menu};
+use super::splitter::{splitter, splitter_line};
 use telaio_editor::views::editor::{EditorEvent, EditorView};
 
 /// Files at least this big show their first [`HEAD_BYTES`] while the rest loads.
@@ -1233,20 +1232,16 @@ impl AppView {
 
     /// The invisible strip on the explorer's right edge that resizes it.
     fn render_resize_handle(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .id("explorer-resize")
-            .flex_none()
-            .h_full()
-            .w(px(EXPLORER_RESIZE_HANDLE))
-            .ml(px(-EXPLORER_RESIZE_HANDLE))
-            .cursor_col_resize()
-            .on_mouse_down(
+        // Over the panel's right border, with the divider of Postino (#161).
+        splitter_line(px(self.explorer_width - 1.0)).child(
+            splitter("explorer-resize", Axis::Horizontal).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.resizing_explorer = true;
                     cx.stop_propagation();
                 }),
-            )
+            ),
+        )
     }
 }
 
@@ -1315,9 +1310,12 @@ impl Render for AppView {
                             .border_color(palette.border)
                             .child(panel),
                     )
-                    .child(self.render_resize_handle(cx))
                 })
-                .child(content.min_w_0().h_full()),
+                .child(content.min_w_0().h_full())
+                // Last, so the handle is above both sides of the line it straddles.
+                .when(self.explorer_visible, |row| {
+                    row.relative().child(self.render_resize_handle(cx))
+                }),
             None => content,
         };
         v_flex()

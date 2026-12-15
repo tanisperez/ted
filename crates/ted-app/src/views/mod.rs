@@ -21,6 +21,7 @@ pub(crate) mod scrollbars;
 mod search;
 mod settings;
 mod settings_git;
+mod splitter;
 mod status_bar;
 mod tabs;
 mod title_bar;

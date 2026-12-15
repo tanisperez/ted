@@ -55,8 +55,6 @@ pub const EXPLORER_WIDTH: f32 = 320.0;
 pub const EXPLORER_WIDTH_MIN: f32 = 320.0;
 /// Widest the explorer panel can be dragged to.
 pub const EXPLORER_WIDTH_MAX: f32 = 520.0;
-/// Width of the invisible strip on the explorer's edge that resizes it.
-pub const EXPLORER_RESIZE_HANDLE: f32 = 4.0;
 /// Height of the explorer's header (the folder name and its buttons).
 pub const EXPLORER_HEADER_HEIGHT: f32 = 36.0;
 /// Side padding of the explorer's list.

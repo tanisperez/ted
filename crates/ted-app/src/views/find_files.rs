@@ -45,6 +45,7 @@ use telaio_text::{Buffer, SearchQuery};
 use telaio_ui::components::{CheckState, PrimaryButton, SecondaryButton, TriCheckbox};
 
 use super::explorer::file_icon;
+use super::splitter::{splitter, splitter_row};
 use crate::state::file_icon::file_kind;
 use crate::state::find_files::{
     Edges, FileResult, FindFiles, LineSpans, MAX_MATCHES, Part, Rect, Row, Scope, context_syntax,
@@ -1274,27 +1275,9 @@ impl Render for FindFilesView {
                 )
                 .track_scroll(&self.list_scroll)
                 .size_full();
-                // The divider: a band over the line between the list and the preview, drawn
-                // after both so it is on top.
-                let splitting = matches!(
-                    self.drag,
-                    Some(Drag {
-                        kind: DragKind::Split,
-                        ..
-                    })
-                );
-                let accent = palette.accent;
-                let divider = div()
-                    .id("find-files-divider")
-                    .group("find-files-divider")
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .top(px(list_rows_height - 3.0))
-                    .h(px(7.0))
-                    .occlude()
-                    .cursor(CursorStyle::ResizeUpDown)
-                    .on_mouse_down(
+                // The divider of every splitter (#161), on the list's bottom edge.
+                let divider = splitter_row(px(list_rows_height)).child(
+                    splitter("find-files-divider", Axis::Vertical).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, event: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
@@ -1304,17 +1287,8 @@ impl Render for FindFilesView {
                             }
                             cx.notify();
                         }),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .top(px(2.0))
-                            .h(px(2.0))
-                            .when(splitting, |line| line.bg(accent))
-                            .group_hover("find-files-divider", move |style| style.bg(accent)),
-                    );
+                    ),
+                );
                 v_flex()
                     .relative()
                     .child(
