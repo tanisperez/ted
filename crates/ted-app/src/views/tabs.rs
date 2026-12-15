@@ -16,11 +16,13 @@ use gpui_kit::component::menu::PopupMenu;
 use telaio_ui::components::{PathItems, TabMenuTarget, path_items, tab_close_items};
 
 use crate::actions::{CloseTab, CopyPath, NewFile, RevealInFileManager};
+use crate::state::file_icon::file_kind;
 use crate::state::launch::relative_path;
 use crate::state::launch::shorten_path;
 use crate::theme::PaletteExt;
 use crate::theme::metrics::{ICON_BUTTON_LG, RADIUS_SM};
 
+use super::explorer::file_icon;
 use super::root::{AppView, DocumentView};
 
 impl AppView {
@@ -30,6 +32,7 @@ impl AppView {
         let home = std::env::home_dir();
         let active = self.documents.active_index();
         let dirty_flags = self.dirty_flags(cx);
+        let palette = cx.palette();
         let reorder = weak.clone();
         let mut tabs = DocumentTabs::new("document-tabs")
             .selected_bounds(self.tab_bounds.clone())
@@ -58,13 +61,14 @@ impl AppView {
                 Some(path) => shorten_path(path, home.as_deref()),
                 None => name.clone(),
             };
-            let icon = match &document.view {
-                DocumentView::Diff(_) => IconName::GitCompare,
-                DocumentView::History(_) => IconName::GitGraph,
-                DocumentView::FindResults(_) => IconName::Search,
-                DocumentView::Preview(_) => IconName::Eye,
-                DocumentView::WhatsNew(_) => IconName::Sparkles,
-                _ => IconName::File,
+            // A file shows the icon and color the explorer gives it (#160).
+            let (icon, icon_color) = match &document.view {
+                DocumentView::Diff(_) => (IconName::GitCompare, palette.fg_subtle),
+                DocumentView::History(_) => (IconName::GitGraph, palette.fg_subtle),
+                DocumentView::FindResults(_) => (IconName::Search, palette.fg_subtle),
+                DocumentView::Preview(_) => (IconName::Eye, palette.fg_subtle),
+                DocumentView::WhatsNew(_) => (IconName::Sparkles, palette.fg_subtle),
+                _ => file_icon(file_kind(&name), &palette),
             };
             let mut tab = DocumentTab::new(name);
             if matches!(document.view, DocumentView::Preview(_)) {
@@ -72,6 +76,7 @@ impl AppView {
             }
             tabs = tabs.item(
                 tab.icon(icon)
+                    .icon_color(icon_color)
                     .dirty(dirty)
                     .selected(active == Some(index))
                     .tooltip(tooltip)
