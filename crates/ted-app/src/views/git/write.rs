@@ -122,6 +122,49 @@ impl AppView {
         self.open_document_view(DocumentView::Diff(diff), Some(title), window, cx);
     }
 
+    /// Shows the change of `repo_path` in commit `oid` in the diff tab, read only (`F4` from the
+    /// history, #169), opening the tab or reusing it.
+    pub(crate) fn open_commit_diff(
+        &mut self,
+        oid: String,
+        repo_path: String,
+        letter: char,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(repo) = self.git.repo().cloned() else {
+            return;
+        };
+        if let Some(index) = self
+            .documents
+            .position(|document| matches!(document.view, DocumentView::Diff(_)))
+        {
+            let unsaved: Vec<_> = self.documents.items()[index]
+                .saved_editor(cx)
+                .into_iter()
+                .collect();
+            self.confirm_discard(unsaved, window, cx, move |this, window, cx| {
+                if let Some(document) = this.documents.get_mut(index)
+                    && let DocumentView::Diff(diff) = &document.view
+                {
+                    let diff = diff.clone();
+                    let title = diff.update(cx, |diff, cx| {
+                        diff.show_commit(repo, oid, repo_path, letter, cx);
+                        diff.title()
+                    });
+                    document.title = Some(title);
+                }
+                this.activate_document(index, window, cx);
+                cx.notify();
+            });
+            return;
+        }
+        let app = cx.weak_entity();
+        let diff = cx.new(|cx| DiffView::for_commit(repo, oid, repo_path, letter, app, false, cx));
+        let title = diff.read(cx).title();
+        self.open_document_view(DocumentView::Diff(diff), Some(title), window, cx);
+    }
+
     /// Shows the history tab, opening it when needed.
     pub(crate) fn open_git_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((repo, status)) = self.git.status() else {
@@ -136,7 +179,8 @@ impl AppView {
             cx.notify();
             return;
         }
-        let history = cx.new(|cx| HistoryView::new(repo, head, window, cx));
+        let app = cx.weak_entity();
+        let history = cx.new(|cx| HistoryView::new(repo, head, app, window, cx));
         self.open_document_view(
             DocumentView::History(history),
             Some(HistoryView::title()),
@@ -162,7 +206,9 @@ impl AppView {
     /// Reads the diff tab's patch again, after a status change.
     pub(crate) fn reload_git_diff(&mut self, cx: &mut Context<Self>) {
         for document in self.documents.items() {
-            if let DocumentView::Diff(diff) = &document.view {
+            if let DocumentView::Diff(diff) = &document.view
+                && !diff.read(cx).is_commit()
+            {
                 diff.update(cx, |diff, cx| diff.reload(cx));
             }
         }

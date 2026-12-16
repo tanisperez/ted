@@ -90,8 +90,14 @@ struct Loaded {
 impl Loaded {
     /// Reads `repo_path`'s patch from `HEAD` to the work tree with the whole file as context,
     /// parses it and matches its blocks with the comparer's, which the commit selection uses.
-    fn read(repo: &Repo, repo_path: &str) -> Result<Self, GitError> {
-        let patch = repo.diff_full(repo_path, &DiffSource::HeadToWorkTree)?;
+    /// With `commit`, the file's change in that commit instead (#169): nothing to check nor to
+    /// compare side by side.
+    fn read(repo: &Repo, repo_path: &str, commit: Option<&str>) -> Result<Self, GitError> {
+        let source = match commit {
+            Some(oid) => DiffSource::Commit(oid.to_string()),
+            None => DiffSource::HeadToWorkTree,
+        };
+        let patch = repo.diff_full(repo_path, &source)?;
         let diff = parse_file_diff(&patch);
         let count = |kind: LineKind| diff.lines.iter().filter(|line| line.kind == kind).count();
         let (additions, deletions) = (count(LineKind::Added), count(LineKind::Removed));
@@ -122,7 +128,7 @@ impl Loaded {
             })
             .max()
             .unwrap_or(0);
-        let (keys, members) = if diff.binary {
+        let (keys, members) = if diff.binary || commit.is_some() {
             (Vec::new(), Vec::new())
         } else {
             selection_blocks(repo, repo_path, &diff)
@@ -132,7 +138,7 @@ impl Loaded {
             telaio_syntax::Language::detect(Path::new(repo_path)),
             HIGHLIGHT_MAX_BYTES,
         );
-        let sides = (!diff.binary).then(|| read_sides(repo, repo_path));
+        let sides = (!diff.binary && commit.is_none()).then(|| read_sides(repo, repo_path));
         Ok(Loaded {
             sides,
             marks: Arc::new(marks),
@@ -265,6 +271,11 @@ pub(crate) struct DiffView {
     checks: Option<Vec<bool>>,
     /// The block under the pointer, which shows its Revert.
     hovered: Option<usize>,
+    /// The commit whose change of the file it shows, read only (#169); `None` for the changes
+    /// not committed yet.
+    commit: Option<String>,
+    /// Whether it is the diff inside the history tab, where `F4` opens it in the diff tab.
+    embedded: bool,
 }
 
 impl DiffView {
@@ -276,7 +287,20 @@ impl DiffView {
         app: WeakEntity<AppView>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut view = DiffView {
+        let mut view = DiffView::blank(repo, repo_path, path, letter, app, cx);
+        view.reload(cx);
+        view
+    }
+
+    fn blank(
+        repo: Repo,
+        repo_path: String,
+        path: String,
+        letter: char,
+        app: WeakEntity<AppView>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        DiffView {
             repo,
             repo_path,
             path,
@@ -299,9 +323,55 @@ impl DiffView {
             comparer: None,
             checks: None,
             hovered: None,
-        };
+            commit: None,
+            embedded: false,
+        }
+    }
+
+    /// The change of `repo_path` in commit `oid`, read only (#169). `embedded` inside the history
+    /// tab.
+    pub(crate) fn for_commit(
+        repo: Repo,
+        oid: String,
+        repo_path: String,
+        letter: char,
+        app: WeakEntity<AppView>,
+        embedded: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut view = DiffView::blank(repo, repo_path.clone(), repo_path, letter, app, cx);
+        view.commit = Some(oid);
+        view.embedded = embedded;
+        view.focus_pending = !embedded;
         view.reload(cx);
         view
+    }
+
+    /// Whether it shows a commit's change, read only.
+    pub(crate) fn is_commit(&self) -> bool {
+        self.commit.is_some()
+    }
+
+    /// Shows another file of a commit, keeping the view.
+    pub(crate) fn show_commit(
+        &mut self,
+        repo: Repo,
+        oid: String,
+        repo_path: String,
+        letter: char,
+        cx: &mut Context<Self>,
+    ) {
+        if self.repo_path != repo_path || self.commit.as_deref() != Some(oid.as_str()) {
+            self.loaded = None;
+            self.scroll = UniformListScrollHandle::new();
+            self.text_scroll.set_offset(point(px(0.0), px(0.0)));
+        }
+        self.commit = Some(oid);
+        self.focus_pending = !self.embedded;
+        self.edge_hint = None;
+        self.path = repo_path.clone();
+        (self.repo, self.repo_path, self.letter) = (repo, repo_path, letter);
+        self.reload(cx);
     }
 
     /// Where the diff's keys act, for the root to focus when the tab is shown again.
@@ -337,7 +407,8 @@ impl DiffView {
 
     /// Whether the diff shows its two sides side by side now: the setting, in a wide enough tab.
     fn side_active(&self, cx: &App) -> bool {
-        self.area_width.get() >= SIDE_BY_SIDE_MIN_WIDTH
+        self.commit.is_none()
+            && self.area_width.get() >= SIDE_BY_SIDE_MIN_WIDTH
             && self
                 .app
                 .upgrade()
@@ -384,6 +455,10 @@ impl DiffView {
             self.scroll_pending = true;
             self.edge_hint = None;
             cx.notify();
+            return;
+        }
+        // A commit's file has no neighbours in the Git panel.
+        if self.commit.is_some() {
             return;
         }
         if self.edge_hint == Some(forward) {
@@ -521,6 +596,19 @@ impl DiffView {
 
     /// `F4` and Open file: the file in the editor, at the line of the current change.
     fn open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A commit's change: from the history, in the diff tab; in the diff tab, nowhere.
+        if let Some(oid) = self.commit.clone() {
+            if self.embedded {
+                let (app, repo_path, letter) =
+                    (self.app.clone(), self.repo_path.clone(), self.letter);
+                window.defer(cx, move |window, cx| {
+                    let _ = app.update(cx, |app, cx| {
+                        app.open_commit_diff(oid, repo_path, letter, window, cx)
+                    });
+                });
+            }
+            return;
+        }
         if self.letter == 'D' {
             return;
         }
@@ -544,7 +632,10 @@ impl DiffView {
     /// The tab's name: the file name.
     pub(crate) fn title(&self) -> String {
         let name = self.path.rsplit('/').next().unwrap_or(&self.path);
-        t!("git.diff.tab", name = name).into_owned()
+        match &self.commit {
+            Some(oid) => t!("git.diff.tab_commit", name = name, oid = short_oid(oid)).into_owned(),
+            None => t!("git.diff.tab", name = name).into_owned(),
+        }
     }
 
     /// Shows another file, keeping the tab.
@@ -556,7 +647,8 @@ impl DiffView {
         letter: char,
         cx: &mut Context<Self>,
     ) {
-        if self.repo_path != repo_path {
+        if self.repo_path != repo_path || self.commit.is_some() {
+            self.commit = None;
             self.loaded = None;
             self.comparer = None;
             self.checks = None;
@@ -574,12 +666,13 @@ impl DiffView {
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         let repo = self.repo.clone();
         let repo_path = self.repo_path.clone();
+        let commit = self.commit.clone();
         // A new file starts on its first block (or its last, from Shift+F7); a reload of the same
         // one keeps the current block.
         let fresh = self.loaded.is_none();
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = cx
-                .background_spawn(async move { Loaded::read(&repo, &repo_path) })
+                .background_spawn(async move { Loaded::read(&repo, &repo_path, commit.as_deref()) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.loaded = Some(result.map_err(|error| {
@@ -743,14 +836,37 @@ impl DiffView {
             _ => None,
         };
         let mono = cx.theme().mono_font_family.clone();
-        let full = header_fit(self.area_width.get()) == HeaderFit::Full;
+        // Inside the history the buttons are icons: the file's name needs the room.
+        let full = !self.embedded && header_fit(self.area_width.get()) == HeaderFit::Full;
         let navigation = summary
             .filter(|(_, _, blocks)| *blocks > 0)
             .map(|(_, _, blocks)| self.render_navigation(blocks, full, palette, cx));
-        let open_file = (self.letter != 'D').then(|| {
+        let read_only = self.commit.as_ref().map(|oid| {
+            div()
+                .flex_none()
+                .px(px(6.0))
+                .py(px(1.0))
+                .rounded(px(4.0))
+                .border_1()
+                .border_color(palette.border_strong)
+                .text_size(px(11.0))
+                .text_color(palette.fg_muted)
+                .whitespace_nowrap()
+                .child(t!("git.diff.commit_read_only", oid = short_oid(oid)).into_owned())
+        });
+        let shows_open = match &self.commit {
+            Some(_) => self.embedded,
+            None => self.letter != 'D',
+        };
+        let open_label = if self.commit.is_some() {
+            t!("git.diff.open_tab")
+        } else {
+            t!("git.diff.open_file")
+        };
+        let open_file = shows_open.then(|| {
             let open = cx.listener(|view, _: &ClickEvent, window, cx| view.open_file(window, cx));
             if full {
-                SecondaryButton::new("diff-open-file", t!("git.diff.open_file"))
+                SecondaryButton::new("diff-open-file", open_label.clone())
                     .icon(Icon::new(IconName::FileText))
                     .key_hint("F4")
                     .on_click(open)
@@ -761,11 +877,7 @@ impl DiffView {
                     .size(px(28.0))
                     .rounded(px(7.0))
                     .icon(Icon::new(IconName::FileText).size(px(13.0)))
-                    .tooltip_with_action(
-                        t!("git.diff.open_file"),
-                        &OpenDiffFile,
-                        Some(DIFF_KEY_CONTEXT),
-                    )
+                    .tooltip_with_action(open_label.clone(), &OpenDiffFile, Some(DIFF_KEY_CONTEXT))
                     .on_click(open)
                     .into_any_element()
             }
@@ -836,6 +948,7 @@ impl DiffView {
                     .whitespace_nowrap()
             }))
             .children(self.render_commit_checks(palette, cx))
+            .children(read_only)
             .child(div().flex_1())
             .children(self.render_layout_toggle(palette, cx))
             .children(navigation)
@@ -849,7 +962,8 @@ impl DiffView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if self.area_width.get() < SIDE_BY_SIDE_MIN_WIDTH
+        if self.commit.is_some()
+            || self.area_width.get() < SIDE_BY_SIDE_MIN_WIDTH
             || !matches!(&self.loaded, Some(Ok(loaded)) if !loaded.diff.lines.is_empty())
         {
             return None;
@@ -1104,6 +1218,7 @@ impl DiffView {
                                     })
                                 });
                                 let actions = block
+                                    .filter(|_| view.commit.is_none())
                                     .filter(|block| {
                                         view.hovered == Some(*block) || view.current == *block
                                     })
@@ -1397,7 +1512,7 @@ impl DiffView {
         let Some(Ok(loaded)) = &mut self.loaded else {
             return;
         };
-        if !wanted || loaded.diff.binary {
+        if !wanted || loaded.diff.binary || self.commit.is_some() {
             return;
         }
         let Some((index, work)) = loaded.sides.take() else {
@@ -1538,6 +1653,9 @@ impl DiffView {
         let (Some(Ok(loaded)), Some(app)) = (&self.loaded, self.app.upgrade()) else {
             return;
         };
+        if self.commit.is_some() {
+            return;
+        }
         let keys = loaded.keys.clone();
         let (path, untracked) = (self.repo_path.clone(), self.letter == 'U');
         let view = cx.entity().downgrade();
@@ -1623,6 +1741,11 @@ impl DiffView {
         }
         div().flex_1().min_h_0().child(comparer).into_any_element()
     }
+}
+
+/// The short form of a commit id, as the log shows it.
+pub(crate) fn short_oid(oid: &str) -> &str {
+    oid.get(..7).unwrap_or(oid)
 }
 
 #[cfg(test)]

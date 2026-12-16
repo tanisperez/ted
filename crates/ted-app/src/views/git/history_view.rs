@@ -1,9 +1,14 @@
-//! The history tab: the commit log of the repository with its graph, a search box, and the
-//! detail of the selected commit with its files. The log is read in pages of [`PAGE`] commits on
+//! The history tab, as IntelliJ's Log (#169, option B of the design `ted 1.4.0`): the commit log
+//! of the repository with its graph and a search box on top, the files of the selected commit at
+//! the bottom left and the diff of the selected file at the bottom right, read only (a
+//! [`DiffView`] of the commit). The line between the log and the bottom drags. `Up` and `Down`
+//! move through the commits, `F4` opens the file's diff in the diff tab. The log is read in pages of [`PAGE`] commits on
 //! the background executor as the list scrolls, and laid out with telaio-git's `GraphLayout`
 //! (lanes in `--topo-order`). The rows are a `uniform_list`, so a long history costs only the
 //! rows on screen. There is one history tab, opened from the Git panel's header.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,8 +28,11 @@ use telaio_ui::components::{EmptyState, text_field};
 use crate::state::git_branches::relative_time;
 use crate::state::locale::plural;
 use crate::theme::{Palette, PaletteExt};
+use crate::views::root::AppView;
 
 use super::super::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
+use super::super::splitter::{splitter, splitter_row};
+use super::diff_view::{DiffView, short_oid};
 use super::letter_color;
 
 /// How many commits one page of the log holds.
@@ -51,8 +59,14 @@ const AUTHOR_WIDTH: f32 = 110.0;
 const DATE_WIDTH: f32 = 96.0;
 /// Width of the commit id column.
 const OID_WIDTH: f32 = 64.0;
-/// Width of the detail panel.
-const DETAIL_WIDTH: f32 = 320.0;
+/// Width of the files of the selected commit.
+const FILES_WIDTH: f32 = 300.0;
+/// Height of a file of the selected commit.
+const FILE_HEIGHT: f32 = 26.0;
+/// The share of the height the log takes at first, and its bounds when dragged.
+const LOG_SHARE: f32 = 0.45;
+const LOG_SHARE_MIN: f32 = 0.15;
+const LOG_SHARE_MAX: f32 = 0.85;
 /// Height of the toolbar.
 const TOOLBAR_HEIGHT: f32 = 44.0;
 /// How many colors the graph cycles through.
@@ -91,8 +105,21 @@ pub(crate) struct HistoryView {
     head: Option<String>,
     error: Option<String>,
     scroll: UniformListScrollHandle,
-    /// The scroll of the detail panel.
-    detail_scroll: ScrollHandle,
+    /// The scroll of the files of the selected commit.
+    files_scroll: ScrollHandle,
+    /// The selected file of the selected commit, an index in its files.
+    selected_file: Option<usize>,
+    /// The diff of the selected file, made with the first one.
+    diff: Option<Entity<DiffView>>,
+    app: WeakEntity<AppView>,
+    /// The share of the body's height the log takes.
+    log_share: f32,
+    /// Whether the line between the log and the bottom is being dragged.
+    resizing: bool,
+    /// The body's bounds in the last frame, for the drag.
+    body_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Where `Up`, `Down` and `F4` act: the log.
+    focus: FocusHandle,
     _subscription: Subscription,
 }
 
@@ -100,6 +127,7 @@ impl HistoryView {
     pub(crate) fn new(
         repo: Repo,
         head: Option<String>,
+        app: WeakEntity<AppView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -127,7 +155,14 @@ impl HistoryView {
             head,
             error: None,
             scroll: UniformListScrollHandle::new(),
-            detail_scroll: ScrollHandle::new(),
+            files_scroll: ScrollHandle::new(),
+            selected_file: None,
+            diff: None,
+            app,
+            log_share: LOG_SHARE,
+            resizing: false,
+            body_bounds: Rc::default(),
+            focus: cx.focus_handle(),
             _subscription: subscription,
         };
         view.restart(cx);
@@ -196,7 +231,16 @@ impl HistoryView {
                 }
                 view.page = None;
                 match result {
-                    Ok(commits) => view.add_page(commits),
+                    Ok(commits) => {
+                        view.add_page(commits);
+                        // The newest commit, selected at once as IntelliJ does.
+                        if view.selected.is_none()
+                            && let Some(first) = view.commits.first()
+                        {
+                            let oid = first.oid.clone();
+                            view.select(oid, cx);
+                        }
+                    }
                     Err(error) => {
                         log::warn!("reading the log failed: {error}");
                         view.error = Some(error.to_string());
@@ -228,6 +272,7 @@ impl HistoryView {
         }
         self.selected = Some(oid.clone());
         self.detail = None;
+        self.selected_file = None;
         let repo = self.repo.clone();
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let reading = oid.clone();
@@ -243,10 +288,68 @@ impl HistoryView {
                         .map(Arc::new)
                         .map_err(|error: GitError| error.to_string()),
                 );
+                view.select_file(0, cx);
                 cx.notify();
             });
         }));
         cx.notify();
+    }
+
+    /// Shows file `index` of the selected commit in the diff.
+    fn select_file(&mut self, index: usize, cx: &mut Context<Self>) {
+        let (Some(oid), Some(Ok(detail))) = (self.selected.clone(), &self.detail) else {
+            return;
+        };
+        let Some(file) = detail.files.get(index) else {
+            return;
+        };
+        self.selected_file = Some(index);
+        let (repo, path, letter) = (self.repo.clone(), file.path.clone(), file.letter);
+        match &self.diff {
+            Some(diff) => diff.update(cx, |diff, cx| diff.show_commit(repo, oid, path, letter, cx)),
+            None => {
+                let app = self.app.clone();
+                self.diff =
+                    Some(cx.new(|cx| DiffView::for_commit(repo, oid, path, letter, app, true, cx)));
+            }
+        }
+        cx.notify();
+    }
+
+    /// `Up` and `Down`: the previous or next commit of the log.
+    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let at = self
+            .selected
+            .as_ref()
+            .and_then(|oid| self.commits.iter().position(|commit| &commit.oid == oid));
+        let next = match at {
+            None => 0,
+            Some(at) if forward => (at + 1).min(self.commits.len().saturating_sub(1)),
+            Some(at) => at.saturating_sub(1),
+        };
+        if let Some(commit) = self.commits.get(next) {
+            let oid = commit.oid.clone();
+            self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
+            self.select(oid, cx);
+        }
+    }
+
+    /// `F4`: the selected file's diff in the diff tab.
+    fn open_in_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(oid), Some(Ok(detail)), Some(index)) =
+            (self.selected.clone(), &self.detail, self.selected_file)
+        else {
+            return;
+        };
+        let Some(file) = detail.files.get(index) else {
+            return;
+        };
+        let (path, letter, app) = (file.path.clone(), file.letter, self.app.clone());
+        window.defer(cx, move |window, cx| {
+            let _ = app.update(cx, |app, cx| {
+                app.open_commit_diff(oid, path, letter, window, cx)
+            });
+        });
     }
 
     /// The width of the graph column.
@@ -281,56 +384,37 @@ impl HistoryView {
             )
     }
 
-    fn render_detail(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.selected.as_ref()?;
+    /// The files of the selected commit: a list with the status letter, the name, the folder in
+    /// gray and the counts, under "3 files · a1f3c9e".
+    fn render_files(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let body = match &self.detail {
             None => div().into_any_element(),
             Some(Err(error)) => div()
+                .p(px(12.0))
+                .text_size(px(12.0))
                 .text_color(palette.danger)
                 .child(error.clone())
                 .into_any_element(),
             Some(Ok(detail)) => {
                 let mono = cx.theme().mono_font_family.clone();
-                let now = now_seconds();
                 v_flex()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .whitespace_normal()
-                            .child(detail.message.clone()),
-                    )
-                    .child(
-                        v_flex()
-                            .gap(px(2.0))
-                            .text_size(px(12.0))
-                            .text_color(palette.fg_muted)
-                            .child(format!("{} <{}>", detail.author_name, detail.author_email))
-                            .child(relative_time(detail.date, now))
-                            .child(
-                                div()
-                                    .font_family(mono.clone())
-                                    .text_color(palette.fg_subtle)
-                                    .child(detail.oid.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .pt(px(6.0))
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(palette.fg_subtle)
-                            .child(plural("git.log.files", detail.files.len())),
-                    )
-                    .children(detail.files.iter().map(|file| {
-                        let counts = if file.binary {
-                            "bin".to_string()
-                        } else {
-                            format!("+{} \u{2212}{}", file.additions, file.deletions)
+                    .children(detail.files.iter().enumerate().map(|(index, file)| {
+                        let (folder, name) = match file.path.rsplit_once('/') {
+                            Some((folder, name)) => (format!("{folder}/"), name.to_string()),
+                            None => (String::new(), file.path.clone()),
                         };
+                        let selected = self.selected_file == Some(index);
+                        let hover = palette.hover;
                         h_flex()
+                            .id(("history-file", index))
+                            .h(px(FILE_HEIGHT))
+                            .px(px(10.0))
                             .gap(px(8.0))
-                            .text_size(px(12.0))
+                            .items_center()
+                            .text_size(px(12.5))
+                            .cursor_pointer()
+                            .when(selected, |row| row.bg(palette.list_active))
+                            .when(!selected, |row| row.hover(move |style| style.bg(hover)))
                             .child(
                                 div()
                                     .flex_none()
@@ -340,43 +424,91 @@ impl HistoryView {
                                     .text_color(letter_color(file.letter, palette))
                                     .child(file.letter.to_string()),
                             )
-                            .child(div().flex_1().min_w_0().truncate().child(file.path.clone()))
+                            .child(div().flex_none().max_w(px(170.0)).truncate().child(name))
                             .child(
                                 div()
-                                    .flex_none()
-                                    .font_family(mono.clone())
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
                                     .text_color(palette.fg_subtle)
-                                    .child(counts),
+                                    .child(folder),
+                            )
+                            .child(render_counts(file, palette, mono.clone()))
+                            .on_click(
+                                cx.listener(move |view, _, _, cx| view.select_file(index, cx)),
                             )
                     }))
                     .into_any_element()
             }
         };
-        Some(
-            div()
-                .relative()
-                .flex_none()
-                .w(px(DETAIL_WIDTH))
-                .h_full()
-                .border_l_1()
-                .border_color(palette.border)
-                .bg(palette.surface)
-                .child(
-                    div()
-                        .id("history-detail")
-                        .size_full()
-                        .p(px(14.0))
-                        .overflow_y_scroll()
-                        .track_scroll(&self.detail_scroll)
-                        .child(body),
-                )
-                .child(scrollbar_overlay(
-                    &self.detail_scroll,
-                    ScrollbarAxis::Vertical,
-                    "history-detail-scrollbar",
-                    palette,
-                ))
-                .into_any_element(),
+        let header = match (&self.detail, &self.selected) {
+            (Some(Ok(detail)), Some(oid)) => format!(
+                "{} \u{b7} {}",
+                plural("git.log.files", detail.files.len()),
+                short_oid(oid)
+            ),
+            _ => String::new(),
+        };
+        v_flex()
+            .flex_none()
+            .w(px(FILES_WIDTH))
+            .h_full()
+            .border_r_1()
+            .border_color(palette.border)
+            .bg(palette.surface)
+            .child(
+                div()
+                    .flex_none()
+                    .h(px(30.0))
+                    .px(px(10.0))
+                    .flex()
+                    .items_center()
+                    .border_b_1()
+                    .border_color(palette.border)
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.fg_subtle)
+                    .child(header),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("history-files")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.files_scroll)
+                            .child(body),
+                    )
+                    .child(scrollbar_overlay(
+                        &self.files_scroll,
+                        ScrollbarAxis::Vertical,
+                        "history-files-scrollbar",
+                        palette,
+                    )),
+            )
+            .into_any_element()
+    }
+
+    /// The line between the log and the bottom: drag it to share the height, double click it
+    /// for the first share.
+    fn render_divider(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        splitter_row(relative(self.log_share)).child(
+            splitter("history-split", Axis::Vertical).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                    if event.click_count >= 2 {
+                        view.log_share = LOG_SHARE;
+                    } else {
+                        view.resizing = true;
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            ),
         )
     }
 }
@@ -449,18 +581,74 @@ impl Render for HistoryView {
                 ))
                 .into_any_element()
         };
+        let bounds = self.body_bounds.clone();
+        let diff = match &self.diff {
+            Some(diff) if self.selected_file.is_some() => {
+                div().flex_1().min_w_0().h_full().child(diff.clone())
+            }
+            _ => div().flex_1().min_w_0().h_full(),
+        };
+        let bottom = h_flex()
+            .flex_1()
+            .min_h_0()
+            .border_t_1()
+            .border_color(palette.border)
+            .child(self.render_files(&palette, cx))
+            .child(diff);
+        let body = v_flex()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(
+                canvas(move |area, _, _| bounds.set(Some(area)), |_, _, _, _| {})
+                    .absolute()
+                    .inset_0(),
+            )
+            .child(
+                v_flex()
+                    .id("history-log")
+                    .flex_none()
+                    .h(relative(self.log_share))
+                    .min_h_0()
+                    .track_focus(&self.focus)
+                    .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                        match event.keystroke.key.as_str() {
+                            "up" => view.step(false, cx),
+                            "down" => view.step(true, cx),
+                            "f4" => view.open_in_tab(window, cx),
+                            _ => return,
+                        }
+                        cx.stop_propagation();
+                    }))
+                    .child(list),
+            )
+            .child(bottom)
+            .child(self.render_divider(cx))
+            .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
+                if view.resizing
+                    && let Some(bounds) = view.body_bounds.get()
+                    && bounds.size.height > px(0.0)
+                {
+                    let share = f32::from(event.position.y - bounds.origin.y)
+                        / f32::from(bounds.size.height);
+                    view.log_share = share.clamp(LOG_SHARE_MIN, LOG_SHARE_MAX);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|view, _, _, cx| {
+                    if std::mem::take(&mut view.resizing) {
+                        cx.notify();
+                    }
+                }),
+            );
         v_flex()
             .id("history-view")
             .size_full()
             .bg(palette.bg)
             .child(self.render_toolbar(&palette, cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(v_flex().flex_1().min_w_0().h_full().child(list))
-                    .children(self.render_detail(&palette, cx)),
-            )
+            .child(body)
     }
 }
 
@@ -583,8 +771,37 @@ fn render_row(
                 .text_color(palette.fg_subtle)
                 .child(commit.short.clone()),
         )
-        .on_click(cx.listener(move |view, _, _, cx| view.select(oid.clone(), cx)))
+        .on_click(cx.listener(move |view, _, window, cx| {
+            view.focus.focus(window, cx);
+            view.select(oid.clone(), cx);
+        }))
         .into_any_element()
+}
+
+/// "+6 −3", or "bin" for a binary file.
+fn render_counts(file: &telaio_git::CommitFile, palette: &Palette, mono: SharedString) -> Div {
+    let row = h_flex()
+        .flex_none()
+        .gap(px(4.0))
+        .font_family(mono)
+        .text_size(px(11.5));
+    if file.binary {
+        return row.text_color(palette.fg_subtle).child("bin");
+    }
+    row.when(file.additions > 0, |row| {
+        row.child(
+            div()
+                .text_color(palette.success)
+                .child(format!("+{}", file.additions)),
+        )
+    })
+    .when(file.deletions > 0, |row| {
+        row.child(
+            div()
+                .text_color(palette.danger)
+                .child(format!("\u{2212}{}", file.deletions)),
+        )
+    })
 }
 
 /// Paints the lanes of `row` and its dot inside `bounds` (one row of the list). Lines are 2 px
