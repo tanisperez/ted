@@ -853,6 +853,7 @@ impl AppView {
                 EditorEvent::VimCommand(command) => this.vim_command(editor, *command, window, cx),
                 EditorEvent::VimChanged => cx.notify(),
                 EditorEvent::Changed => {}
+                EditorEvent::FollowLink { .. } => {}
             },
         )
     }
