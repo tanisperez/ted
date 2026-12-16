@@ -1,7 +1,7 @@
 //! The diff tab: what changed in one file, from the last commit to the file on disk, as one
 //! column with the line numbers of both sides, the added lines in green and the removed ones in
-//! red, the changed words emphasized. Each block of changes has Stage (or Unstage) and Revert. The
-//! patch is read with the whole file as context and parsed (`telaio_git::parse_file_diff`) on the
+//! red, the changed words emphasized. Each block of changes has a check, whether it goes into the
+//! next commit (the selection of #151, as the comparer's checks), and Revert. The patch is read with the whole file as context and parsed (`telaio_git::parse_file_diff`) on the
 //! background executor; the rows are a `uniform_list`, so a long file costs only the rows on
 //! screen. Long lines scroll sideways under the line numbers and the block's buttons, which stay
 //! in place. There is one diff tab: opening another file's diff reuses it.
@@ -22,7 +22,7 @@ use rust_i18n::t;
 use telaio_diff::{CompareEvent, CompareLabels, CompareView, SideLabel, WorkSide};
 use telaio_editor::SyntaxColors;
 use telaio_git::{
-    ApplyTarget, DiffSource, FileDiff, FileVersion, GitError, LineKind, Repo, block_applies,
+    ApplyTarget, ChangeBlock, DiffSource, FileDiff, FileVersion, GitError, LineKind, Repo,
     block_patch, parse_file_diff,
 };
 use telaio_ui::components::{
@@ -30,7 +30,7 @@ use telaio_ui::components::{
     TriCheckbox, open_confirm_dialog,
 };
 
-use crate::actions::{NextDiffChange, OpenDiffFile, PreviousDiffChange};
+use crate::actions::{NextDiffChange, OpenDiffFile, PreviousDiffChange, ToggleDiffCheck};
 use crate::state::git_diff::{
     HeaderFit, LineSpans, block_at_row, block_new_line, diff_syntax, expand_tabs, header_fit,
     segments,
@@ -42,9 +42,8 @@ use super::super::root::AppView;
 use super::super::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
 use super::letter_color;
 
-/// Above this many change blocks the buttons are left out: checking each block against the index
-/// costs one git run.
-const MAX_BLOCK_ACTIONS: usize = 200;
+/// Width of the column of the checks, left of the line numbers, where the current block's bar is.
+const CHECK_WIDTH: f32 = 22.0;
 /// Width of each line number column.
 const NUMBER_WIDTH: f32 = 52.0;
 /// Width of the column with the sign of a line.
@@ -67,25 +66,17 @@ const MINIMAP_MIN_MARK: f32 = 2.0;
 /// big response body in Postino.
 const HIGHLIGHT_MAX_BYTES: usize = 4 * 1024 * 1024;
 
-/// Whether a block of the diff is in the index already.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BlockStage {
-    /// Not staged: Stage applies it to the index.
-    Unstaged,
-    /// Staged: Unstage takes it back out.
-    Staged,
-    /// Partly staged: only Revert is offered.
-    Mixed,
-}
-
 /// A patch read and parsed.
 struct Loaded {
     diff: Arc<FileDiff>,
     patch: Arc<str>,
     /// The columns of the longest line, as drawn (tabs are four columns).
     longest: usize,
-    /// Per change block, whether it is staged; `None` without buttons.
-    stages: Vec<Option<BlockStage>>,
+    /// The keys of the comparer's blocks of the same texts (`telaio_diff::state::block_keys`),
+    /// which the commit selection is kept by.
+    keys: Arc<Vec<u64>>,
+    /// Per change block of the patch, the comparer's blocks it covers: usually one.
+    members: Arc<Vec<Vec<usize>>>,
     /// The changed rows for the minimap: first row, how many, removed or added.
     marks: Arc<Vec<(usize, usize, LineKind)>>,
     /// Per line, its syntax spans; empty without a grammar.
@@ -98,7 +89,7 @@ struct Loaded {
 
 impl Loaded {
     /// Reads `repo_path`'s patch from `HEAD` to the work tree with the whole file as context,
-    /// parses it and finds out whether each change block is staged.
+    /// parses it and matches its blocks with the comparer's, which the commit selection uses.
     fn read(repo: &Repo, repo_path: &str) -> Result<Self, GitError> {
         let patch = repo.diff_full(repo_path, &DiffSource::HeadToWorkTree)?;
         let diff = parse_file_diff(&patch);
@@ -131,24 +122,11 @@ impl Loaded {
             })
             .max()
             .unwrap_or(0);
-        let with_actions = diff.blocks.len() <= MAX_BLOCK_ACTIONS;
-        // The index once, instead of one or two `git apply --check` per block (Postino #285).
-        let index = with_actions
-            .then(|| repo.file_at(repo_path, &FileVersion::Index).ok().flatten())
-            .flatten();
-        let stages = (0..diff.blocks.len())
-            .map(|block| {
-                if !with_actions {
-                    return None;
-                }
-                index
-                    .as_deref()
-                    .and_then(|index| stage_in_index(&patch, &diff, block, index))
-                    .or_else(|| {
-                        block_patch(&patch, &diff, block).map(|hunk| block_stage(repo, &hunk))
-                    })
-            })
-            .collect();
+        let (keys, members) = if diff.binary {
+            (Vec::new(), Vec::new())
+        } else {
+            selection_blocks(repo, repo_path, &diff)
+        };
         let syntax = diff_syntax(
             &diff,
             telaio_syntax::Language::detect(Path::new(repo_path)),
@@ -162,7 +140,8 @@ impl Loaded {
             diff: Arc::new(diff),
             patch: patch.into(),
             longest,
-            stages,
+            keys: Arc::new(keys),
+            members: Arc::new(members),
             additions,
             deletions,
         })
@@ -196,34 +175,47 @@ fn read_sides(repo: &Repo, repo_path: &str) -> (String, Option<WorkSide>) {
     (head, work)
 }
 
-/// [`block_stage`] worked out from the `index` text instead of git, `None` when
-/// [`block_applies`] cannot tell.
-fn stage_in_index(patch: &str, diff: &FileDiff, block: usize, index: &str) -> Option<BlockStage> {
-    if block_applies(patch, diff, block, index, false)? {
-        return Some(BlockStage::Unstaged);
-    }
-    Some(if block_applies(patch, diff, block, index, true)? {
-        BlockStage::Staged
-    } else {
-        BlockStage::Mixed
-    })
+/// The keys of the blocks the commit selection knows for `repo_path` (`HEAD` against the file on
+/// disk, found as the comparer and the commit find them, #151), and for each block of `diff` the
+/// ones it covers.
+fn selection_blocks(repo: &Repo, repo_path: &str, diff: &FileDiff) -> (Vec<u64>, Vec<Vec<usize>>) {
+    let head = repo
+        .file_at(repo_path, &FileVersion::Head)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let disk = std::fs::read_to_string(repo.root().join(repo_path)).unwrap_or_default();
+    let blocks = telaio_diff::state::blocks(&head, &disk);
+    let keys = telaio_diff::state::block_keys(&head, &disk, &blocks);
+    let members = diff
+        .blocks
+        .iter()
+        .map(|block| covered(block, &blocks))
+        .collect();
+    (keys, members)
 }
 
-/// Whether `block` (from HEAD to the work tree) is in the index: it applies to the index forward
-/// when it is not, backward when it is.
-fn block_stage(repo: &Repo, block: &str) -> BlockStage {
-    if repo
-        .can_apply(block, ApplyTarget::Index, false)
-        .unwrap_or(false)
-    {
-        BlockStage::Unstaged
-    } else if repo
-        .can_apply(block, ApplyTarget::Index, true)
-        .unwrap_or(false)
-    {
-        BlockStage::Staged
+/// The comparer's blocks a block of the patch covers: those whose lines meet its lines on both
+/// sides.
+fn covered(block: &ChangeBlock, blocks: &[telaio_diff::Block]) -> Vec<usize> {
+    let old_start = (block.old_start as usize).saturating_sub(1);
+    let new_start = (block.new_start as usize).saturating_sub(1);
+    let old = old_start..old_start + block.removed;
+    let new = new_start..new_start + block.added;
+    blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, other)| meets(&old, &other.left) && meets(&new, &other.right))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// Whether two line ranges share a line, or an empty one sits inside or at the edge of the other.
+fn meets(a: &std::ops::Range<usize>, b: &std::ops::Range<usize>) -> bool {
+    if a.is_empty() || b.is_empty() {
+        (b.start..=b.end).contains(&a.start) || (a.start..=a.end).contains(&b.start)
     } else {
-        BlockStage::Mixed
+        a.start < b.end && b.start < a.end
     }
 }
 
@@ -268,6 +260,11 @@ pub(crate) struct DiffView {
     /// The side by side comparer (telaio's), built once the files are read while the setting is
     /// on (#144).
     pub(crate) comparer: Option<Entity<CompareView>>,
+    /// In one column, the check of each of the comparer's blocks of the file (see
+    /// [`Loaded::keys`]), from the selection; `None` until it is asked.
+    checks: Option<Vec<bool>>,
+    /// The block under the pointer, which shows its Revert.
+    hovered: Option<usize>,
 }
 
 impl DiffView {
@@ -300,6 +297,8 @@ impl DiffView {
             area_width: Rc::new(Cell::new(f32::MAX)),
             minimap_bounds: Rc::default(),
             comparer: None,
+            checks: None,
+            hovered: None,
         };
         view.reload(cx);
         view
@@ -560,6 +559,8 @@ impl DiffView {
         if self.repo_path != repo_path {
             self.loaded = None;
             self.comparer = None;
+            self.checks = None;
+            self.hovered = None;
             self.scroll = UniformListScrollHandle::new();
             self.text_scroll.set_offset(point(px(0.0), px(0.0)));
         }
@@ -586,6 +587,7 @@ impl DiffView {
                     error.to_string()
                 }));
                 view.update_comparer(cx);
+                view.sync_checks(cx);
                 let count = view.block_count(cx);
                 if fresh {
                     let last = std::mem::take(&mut view.land_last);
@@ -604,39 +606,88 @@ impl DiffView {
         }));
     }
 
-    /// The patch of change block `index` and whether it is staged.
-    fn block(&self, index: usize) -> Option<(Repo, String, Option<BlockStage>)> {
+    /// The patch of change block `index`.
+    fn block(&self, index: usize) -> Option<(Repo, String)> {
         let Some(Ok(loaded)) = &self.loaded else {
             return None;
         };
         let patch = block_patch(&loaded.patch, &loaded.diff, index)?;
-        let stage = loaded.stages.get(index).copied().flatten();
-        Some((self.repo.clone(), patch, stage))
+        Some((self.repo.clone(), patch))
     }
 
-    /// Stages change block `index`, or unstages it when `reverse`.
-    fn stage_block(&mut self, index: usize, reverse: bool, window: &mut Window, cx: &mut App) {
-        let Some((repo, block, _)) = self.block(index) else {
-            return;
+    /// The check of change block `block` in one column: on when every block of the selection it
+    /// covers is checked, mixed when some are. `None` without checks.
+    fn block_check(&self, block: usize) -> Option<CheckState> {
+        let (Some(Ok(loaded)), Some(checks)) = (&self.loaded, &self.checks) else {
+            return None;
         };
-        let _ = self.app.update(cx, |app, cx| {
-            app.run_git_write(window, cx, move || {
-                repo.apply(&block, ApplyTarget::Index, reverse)
-            });
-        });
-    }
-
-    /// Puts change block `index` back as it was in the last commit, in the work tree and, when it
-    /// is staged, in the index too. Asks first when the setting says so.
-    fn revert_block(&mut self, index: usize, window: &mut Window, cx: &mut App) {
-        let Some((repo, block, stage)) = self.block(index) else {
-            return;
-        };
-        let target = if stage == Some(BlockStage::Staged) {
-            ApplyTarget::Both
+        let members = loaded
+            .members
+            .get(block)
+            .filter(|members| !members.is_empty())?;
+        let on = members
+            .iter()
+            .filter(|member| checks.get(**member).copied().unwrap_or(false))
+            .count();
+        Some(if on == members.len() {
+            CheckState::Checked
+        } else if on == 0 {
+            CheckState::Unchecked
         } else {
-            ApplyTarget::WorkTree
+            CheckState::Mixed
+        })
+    }
+
+    /// Checks change block `block` for the next commit, or unchecks it (#167).
+    fn toggle_block(&mut self, block: usize, cx: &mut Context<Self>) {
+        let Some(state) = self.block_check(block) else {
+            return;
         };
+        let Some(Ok(loaded)) = &self.loaded else {
+            return;
+        };
+        let on = state != CheckState::Checked;
+        let (keys, members) = (loaded.keys.clone(), loaded.members[block].clone());
+        if let Some(checks) = &mut self.checks {
+            for member in &members {
+                if let Some(check) = checks.get_mut(*member) {
+                    *check = on;
+                }
+            }
+        }
+        self.current = block;
+        let (path, untracked) = (self.repo_path.clone(), self.letter == 'U');
+        if let Some(app) = self.app.upgrade() {
+            cx.defer(move |cx| {
+                app.update(cx, |app, cx| {
+                    for member in members {
+                        app.git
+                            .selection
+                            .set_block(&path, untracked, &keys, member, on);
+                    }
+                    app.rebuild_git_rows(cx);
+                    app.update_diff_checks(cx);
+                    cx.notify();
+                });
+            });
+        }
+        cx.notify();
+    }
+
+    /// `Space`: checks or unchecks the current block, in one column.
+    fn toggle_current(&mut self, cx: &mut Context<Self>) {
+        if self.comparer_shown(cx).is_none() {
+            self.toggle_block(self.current, cx);
+        }
+    }
+
+    /// Puts change block `index` back as it was in the last commit, in the work tree. Asks first
+    /// when the setting says so.
+    fn revert_block(&mut self, index: usize, window: &mut Window, cx: &mut App) {
+        let Some((repo, block)) = self.block(index) else {
+            return;
+        };
+        let target = ApplyTarget::WorkTree;
         let app = self.app.clone();
         let confirm = app
             .upgrade()
@@ -1021,64 +1072,78 @@ impl DiffView {
                     )
                     .map_or(theme.mono_font_size * 0.6, |advance| advance.width);
                 let text_width = char_width * loaded.longest as f32
-                    + px(NUMBER_WIDTH * 2.0 + SIGN_WIDTH + END_PADDING);
-                let mut lines =
-                    uniform_list(
-                        "diff-lines",
-                        count,
-                        cx.processor(|view, range: std::ops::Range<usize>, _window, cx| {
-                            let palette = cx.palette();
-                            let colors = SyntaxColors::new(&cx.theme().highlight_theme, &palette);
-                            let Some(Ok(loaded)) = &view.loaded else {
-                                return Vec::new();
-                            };
-                            let diff = loaded.diff.clone();
-                            let stages = loaded.stages.clone();
-                            let syntax = loaded.syntax.clone();
-                            let current = diff.blocks.get(view.current).map(|block| {
-                                block.first_line..block.first_line + block.removed + block.added
-                            });
-                            range
-                                .filter_map(|index| diff.lines.get(index).map(|line| (index, line)))
-                                .map(|(index, line)| {
-                                    let block = diff
-                                        .blocks
-                                        .iter()
-                                        .position(|block| block.first_line == index);
-                                    let actions = block.and_then(|block| {
-                                        stages
-                                            .get(block)
-                                            .copied()
-                                            .flatten()
-                                            .map(|stage| render_block_actions(block, stage, cx))
-                                    });
-                                    let scroll_x = view.text_scroll.offset().x;
-                                    let spans = syntax.get(index).map_or(&[][..], Vec::as_slice);
-                                    let style = LineStyle {
-                                        palette: &palette,
-                                        colors: &colors,
-                                        current: current
-                                            .as_ref()
-                                            .is_some_and(|rows| rows.contains(&index)),
-                                    };
-                                    div()
-                                        .id(("diff-row", index))
-                                        .on_click(cx.listener(move |view, _, _, cx| {
+                    + px(CHECK_WIDTH + NUMBER_WIDTH * 2.0 + SIGN_WIDTH + END_PADDING);
+                let mut lines = uniform_list(
+                    "diff-lines",
+                    count,
+                    cx.processor(|view, range: std::ops::Range<usize>, _window, cx| {
+                        let palette = cx.palette();
+                        let colors = SyntaxColors::new(&cx.theme().highlight_theme, &palette);
+                        let Some(Ok(loaded)) = &view.loaded else {
+                            return Vec::new();
+                        };
+                        let diff = loaded.diff.clone();
+                        let syntax = loaded.syntax.clone();
+                        let current = diff.blocks.get(view.current).map(|block| {
+                            block.first_line..block.first_line + block.removed + block.added
+                        });
+                        range
+                            .filter_map(|index| diff.lines.get(index).map(|line| (index, line)))
+                            .map(|(index, line)| {
+                                let block = diff
+                                    .blocks
+                                    .iter()
+                                    .position(|block| block.first_line == index);
+                                let check = block.and_then(|block| {
+                                    view.block_check(block).map(|state| {
+                                        TriCheckbox::new(("diff-check", block), state)
+                                            .on_click(cx.listener(move |view, _, _, cx| {
+                                                view.toggle_block(block, cx)
+                                            }))
+                                            .into_any_element()
+                                    })
+                                });
+                                let actions = block
+                                    .filter(|block| {
+                                        view.hovered == Some(*block) || view.current == *block
+                                    })
+                                    .map(|block| render_block_actions(block, cx));
+                                let row_block = block_at_row(&diff, index);
+                                let scroll_x = view.text_scroll.offset().x;
+                                let spans = syntax.get(index).map_or(&[][..], Vec::as_slice);
+                                let style = LineStyle {
+                                    palette: &palette,
+                                    colors: &colors,
+                                    current: current
+                                        .as_ref()
+                                        .is_some_and(|rows| rows.contains(&index)),
+                                };
+                                div()
+                                    .id(("diff-row", index))
+                                    .on_click(
+                                        cx.listener(move |view, _, _, cx| {
                                             view.select_row(index, cx)
-                                        }))
-                                        .child(render_line(
-                                            index, line, spans, actions, scroll_x, style, cx,
-                                        ))
-                                        .into_any_element()
-                                })
-                                .collect()
-                        }),
-                    )
-                    .track_scroll(&self.scroll)
-                    .size_full()
-                    // The block buttons and the last line stay clear of the scrollbars.
-                    .pr(px(SCROLLBAR_GUTTER))
-                    .pb(px(SCROLLBAR_GUTTER));
+                                        }),
+                                    )
+                                    .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                                        if *hovered && view.hovered != row_block {
+                                            view.hovered = row_block;
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(render_line(
+                                        index, line, spans, check, actions, scroll_x, style, cx,
+                                    ))
+                                    .into_any_element()
+                            })
+                            .collect()
+                    }),
+                )
+                .track_scroll(&self.scroll)
+                .size_full()
+                // The block buttons and the last line stay clear of the scrollbars.
+                .pr(px(SCROLLBAR_GUTTER))
+                .pb(px(SCROLLBAR_GUTTER));
                 // A sideways wheel moves the text, not the lines.
                 lines.style().restrict_scroll_to_axis = Some(true);
                 if std::mem::take(&mut self.scroll_pending)
@@ -1089,6 +1154,12 @@ impl DiffView {
                 }
                 let minimap = self.render_minimap(loaded, &palette, cx);
                 let list_area = div()
+                    .id("diff-list-area")
+                    .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
+                        if !*hovered && view.hovered.take().is_some() {
+                            cx.notify();
+                        }
+                    }))
                     .relative()
                     .flex_1()
                     .min_w_0()
@@ -1164,24 +1235,17 @@ impl DiffView {
                 }),
             )
             .on_action(cx.listener(|view, _: &OpenDiffFile, window, cx| view.open_file(window, cx)))
+            .on_action(cx.listener(|view, _: &ToggleDiffCheck, _, cx| view.toggle_current(cx)))
             .child(measure)
             .child(self.render_header(palette, cx))
             .child(body)
     }
 }
 
-/// Unstage when the block is staged, and Revert, for change block `block`.
-fn render_block_actions(block: usize, stage: BlockStage, cx: &mut Context<DiffView>) -> AnyElement {
-    // No Stage: changes go into the commit from the Git panel. A staged block can still leave
-    // the index.
-    let unstage = (stage == BlockStage::Staged).then(|| {
-        GhostButton::new(("diff-stage", block), t!("git.diff.unstage")).on_click(
-            cx.listener(move |view, _, window, cx| view.stage_block(block, true, window, cx)),
-        )
-    });
+/// Revert, for change block `block`: shown while the pointer is over it or it is the current one.
+fn render_block_actions(block: usize, cx: &mut Context<DiffView>) -> AnyElement {
     h_flex()
         .gap(px(4.0))
-        .children(unstage)
         .child(
             GhostButton::new(("diff-revert", block), t!("git.diff.revert")).on_click(
                 cx.listener(move |view, _, window, cx| view.revert_block(block, window, cx)),
@@ -1201,10 +1265,12 @@ struct LineStyle<'a> {
     current: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_line(
     index: usize,
     line: &telaio_git::DiffLine,
     syntax: &[(std::ops::Range<usize>, telaio_syntax::Highlight)],
+    check: Option<AnyElement>,
     actions: Option<AnyElement>,
     scroll_x: Pixels,
     style: LineStyle,
@@ -1261,6 +1327,15 @@ fn render_line(
                     .bg(palette.accent),
             )
         })
+        .child(
+            h_flex()
+                .flex_none()
+                .w(px(CHECK_WIDTH))
+                .h_full()
+                .items_center()
+                .justify_center()
+                .children(check),
+        )
         .child(number(line.old_number))
         .child(number(line.new_number))
         .child(
@@ -1438,6 +1513,7 @@ impl DiffView {
     /// Gives the comparer the checks of its blocks from the selection, and counts them for the
     /// Git panel (#151).
     pub(crate) fn sync_checks(&mut self, cx: &mut Context<Self>) {
+        self.sync_inline_checks(cx);
         let (Some(comparer), Some(app)) = (self.comparer.clone(), self.app.upgrade()) else {
             return;
         };
@@ -1457,15 +1533,41 @@ impl DiffView {
         });
     }
 
-    /// "In the commit: 2 of 3", with a check that takes every block or none, while the comparer
-    /// shows its checks (#151).
+    /// The checks of the one column view from the selection (#167).
+    fn sync_inline_checks(&mut self, cx: &mut Context<Self>) {
+        let (Some(Ok(loaded)), Some(app)) = (&self.loaded, self.app.upgrade()) else {
+            return;
+        };
+        let keys = loaded.keys.clone();
+        let (path, untracked) = (self.repo_path.clone(), self.letter == 'U');
+        let view = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let checks = app.update(cx, |app, cx| {
+                let before = app.git.selection.partial_counts(&path);
+                let checks = app.git.selection.block_checks(&path, untracked, &keys);
+                if app.git.selection.partial_counts(&path) != before {
+                    app.rebuild_git_rows(cx);
+                    cx.notify();
+                }
+                checks
+            });
+            let _ = view.update(cx, |view, cx| {
+                view.checks = Some(checks);
+                cx.notify();
+            });
+        });
+    }
+
+    /// "In the commit: 2 of 3", with a check that takes every block or none (#151, #167).
     fn render_commit_checks(
         &self,
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let comparer = self.comparer_shown(cx)?;
-        let checks = comparer.read(cx).checks()?;
+        let checks = match self.comparer_shown(cx) {
+            Some(comparer) => comparer.read(cx).checks()?.to_vec(),
+            None => self.checks.clone()?,
+        };
         if checks.is_empty() {
             return None;
         }
@@ -1520,5 +1622,26 @@ impl DiffView {
             comparer.update(cx, |comparer, cx| comparer.set_current(current, cx));
         }
         div().flex_1().min_h_0().child(comparer).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{covered, parse_file_diff};
+
+    #[test]
+    fn a_patch_block_covers_the_comparer_blocks_it_meets() {
+        let head = "a\nb\nc\nd\ne\n";
+        let disk = "a\nB\nc\nd\ne\nf\n";
+        let patch = "--- a/x\n+++ b/x\n@@ -1,5 +1,6 @@\n a\n-b\n+B\n c\n d\n e\n+f\n";
+        let diff = parse_file_diff(patch);
+        let blocks = telaio_diff::state::blocks(head, disk);
+        assert_eq!(blocks.len(), 2);
+        let members: Vec<Vec<usize>> = diff
+            .blocks
+            .iter()
+            .map(|block| covered(block, &blocks))
+            .collect();
+        assert_eq!(members, vec![vec![0], vec![1]]);
     }
 }

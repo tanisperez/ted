@@ -66,6 +66,8 @@ actions!(
         PreviousDiffChange,
         /// Opens the file of the diff tab at its current change (`F4`).
         OpenDiffFile,
+        /// Checks or unchecks the current block of the diff tab for the next commit (`Space`).
+        ToggleDiffCheck,
         /// Opens the context menu of the active tab from the keyboard (`Shift+F10`, the menu key),
         /// as a right click would (Postino #232).
         OpenContextMenu,
@@ -117,6 +119,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f7", NextDiffChange, Some("GitDiff")),
         KeyBinding::new("shift-f7", PreviousDiffChange, Some("GitDiff")),
         KeyBinding::new("f4", OpenDiffFile, Some("GitDiff")),
+        KeyBinding::new("space", ToggleDiffCheck, Some("GitDiff && !Editor")),
         // gpui names the menu key `menu` on Linux and Windows; Macs have none.
         KeyBinding::new("shift-f10", OpenContextMenu, None),
         KeyBinding::new("menu", OpenContextMenu, None),
