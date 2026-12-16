@@ -6767,6 +6767,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ted-cli",
+ "ted-symbols",
  "ted-workspace",
  "telaio-app",
  "telaio-diff",
@@ -6785,6 +6786,17 @@ name = "ted-cli"
 version = "1.4.0-dev"
 dependencies = [
  "telaio-app",
+]
+
+[[package]]
+name = "ted-symbols"
+version = "1.4.0-dev"
+dependencies = [
+ "log",
+ "pretty_assertions",
+ "ted-workspace",
+ "telaio-syntax",
+ "tempfile",
 ]
 
 [[package]]

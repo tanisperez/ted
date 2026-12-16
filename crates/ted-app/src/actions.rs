@@ -79,6 +79,14 @@ actions!(
         NextTab,
         /// Shows the previous tab, wrapping around (`Ctrl+Shift+Tab`).
         PreviousTab,
+        /// Opens the definition of the identifier at the cursor (`F12`, #168). Ctrl+click does
+        /// the same on the identifier under the pointer.
+        GoToDefinition,
+        /// Goes back to where the last jump to a definition left from (`Alt+Left`, `Ctrl+-` on
+        /// macOS).
+        NavigateBack,
+        /// Goes forward again after Back (`Alt+Right`, `Ctrl+Shift+-` on macOS).
+        NavigateForward,
     ]
 );
 
@@ -120,6 +128,19 @@ pub fn bind_keys(cx: &mut App) {
         // gpui names the menu key `menu` on Linux and Windows; Macs have none.
         KeyBinding::new("shift-f10", OpenContextMenu, None),
         KeyBinding::new("menu", OpenContextMenu, None),
+        KeyBinding::new("f12", GoToDefinition, None),
+    ]);
+    // Alt+Left and Alt+Right move by words on macOS and Cmd+[ is Outdent, so Back and Forward
+    // are Ctrl+- and Ctrl+Shift+- there, as in Xcode and VS Code.
+    #[cfg(target_os = "macos")]
+    cx.bind_keys([
+        KeyBinding::new("ctrl--", NavigateBack, None),
+        KeyBinding::new("ctrl-shift--", NavigateForward, None),
+    ]);
+    #[cfg(not(target_os = "macos"))]
+    cx.bind_keys([
+        KeyBinding::new("alt-left", NavigateBack, None),
+        KeyBinding::new("alt-right", NavigateForward, None),
     ]);
     #[cfg(target_os = "macos")]
     cx.bind_keys([

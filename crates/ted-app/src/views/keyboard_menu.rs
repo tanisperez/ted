@@ -62,7 +62,7 @@ impl AppView {
     }
 
     /// Opens the menu `build` makes at `position`, with the focus in it.
-    fn open_keyboard_menu(
+    pub(crate) fn open_keyboard_menu(
         &mut self,
         position: Point<Pixels>,
         build: impl FnOnce(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,

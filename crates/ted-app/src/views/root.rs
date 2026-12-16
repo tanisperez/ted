@@ -248,6 +248,8 @@ pub struct AppView {
     pub(crate) indexing: Option<PathBuf>,
     /// The results of the open global search.
     pub(crate) search: Option<WeakEntity<super::search::SearchResults>>,
+    /// Go to definition: the index of the open folder and the Back and Forward history (#168).
+    pub(crate) definitions: super::definition::Definitions,
     /// Checks the open file on disk when the window gets the focus back.
     _activation: Subscription,
 }
@@ -335,6 +337,7 @@ impl AppView {
             file_index: None,
             indexing: None,
             search: None,
+            definitions: Default::default(),
             _activation: activation,
         };
         view.detect_git(cx);
@@ -576,12 +579,14 @@ impl AppView {
             Target::File(file) => {
                 log::info!("opening a file");
                 self.explorer = None;
+                self.index_symbols(None, cx);
                 self.target = Some(Target::File(file.clone()));
                 self.discover_git_repo(cx);
                 self.open_document(file, window, cx);
             }
             Target::Folder(root) => {
                 log::info!("opening a folder");
+                self.index_symbols(Some(root.clone()), cx);
                 let excludes = self.settings.explorer_exclude.clone();
                 let explorer = cx.new(|cx| ExplorerView::new(root.clone(), &excludes, cx));
                 let subscription = cx.subscribe_in(
@@ -723,7 +728,12 @@ impl AppView {
         }
         let mut state = EditorState::new(Buffer::default());
         state.syntax = Syntax::new(Language::PlainText, self.settings.highlight_max_bytes());
-        let editor = cx.new(|cx| new_editor(state, cx));
+        let links = Self::link_provider(&self.definitions.index);
+        let editor = cx.new(|cx| {
+            let mut editor = new_editor(state, cx);
+            editor.set_links(links);
+            editor
+        });
         let observe = cx.observe_in(&editor, window, |this, _, window, cx| {
             this.update_title(window, cx)
         });
@@ -853,7 +863,9 @@ impl AppView {
                 EditorEvent::VimCommand(command) => this.vim_command(editor, *command, window, cx),
                 EditorEvent::VimChanged => cx.notify(),
                 EditorEvent::Changed => {}
-                EditorEvent::FollowLink { .. } => {}
+                EditorEvent::FollowLink { offset } => {
+                    this.go_to_definition(editor, *offset, window, cx)
+                }
             },
         )
     }
@@ -1149,7 +1161,12 @@ impl AppView {
                 state.syntax = Syntax::new(detect_language(&path, &state.buffer), max_bytes);
                 state.path = Some(path);
                 state.disk_modified = modified;
-                let editor = cx.new(|cx| new_editor(state, cx));
+                let links = Self::link_provider(&self.definitions.index);
+                let editor = cx.new(|cx| {
+                    let mut editor = new_editor(state, cx);
+                    editor.set_links(links);
+                    editor
+                });
                 let observe = cx.observe_in(&editor, window, |this, _, window, cx| {
                     this.update_title(window, cx)
                 });
@@ -1483,6 +1500,9 @@ impl Render for AppView {
             .on_action(cx.listener(Self::on_open_context_menu))
             .on_action(cx.listener(Self::copy_current_path))
             .on_action(cx.listener(Self::reveal_current))
+            .on_action(cx.listener(Self::on_go_to_definition))
+            .on_action(cx.listener(Self::on_navigate_back))
+            .on_action(cx.listener(Self::on_navigate_forward))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 if this.documents.cycle(true) {
                     this.document_shown(window, cx);

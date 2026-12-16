@@ -21,6 +21,16 @@ const FOLD_KEY: &str = "Option";
 const FOLD_KEY: &str = "Shift";
 
 /// The Alt key as macOS names it.
+/// Back and Forward after a jump to a definition (#168): Alt+Left moves by words on macOS.
+#[cfg(target_os = "macos")]
+const BACK_KEYS: [&str; 2] = ["Ctrl", "-"];
+#[cfg(not(target_os = "macos"))]
+const BACK_KEYS: [&str; 2] = ["Alt", "\u{2190}"];
+#[cfg(target_os = "macos")]
+const FORWARD_KEYS: [&str; 3] = ["Ctrl", "Shift", "-"];
+#[cfg(not(target_os = "macos"))]
+const FORWARD_KEYS: [&str; 2] = ["Alt", "\u{2192}"];
+
 #[cfg(target_os = "macos")]
 const ALT: &str = "Option";
 #[cfg(not(target_os = "macos"))]
@@ -95,6 +105,13 @@ pub fn groups() -> Vec<ShortcutGroup> {
                 row("shortcuts.action.fold", &[modifier, FOLD_KEY, "["]),
                 row("shortcuts.action.unfold", &[modifier, FOLD_KEY, "]"]),
                 row("shortcuts.action.change_language", &["Alt", "L"]),
+                row("shortcuts.action.go_to_definition", &["F12"]),
+                row(
+                    "shortcuts.action.go_to_definition",
+                    &[modifier, &t!("shortcuts.key.click")],
+                ),
+                row("shortcuts.action.navigate_back", &BACK_KEYS),
+                row("shortcuts.action.navigate_forward", &FORWARD_KEYS),
                 row("shortcuts.action.markdown_view", &[modifier, "Shift", "V"]),
             ],
         },

@@ -1,0 +1,11 @@
+# Go to definition (#168).
+_version: 2
+"definition.none":
+  en: "No definition of “%{name}” in the folder"
+  es: "No hay ninguna definición de «%{name}» en la carpeta"
+"definition.picker_title":
+  en: "%{count} definitions of %{name}"
+  es: "%{count} definiciones de %{name}"
+"definition.indexing":
+  en: "Indexing definitions…"
+  es: "Indexando definiciones…"

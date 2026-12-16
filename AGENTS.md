@@ -81,6 +81,12 @@ Expo/React Native conventions here.
   telaio's `telaio-diff` in telaio 0.38.0, and the workspace switcher (#139) to its
   `WorkspaceSwitcher`, for Postino to share them: ted keeps only the glue (`views/git/diff_view.rs`,
   `views/title_bar.rs`). The one column diff stays as it was.
+- Go to definition (decided on 2026-12-15, #168): tree-sitter only, no language server and no
+  Eclipse. telaio-syntax extracts declarations and references, `ted-symbols` indexes the open
+  folder in memory and resolves by name with the imports and the package, nothing outside the
+  folder. Ctrl+click and F12 go, Alt+Left and Alt+Right (Ctrl+- and Ctrl+Shift+- on macOS) go
+  back and forward. Java first, then a name fallback for every grammar, then resolvers for
+  TS/JS, Python, Kotlin and Rust.
 - What's new (decided on 2026-11-08): as Postino, from `release-notes/X.Y.Z.md`, embedded by
   `crates/ted-app/build.rs`.
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
@@ -109,6 +115,7 @@ crate is added). Dependency direction, no cycles, no crate depends on `ted-app`:
 
 ```
 ted-app ──> ted-workspace ──> telaio-text
+   ├──────> ted-symbols ──> ted-workspace, telaio-syntax
    ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff (from telaio)
    └──────> ted-cli (standalone, depends on no other ted crate)
 ```
@@ -125,6 +132,9 @@ ted-app ──> ted-workspace ──> telaio-text
   (lazily, honoring `.gitignore` and the exclude patterns), watches for changes, saves
   atomically (write a temporary file, then rename), and the disk side of Find in files (file
   masks, reading files as text, replacing on disk). No gpui.
+- `ted-symbols`: the index of declarations of the open folder for go to definition (#168),
+  built in the background from telaio-syntax's tree-sitter queries (`file_symbols`), and the
+  resolution of a reference (`reference_at`) to its targets. No gpui. Java only for now.
 - `ted-cli`: `-h/--help`, `-V/--version` and the path argument, `IDENTITY` (the
   `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`.
 - `ted-app`: the gpui binary (`ted`). Views and glue. Git goes through

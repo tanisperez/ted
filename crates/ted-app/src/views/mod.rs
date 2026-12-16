@@ -1,6 +1,7 @@
 //! The gpui views. Kept thin: state and logic live in `crate::state`.
 
 mod choice;
+mod definition;
 mod document;
 mod document_icons;
 mod explorer;

@@ -2,6 +2,7 @@
 //! or a GPU.
 
 pub mod config;
+pub mod definitions;
 pub mod explorer;
 pub mod file_icon;
 pub mod find_files;
