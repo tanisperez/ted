@@ -48,6 +48,7 @@ use super::explorer::{ExplorerEvent, ExplorerView};
 use super::find_files::{OpenFindInFiles, OpenReplaceInFiles};
 use super::git::{CheckoutChoice, GitTasks, MenuContext, new_branch_menu};
 use super::splitter::{splitter, splitter_line};
+use telaio_editor::VimCommand;
 use telaio_editor::views::editor::{EditorEvent, EditorView};
 
 /// Files at least this big show their first [`HEAD_BYTES`] while the rest loads.
@@ -722,9 +723,10 @@ impl AppView {
         let mut state = EditorState::new(Buffer::default());
         state.syntax = Syntax::new(Language::PlainText, self.settings.highlight_max_bytes());
         let editor = cx.new(|cx| new_editor(state, cx));
-        let subscription = cx.observe_in(&editor, window, |this, _, window, cx| {
+        let observe = cx.observe_in(&editor, window, |this, _, window, cx| {
             this.update_title(window, cx)
         });
+        let subscription = Subscription::join(observe, Self::subscribe_editor(&editor, window, cx));
         let id = self.next_document;
         self.next_document += 1;
         self.content = Content::Documents;
@@ -835,6 +837,59 @@ impl AppView {
     }
 
     /// Closes the document with `id`, asking first when it has unsaved changes.
+    /// What a document's editor reports: Show diff of its change panel and the Vim command line
+    /// (#163).
+    fn subscribe_editor(
+        editor: &Entity<EditorView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.subscribe_in(
+            editor,
+            window,
+            |this, editor, event: &EditorEvent, window, cx| match event {
+                EditorEvent::ShowDiff { line } => this.show_change_diff(editor, *line, window, cx),
+                EditorEvent::VimCommand(command) => this.vim_command(editor, *command, window, cx),
+                EditorEvent::VimChanged => cx.notify(),
+                EditorEvent::Changed => {}
+            },
+        )
+    }
+
+    /// `:w`, `:q`, `:q!`, `:wq` in the document of `editor`, which has the focus.
+    fn vim_command(
+        &mut self,
+        editor: &Entity<EditorView>,
+        command: VimCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self
+            .documents
+            .items()
+            .iter()
+            .find(|document| document.editor() == Some(editor))
+            .map(|document| document.id)
+        else {
+            return;
+        };
+        match command {
+            VimCommand::Write => self.save(window, cx).detach(),
+            VimCommand::Quit => self.close_document(id, window, cx),
+            VimCommand::ForceQuit => self.close_unchecked(id, window, cx),
+            VimCommand::WriteQuit => {
+                let saved = self.save(window, cx);
+                cx.spawn_in(window, async move |this, cx| {
+                    if saved.await {
+                        let _ = this
+                            .update_in(cx, |this, window, cx| this.close_unchecked(id, window, cx));
+                    }
+                })
+                .detach();
+            }
+        }
+    }
+
     pub(crate) fn close_document(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.documents.position(|document| document.id == id) else {
             return;
@@ -1096,16 +1151,8 @@ impl AppView {
                 let observe = cx.observe_in(&editor, window, |this, _, window, cx| {
                     this.update_title(window, cx)
                 });
-                let show_diff = cx.subscribe_in(
-                    &editor,
-                    window,
-                    |this, editor, event: &EditorEvent, window, cx| {
-                        if let EditorEvent::ShowDiff { line } = event {
-                            this.show_change_diff(editor, *line, window, cx);
-                        }
-                    },
-                );
-                document._subscription = Some(Subscription::join(observe, show_diff));
+                let events = Self::subscribe_editor(&editor, window, cx);
+                document._subscription = Some(Subscription::join(observe, events));
                 if active {
                     let focus = editor.read(cx).focus_handle().clone();
                     focus.focus(window, cx);

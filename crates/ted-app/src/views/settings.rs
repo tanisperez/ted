@@ -241,6 +241,7 @@ pub fn apply_editor_settings(settings: &Settings, cx: &mut App) {
         word_wrap: settings.word_wrap,
         indent_guides: settings.indent_guides,
         ruler: settings.ruler,
+        vim: settings.vim_mode,
         ..EditorDisplay::default()
     });
 }
@@ -693,6 +694,19 @@ fn text_section(
                 |settings, on| settings.indent_guides = on,
             ),
         ))
+        .child(
+            LabeledRow::new(
+                t!("settings.text.vim"),
+                toggle(
+                    "settings-vim",
+                    weak.clone(),
+                    palette,
+                    settings.vim_mode,
+                    |settings, on| settings.vim_mode = on,
+                ),
+            )
+            .description(t!("settings.text.vim_description")),
+        )
         .child(
             LabeledRow::new(t!("settings.text.ruler"), {
                 let mut rulers = SegmentedControl::new("settings-ruler");

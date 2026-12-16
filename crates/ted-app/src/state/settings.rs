@@ -327,6 +327,8 @@ pub struct Settings {
     pub word_wrap: bool,
     /// Whether the editor draws the indent guides and the border of the gutter (#114, #115).
     pub indent_guides: bool,
+    /// Vim key bindings in every editor: normal, insert and visual mode (#163). Off by default.
+    pub vim_mode: bool,
     /// The column of the right margin line, 0 for none (#116).
     pub ruler: usize,
     /// What a Markdown file shows when it opens: the editor, the editor and the preview, or the
@@ -404,6 +406,7 @@ impl Default for Settings {
             minimap: true,
             word_wrap: false,
             indent_guides: true,
+            vim_mode: false,
             ruler: 0,
             markdown_view: MarkdownView::default(),
             markdown_sync_scroll: true,
@@ -533,6 +536,9 @@ fn parse_settings(content: &str) -> Settings {
     }
     if let Some(value) = flag("indent_guides") {
         settings.indent_guides = value;
+    }
+    if let Some(value) = flag("vim_mode") {
+        settings.vim_mode = value;
     }
     if let Some(value) = table.get("ruler").and_then(toml::Value::as_integer) {
         settings.ruler = value.clamp(0, 400) as usize;
@@ -747,6 +753,7 @@ mod tests {
             highlight_occurrences: false,
             occurrences_color: OccurrencesColor::Custom(0x12ab9f),
             minimap: false,
+            vim_mode: true,
             tab_size: 2,
             insert_spaces: false,
             trim_trailing_whitespace: false,

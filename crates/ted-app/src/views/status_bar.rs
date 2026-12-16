@@ -13,6 +13,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
+use telaio_editor::VimMode;
 use telaio_text::{Indent, LineEnding};
 use telaio_ui::components::{NeutralButtonExt, SearchableMenu, menu_choice_item, rich_menu_width};
 
@@ -55,6 +56,11 @@ impl AppView {
             .into_owned(),
         });
         let shows_cursor = markdown.is_none_or(|(_, view)| view.shows_editor());
+        // The Vim mode and the keys typed so far (#163).
+        let vim = self
+            .editor()
+            .and_then(|editor| editor.read(cx).vim_status())
+            .filter(|_| shows_cursor);
         let occurrence_dot: Hsla = {
             let (light, dark) = self.settings.occurrences_color.rgb();
             rgb(if cx.theme().is_dark() { dark } else { light }).into()
@@ -160,6 +166,9 @@ impl AppView {
                                 .child(div().size(px(7.0)).rounded_full().bg(occurrence_dot))
                                 .child(label),
                         )
+                    })
+                    .when_some(vim, |row, (mode, pending)| {
+                        row.child(render_vim_mode(mode, pending, &palette))
                     })
                     .when(shows_cursor, |row| {
                         row.child(self.render_position(status.position, &palette, cx))
@@ -576,4 +585,34 @@ impl AppView {
                 .into_any_element(),
         )
     }
+}
+
+/// The Vim mode pill (#163): NORMAL muted, INSERT in the accent color, VISUAL in the warning
+/// color, each over an 18% tint of its color, with the keys typed so far beside it.
+fn render_vim_mode(mode: VimMode, pending: String, palette: &Palette) -> impl IntoElement {
+    let (label, color) = match mode {
+        VimMode::Normal => (t!("status.vim_normal"), palette.fg_muted),
+        VimMode::Insert => (t!("status.vim_insert"), palette.accent_text),
+        VimMode::Visual => (t!("status.vim_visual"), palette.warning),
+        VimMode::VisualLine => (t!("status.vim_visual_line"), palette.warning),
+    };
+    h_flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(
+            div()
+                .h(px(17.0))
+                .px(px(6.0))
+                .flex()
+                .items_center()
+                .rounded(px(4.0))
+                .bg(color.opacity(0.18))
+                .text_color(color)
+                .text_size(px(10.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(label.into_owned()),
+        )
+        .when(!pending.is_empty(), |row| {
+            row.child(div().text_color(palette.fg).child(pending))
+        })
 }

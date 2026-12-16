@@ -31,6 +31,7 @@ description: Every setting of ted, its default, and the settings.toml file.
         <tr><td>Occurrences color</td><td>Indigo</td><td>Indigo, amber, teal or pink, each with a light and a dark version, or a color of your own typed as <code>#rrggbb</code> (applied with <kbd>Enter</kbd> or when you leave the field).</td></tr>
         <tr><td>Minimap</td><td>On</td><td>Shows the <a href="interface.html#minimap">minimap</a> at the right of the text.</td></tr>
         <tr><td>Indent guides</td><td>On</td><td>A thin vertical line at each indentation level, a bit stronger for the block of the cursor, and a border between the line numbers and the text.</td></tr>
+        <tr><td>Vim key bindings</td><td>Off</td><td>Normal, insert and visual modes in every editor; see <a href="editing.html#vim">Vim key bindings</a>.</td></tr>
         <tr><td>Right margin</td><td>Off</td><td>A thin vertical line at column 80, 100 or 120, to keep lines short. <code>ruler</code> in <code>settings.toml</code> takes any column.</td></tr>
         <tr><td>Word wrap</td><td>Off</td><td>Whether code wraps long lines; see <a href="editing.html#word-wrap">Word wrap</a>. Markdown and plain text always wrap.</td></tr>
         <tr><td>View when opening a .md</td><td>Split</td><td>What a Markdown file shows when it opens: the editor, the editor and the <a href="editing.html#markdown-preview">preview</a>, or the preview.</td></tr>
@@ -88,6 +89,7 @@ highlight_occurrences = true
 occurrences_color = "indigo"          # amber, teal, pink, or "#rrggbb"
 minimap = true
 indent_guides = true
+vim_mode = false
 ruler = 0                             # the right margin column, 0 for none
 word_wrap = false
 markdown_view = "split"

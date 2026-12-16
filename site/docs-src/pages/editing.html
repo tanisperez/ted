@@ -55,5 +55,17 @@ description: Moving, selecting, the clipboard, undo, indentation and line ending
 <h2>Indentation</h2>
 <p><kbd>Tab</kbd> indents and <kbd>Shift</kbd> <kbd>Tab</kbd> outdents: the cursor to the next stop, or every selected line by one level. <kbd>Ctrl</kbd> <kbd>]</kbd> and <kbd>Ctrl</kbd> <kbd>[</kbd> indent and outdent the whole line wherever the cursor is. The level follows the file: a file indented with tabs gets tabs, a file indented with two spaces gets two spaces. In a new or flat file, the <a href="settings.html#editor">Tab size</a> and <a href="settings.html#editor">Insert spaces</a> settings decide. The status bar shows what the file uses.</p>
 
+<h2 id="vim">Vim key bindings</h2>
+<p>With <strong>Vim key bindings</strong> on in <a href="settings.html#editor">Settings</a>, every editor works as in Vim. The status bar shows the mode before the cursor position, <strong>NORMAL</strong>, <strong>INSERT</strong>, <strong>VISUAL</strong> or <strong>V-LINE</strong>, and the keys of a command not finished yet, such as <code>2d</code>. The cursor is a block in normal and visual mode and a bar in insert mode.</p>
+<ul>
+    <li>Motions: <code>h j k l</code>, <code>w W b B e E</code>, <code>0 ^ $</code>, <code>gg G</code> (with a count, that line), <code>f F t T</code> with <code>;</code> and <code>,</code>, <code>%</code>, <code>{ }</code>, <code>+ -</code>, all with counts.</li>
+    <li>Operators: <code>d c y &gt; &lt;</code> with a motion, a text object or doubled (<code>dd</code>, <code>cc</code>, <code>yy</code>), with counts (<code>2dw</code>, <code>d2w</code>). Text objects: <code>iw aw iW aW</code>, <code>i( a(</code> and the other brackets, <code>i" a"</code> and the other quotes.</li>
+    <li>Commands: <code>x X D C Y s S p P J ~ r u</code>, <kbd>Ctrl</kbd> <kbd>R</kbd> to redo, <code>.</code> to repeat the last change, <code>i a I A o O</code> to insert, <code>v V</code> for visual mode, <kbd>Ctrl</kbd> <kbd>D</kbd> and <kbd>Ctrl</kbd> <kbd>U</kbd> for half a page.</li>
+    <li>Registers: <code>"a</code> to <code>"z</code>, <code>"0</code> (the last yank) and <code>"+</code> for the system clipboard. The unnamed register is ted's own, not the clipboard.</li>
+    <li><code>/</code> opens the <a href="find.html">find bar</a>; <code>n</code> and <code>N</code> go to the next and previous match.</li>
+    <li>The command line, under the text: <code>:w</code> saves, <code>:q</code> closes the tab (asking first when it has unsaved changes), <code>:q!</code> closes it without saving, <code>:wq</code> and <code>:x</code> save and close, <code>:42</code> goes to line 42.</li>
+</ul>
+<p>Each change is one undo step: <code>cw</code> and what you type until <kbd>Esc</kbd> undo at once. Keys with <kbd>Ctrl</kbd> that Vim does not use keep their meaning in ted, so <kbd>Ctrl</kbd> <kbd>S</kbd> still saves and <kbd>Ctrl</kbd> <kbd>K</kbd> still searches. Macros, marks, <code>:s</code> and visual block mode are not there yet.</p>
+
 <h2>Line endings and encodings</h2>
 <p>ted keeps the line ending of each file, <code>LF</code> or <code>CRLF</code>, and the byte order mark of a UTF-8 file that has one. A file that is not valid UTF-8 opens read only, its unknown bytes shown as replacement characters, so saving can never change bytes ted could not read. Binary files are not shown.</p>
