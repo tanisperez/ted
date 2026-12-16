@@ -138,6 +138,9 @@ pub fn groups() -> Vec<ShortcutGroup> {
             title: t!("shortcuts.group.git").to_string(),
             shortcuts: vec![
                 row("shortcuts.action.commit", &[modifier, "\u{21b5}"]),
+                row("shortcuts.action.pull", &[modifier, ALT, "P"]),
+                row("shortcuts.action.push", &[modifier, "Shift", "K"]),
+                row("shortcuts.action.new_branch", &[modifier, ALT, "N"]),
                 row("shortcuts.action.next_change", &["F7"]),
                 row("shortcuts.action.previous_change", &["Shift", "F7"]),
                 row("shortcuts.action.open_change", &["F4"]),

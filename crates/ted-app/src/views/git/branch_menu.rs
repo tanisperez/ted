@@ -11,11 +11,12 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
 use telaio_ui::components::{
-    MenuAction, MenuGroup, MenuRow, SearchableMenuEvent, SearchableMenuState, SubmenuEntry,
-    SubmenuItem,
+    MenuAction, MenuGroup, MenuHeader, MenuRow, SearchableMenuEvent, SearchableMenuState,
+    SubmenuEntry, SubmenuItem,
 };
 
-use crate::state::git_branches::{BranchRow, branch_groups, local_names};
+use crate::actions::hints;
+use crate::state::git_branches::{BranchRow, branch_groups, header_detail, local_names};
 use crate::theme::PaletteExt;
 
 use super::super::root::AppView;
@@ -71,10 +72,19 @@ pub(crate) fn new_branch_menu(
         SearchableMenuState::new(window, cx)
             .placeholder(t!("git.menu.search"))
             .empty_message(t!("git.menu.empty"))
+            // The 1.3.0 design (#159): the UI font, rows of one line, the actions as rows and the
+            // current branch in a header.
+            .ui_font(true)
+            .compact_rows(true)
+            .action_rows(true)
             .hints([
                 (
                     "\u{21b5}".to_string(),
                     t!("git.menu.hint_checkout").into_owned(),
+                ),
+                (
+                    "\u{2192}".to_string(),
+                    t!("git.menu.hint_more").into_owned(),
                 ),
                 (
                     CREATE_SHORTCUT.to_string(),
@@ -143,12 +153,16 @@ fn create_row(context: &MenuContext, query: &str) -> Option<MenuRow> {
     Some(
         MenuRow::new(
             CREATE_ROW,
-            t!("git.menu.create", name = name).into_owned(),
+            t!(
+                "git.menu.create",
+                name = name,
+                from = context.current.as_str()
+            )
+            .into_owned(),
             IconName::Plus,
         )
         .search_text("")
-        .subtitle(t!("git.menu.create_from", name = context.current.as_str()).into_owned())
-        .badge(CREATE_SHORTCUT.to_string()),
+        .meta(CREATE_SHORTCUT.to_string()),
     )
 }
 
@@ -190,7 +204,9 @@ impl AppView {
                 branch.name.clone(),
                 icon,
             )
-            .subtitle(branch.subtitle.clone());
+            // Hidden in the menu's rows of one line, still searched.
+            .subtitle(branch.subtitle.clone())
+            .meta(branch.age.clone());
             if branch.current {
                 row = row
                     .icon_color(palette.accent_text)
@@ -209,25 +225,56 @@ impl AppView {
             .git
             .status()
             .map_or((0, 0), |(_, status)| (status.ahead, status.behind));
-        let mut push = MenuAction::new("push", t!("git.menu.push"), IconName::ArrowUp);
+        let mut push =
+            MenuAction::new("push", t!("git.menu.push"), IconName::ArrowUp).shortcut(hints::PUSH);
         if ahead > 0 {
             push = push.badge(ahead.to_string());
         }
         // The commits to pull, as Push shows the ones to push (Postino #274).
-        let mut pull = MenuAction::new("pull", t!("git.menu.pull"), IconName::ArrowDown);
+        let mut pull =
+            MenuAction::new("pull", t!("git.menu.pull"), IconName::ArrowDown).shortcut(hints::PULL);
         if behind > 0 {
             pull = pull.badge(behind.to_string());
         }
         let actions = [
-            MenuAction::new("history", t!("git.menu.history"), IconName::GitGraph),
-            MenuAction::new("new", t!("git.menu.new_branch"), IconName::Plus),
             pull,
             push,
             MenuAction::new("fetch", t!("git.menu.fetch"), IconName::RefreshCw),
+            MenuAction::new(
+                "new",
+                format!("{}\u{2026}", t!("git.menu.new_branch")),
+                IconName::Plus,
+            )
+            .shortcut(hints::NEW_BRANCH),
+            MenuAction::new("history", t!("git.menu.history"), IconName::GitGraph),
         ];
+        // The current branch heads the menu: what there is to push and pull, its upstream and
+        // its last commit.
+        let header = self.git.branch_label().map(|name| {
+            let upstream = self
+                .git
+                .status()
+                .and_then(|(_, status)| status.upstream.clone());
+            let head = list.branches.iter().find(|branch| branch.is_head);
+            let mut header = MenuHeader::new(IconName::GitBranch, name);
+            if upstream.is_some() {
+                header = header
+                    .stat(
+                        IconName::ArrowUp,
+                        t!("git.menu.to_push", count = ahead).into_owned(),
+                    )
+                    .stat(IconName::ArrowDown, behind.to_string());
+            }
+            let detail = header_detail(upstream.as_deref(), head, now);
+            if !detail.is_empty() {
+                header = header.detail(detail);
+            }
+            header
+        });
         self.branch_menu.update(cx, |menu, cx| {
             menu.set_groups(groups, cx);
             menu.set_actions(actions.into(), cx);
+            menu.set_header(header, cx);
         });
     }
 

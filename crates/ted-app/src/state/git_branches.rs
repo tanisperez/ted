@@ -49,6 +49,8 @@ pub struct BranchRow {
     pub subtitle: String,
     /// The sync state against its upstream, "↑1 ↓2", empty when in sync or without one.
     pub sync: String,
+    /// When its last commit was made, "12 min ago", shown at the end of the row (#159).
+    pub age: String,
 }
 
 /// A group of rows with its kind.
@@ -69,23 +71,28 @@ pub fn branch_groups(branches: &[BranchInfo], recent: &[String], now: i64) -> Ve
         current: branch.is_head,
         subtitle: subtitle(branch, now),
         sync: sync_label(branch.ahead, branch.behind),
+        age: relative_time(branch.date, now),
     };
     let locals: Vec<&BranchInfo> = branches
         .iter()
         .filter(|branch| branch.kind == RefKind::Local)
         .collect();
 
-    // The current branch always leads Recent, even before it is in the reflog.
-    let mut recent_names: Vec<&str> = locals
+    // The current branch heads the menu on its own (#159): Recent holds the others, and the
+    // current one stays in Local.
+    let current = locals
         .iter()
-        .filter(|branch| branch.is_head)
-        .map(|branch| branch.name.as_str())
-        .collect();
+        .find(|branch| branch.is_head)
+        .map(|branch| branch.name.as_str());
+    let mut recent_names: Vec<&str> = Vec::new();
     for name in recent {
         if recent_names.len() >= RECENT_LIMIT {
             break;
         }
-        if !recent_names.contains(&name.as_str()) && locals.iter().any(|b| &b.name == name) {
+        if Some(name.as_str()) != current
+            && !recent_names.contains(&name.as_str())
+            && locals.iter().any(|b| &b.name == name)
+        {
             recent_names.push(name);
         }
     }
@@ -175,6 +182,27 @@ pub fn relative_time(then: i64, now: i64) -> String {
     }
 }
 
+/// The line under the current branch in the menu's header: the upstream it tracks and its last
+/// commit, "Tracks origin/main · Last commit 5 min ago: Fix the panel", each part only when
+/// known.
+pub fn header_detail(upstream: Option<&str>, head: Option<&BranchInfo>, now: i64) -> String {
+    let mut parts = Vec::new();
+    if let Some(upstream) = upstream {
+        parts.push(t!("git.menu.tracks", upstream = upstream).into_owned());
+    }
+    if let Some(head) = head.filter(|head| !head.subject.is_empty()) {
+        parts.push(
+            t!(
+                "git.menu.last_commit",
+                when = relative_time(head.date, now),
+                subject = head.subject.as_str()
+            )
+            .into_owned(),
+        );
+    }
+    parts.join(" \u{b7} ")
+}
+
 /// "↑1 ↓2", or the part that is not zero, or nothing.
 pub fn sync_label(ahead: u32, behind: u32) -> String {
     let mut parts = Vec::new();
@@ -251,10 +279,11 @@ mod tests {
                 BranchGroupKind::Remote("upstream".into()),
             ]
         );
-        assert_eq!(names(&groups[0]), vec!["feature/b", "feature/a"]);
+        // The current branch is not in Recent: it heads the menu, and stays in Local.
+        assert_eq!(names(&groups[0]), vec!["feature/a"]);
         // In natural order, nothing repeated from Recent.
-        assert_eq!(names(&groups[1]), vec!["fix/c", "main"]);
-        assert!(groups[0].rows[0].current);
+        assert_eq!(names(&groups[1]), vec!["feature/b", "fix/c", "main"]);
+        assert!(groups[1].rows[0].current);
         assert!(groups[2].rows[0].remote);
     }
 
@@ -268,7 +297,27 @@ mod tests {
         }
         let groups = branch_groups(&branches, &recent, 1_000);
         assert_eq!(groups[0].rows.len(), RECENT_LIMIT);
-        assert_eq!(groups[0].rows[0].name, "main");
+        assert_eq!(groups[0].rows[0].name, "b0");
+    }
+
+    #[test]
+    fn header_detail_says_what_is_known() {
+        let head = branch("main", RefKind::Local, true);
+        let now = 1_000 + 5 * 60;
+        let last = t!(
+            "git.menu.last_commit",
+            when = t!("git.time.minutes_ago", count = "5"),
+            subject = "Last on main"
+        );
+        assert_eq!(
+            header_detail(Some("origin/main"), Some(&head), now),
+            format!(
+                "{} \u{b7} {last}",
+                t!("git.menu.tracks", upstream = "origin/main")
+            )
+        );
+        assert_eq!(header_detail(None, Some(&head), now), last);
+        assert_eq!(header_detail(None, None, now), "");
     }
 
     #[test]

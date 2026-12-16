@@ -69,6 +69,12 @@ actions!(
         /// Opens the context menu of the active tab from the keyboard (`Shift+F10`, the menu key),
         /// as a right click would (Postino #232).
         OpenContextMenu,
+        /// Pulls the current branch, as the branch menu's Pull (`Ctrl+Alt+P`, #159).
+        GitPull,
+        /// Pushes the current branch, as the branch menu's Push (`Ctrl+Shift+K`, #159).
+        GitPush,
+        /// Asks for the name of a new branch from the current one (`Ctrl+Alt+N`, #159).
+        NewBranch,
         /// Shows the next tab, wrapping around (`Ctrl+Tab`).
         NextTab,
         /// Shows the previous tab, wrapping around (`Ctrl+Shift+Tab`).
@@ -85,6 +91,9 @@ pub mod hints {
     pub const COPY_PATH: &str = "\u{2325}\u{2318}C";
     pub const REVEAL: &str = "\u{2325}\u{2318}R";
     pub const SEARCH: &str = "\u{2318}K";
+    pub const PULL: &str = "\u{2325}\u{2318}P";
+    pub const PUSH: &str = "\u{21e7}\u{2318}K";
+    pub const NEW_BRANCH: &str = "\u{2325}\u{2318}N";
 }
 
 /// The shortcut labels shown next to the actions, as typed on this platform.
@@ -96,6 +105,9 @@ pub mod hints {
     pub const COPY_PATH: &str = "Ctrl+Alt+C";
     pub const REVEAL: &str = "Ctrl+Alt+R";
     pub const SEARCH: &str = "Ctrl+K";
+    pub const PULL: &str = "Ctrl+Alt+P";
+    pub const PUSH: &str = "Ctrl+Shift+K";
+    pub const NEW_BRANCH: &str = "Ctrl+Alt+N";
 }
 
 /// Registers the app wide key bindings. `None` as the context: anywhere in the window.
@@ -131,6 +143,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-0", ZoomReset, None),
         KeyBinding::new("alt-l", ChangeLanguage, None),
         KeyBinding::new("cmd-shift-v", CycleMarkdownView, None),
+        KeyBinding::new("cmd-alt-p", GitPull, None),
+        KeyBinding::new("cmd-shift-k", GitPush, None),
+        KeyBinding::new("cmd-alt-n", NewBranch, None),
     ]);
     #[cfg(not(target_os = "macos"))]
     cx.bind_keys([
@@ -154,6 +169,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-0", ZoomReset, None),
         KeyBinding::new("alt-l", ChangeLanguage, None),
         KeyBinding::new("ctrl-shift-v", CycleMarkdownView, None),
+        KeyBinding::new("ctrl-alt-p", GitPull, None),
+        KeyBinding::new("ctrl-shift-k", GitPush, None),
+        KeyBinding::new("ctrl-alt-n", NewBranch, None),
     ]);
     // Ctrl+Tab switches tabs on every platform, macOS included, as in Postino. The editor binds
     // only plain `tab` and `shift-tab`, so this still fires while it has the focus.

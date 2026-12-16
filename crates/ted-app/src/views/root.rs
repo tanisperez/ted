@@ -26,9 +26,10 @@ use telaio_ui::components::{
 };
 
 use crate::actions::{
-    ChangeLanguage, CloseTab, CycleMarkdownView, NewFile, NewWindow, NextTab, OpenFile, OpenFolder,
-    OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts, OpenSwitcher, PreviousTab, Save,
-    ShowWhatsNew, ToggleExplorer, ToggleGit, ZoomIn, ZoomOut, ZoomReset,
+    ChangeLanguage, CloseTab, CycleMarkdownView, GitPull, GitPush, NewBranch, NewFile, NewWindow,
+    NextTab, OpenFile, OpenFolder, OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts,
+    OpenSwitcher, PreviousTab, Save, ShowWhatsNew, ToggleExplorer, ToggleGit, ZoomIn, ZoomOut,
+    ZoomReset,
 };
 use crate::state::git::GitState;
 use crate::state::launch::{self, LaunchError, Target};
@@ -1357,6 +1358,16 @@ impl Render for AppView {
             }))
             .on_action(cx.listener(|this, _: &CycleMarkdownView, window, cx| {
                 this.cycle_markdown_view(window, cx)
+            }))
+            // The branch menu's actions (#159), with no effect outside a repository.
+            .on_action(cx.listener(|this, _: &GitPull, window, cx| this.pull(false, window, cx)))
+            .on_action(cx.listener(|this, _: &GitPush, window, cx| {
+                this.start_push(this.settings.git_confirm_push, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &NewBranch, window, cx| {
+                if this.git.repo().is_some() {
+                    this.new_branch_dialog(None, String::new(), window, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &OpenMarkdownPreview, window, cx| {
                 this.open_markdown_preview_tab(window, cx)

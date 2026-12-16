@@ -274,8 +274,8 @@ _version: 2
   en: "Check out"
   es: "Cambiar"
 "git.menu.hint_create":
-  en: "Create from current"
-  es: "Crear desde la actual"
+  en: "Create branch"
+  es: "Crear rama"
 "git.menu.checkout":
   en: "Check out"
   es: "Cambiar a esta rama"
@@ -286,11 +286,20 @@ _version: 2
   en: "Rename…"
   es: "Renombrar…"
 "git.menu.create":
-  en: "Create branch %{name}"
-  es: "Crear la rama %{name}"
-"git.menu.create_from":
-  en: "From %{name}"
-  es: "Desde %{name}"
+  en: "Create branch %{name} from %{from}"
+  es: "Crear la rama %{name} desde %{from}"
+"git.menu.hint_more":
+  en: "More actions"
+  es: "Más acciones"
+"git.menu.to_push":
+  en: "%{count} to push"
+  es: "%{count} por subir"
+"git.menu.tracks":
+  en: "Tracks %{upstream}"
+  es: "Sigue a %{upstream}"
+"git.menu.last_commit":
+  en: "Last commit %{when}: %{subject}"
+  es: "Último commit %{when}: %{subject}"
 "git.menu.new_branch":
   en: "New branch"
   es: "Nueva rama"
