@@ -88,7 +88,9 @@ Expo/React Native conventions here.
   back and forward. Java first, then a name fallback for every grammar, then resolvers for
   TS/JS, Python, Kotlin and Rust. Since #170 each language of its table resolves in full, by name
   (telaio-syntax's `file_tags`, from the grammars' `tags.scm` or our own queries) or both; by
-  default Java in full, Python and TypeScript by name.
+  default Java in full, Python and TypeScript with both. The full resolution of TS/JS, Python,
+  Kotlin and Rust (step 3) is telaio-syntax's `references.rs` (imports, receivers, locals) and
+  ted-symbols' `languages.rs` (modules as each language writes them).
 - Features that can be turned off (decided on 2026-12-16, #170): built-in plugins, never loaded at
   run time. Each one implements `FeatureHooks` (`views/features.rs`: enable, disable, reconfigure,
   folder opened, file saved); `state/features.rs` holds the switches and the `[features.*]`

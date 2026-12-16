@@ -58,7 +58,7 @@ description: Every setting of ted, its default, and the settings.toml file.
         <tr><td>Markdown preview</td><td>On</td><td>The split view and the preview tab of <a href="editing.html#markdown-preview">Markdown</a> files. Under it, <strong>View when opening a .md</strong> (Split by default: the editor, the editor and the preview, or the preview) and <strong>Synchronized scroll</strong> (on: the preview follows the editor in the split view). Off, Markdown files open in the editor alone.</td></tr>
         <tr><td>Minimap</td><td>On</td><td>The <a href="interface.html#minimap">minimap</a> at the right of the text.</td></tr>
         <tr><td>Git</td><td>On</td><td>The <a href="git.html">Git panel</a>, the history, the diff, the branch in the status bar, the marks of the gutter and the explorer, and the Git actions. Off, ted never runs <code>git</code>, and the Git page of Settings leaves the list.</td></tr>
-        <tr><td>Go to definition</td><td>On</td><td><a href="editing.html#go-to-definition">Go to definition</a>, with a table of languages: Java with the full resolution, Python and TypeScript by name. <strong>Add language</strong> adds one, the cross removes it, and the two checks of a row choose how its definitions are found.</td></tr>
+        <tr><td>Go to definition</td><td>On</td><td><a href="editing.html#go-to-definition">Go to definition</a>, with a table of languages: Java with the full resolution, Python and TypeScript with both. <strong>Add language</strong> adds one, the cross removes it, and the two checks of a row choose how its definitions are found.</td></tr>
         <tr><td>Vim key bindings</td><td>Off</td><td>Normal, insert and visual modes in every editor; see <a href="editing.html#vim">Vim key bindings</a>.</td></tr>
     </tbody>
 </table></div>
@@ -130,8 +130,8 @@ enabled = true
 
 [features.go_to_definition.languages]
 java = ["full"]                       # "full", "name", or both
-python = ["name"]
-typescript = ["name"]
+python = ["full", "name"]
+typescript = ["full", "name"]
 
 [features.vim]
 enabled = false

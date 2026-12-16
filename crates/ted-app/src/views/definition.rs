@@ -170,7 +170,7 @@ impl AppView {
                 .and_then(|index| index.as_ref().map(|index| index.has_name(word)))
                 .unwrap_or(false);
             let link = if resolution.full {
-                is_link(word, known)
+                is_link(state.syntax.language, word, known)
             } else {
                 known
             };

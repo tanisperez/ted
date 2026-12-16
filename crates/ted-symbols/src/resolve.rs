@@ -1,4 +1,5 @@
-//! Which definitions a reference means, best first. Java rules (#168):
+//! Which definitions a reference means, best first. Java rules (#168), the other languages in
+//! `languages.rs`:
 //!
 //! - A type: the same file, then the explicit `import`, then the same package, then a wildcard
 //!   `import`, then any type of that name. The first group that has one wins.
@@ -12,7 +13,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use telaio_syntax::{Import, Reference, ReferenceKind, Symbol, SymbolKind};
+use telaio_syntax::{Import, Language, Reference, ReferenceKind, Symbol, SymbolKind};
 
 use crate::{IndexedFile, SymbolIndex};
 
@@ -53,7 +54,7 @@ impl Target {
 }
 
 /// The dotted name of a symbol: its package, its container and its name (`a.b.Outer.Inner`).
-fn qualified(file: &IndexedFile, symbol: &Symbol) -> String {
+pub(crate) fn qualified(file: &IndexedFile, symbol: &Symbol) -> String {
     let mut name = String::new();
     if let Some(package) = &file.package {
         name.push_str(package);
@@ -72,9 +73,35 @@ impl SymbolIndex {
     /// none (a class of the JDK or of a jar). A reference to a local variable or a parameter
     /// (`reference.local`) is resolved by the caller in its own file.
     pub fn resolve(&self, from: &FileContext, reference: &Reference) -> Vec<Target> {
+        let language = Language::detect(&from.path);
+        let groups = if language == Language::Java {
+            self.resolve_java(from, reference)
+        } else {
+            self.resolve_other(language, from, reference)
+        };
+        let Some(best) = groups.into_iter().find(|group| !group.is_empty()) else {
+            return Vec::new();
+        };
+        let mut targets: Vec<Target> = best
+            .into_iter()
+            .map(|(file, symbol)| Target::of(file, symbol))
+            .collect();
+        targets.sort_by(|a, b| {
+            (a.path != from.path, &a.path, a.line).cmp(&(b.path != from.path, &b.path, b.line))
+        });
+        targets.dedup();
+        targets
+    }
+
+    /// The candidates of a Java reference, in groups: the first that has any wins.
+    fn resolve_java(
+        &self,
+        from: &FileContext,
+        reference: &Reference,
+    ) -> Vec<Vec<(&IndexedFile, &Symbol)>> {
         let same_file = |file: &IndexedFile| file.path == from.path;
         let candidates: Vec<(&IndexedFile, &Symbol)> = self.named(&reference.name).collect();
-        let groups: Vec<Vec<(&IndexedFile, &Symbol)>> = match &reference.kind {
+        match &reference.kind {
             ReferenceKind::Type => {
                 let types: Vec<_> = candidates
                     .iter()
@@ -145,19 +172,7 @@ impl SymbolIndex {
                     candidates.clone(),
                 ]
             }
-        };
-        let Some(best) = groups.into_iter().find(|group| !group.is_empty()) else {
-            return Vec::new();
-        };
-        let mut targets: Vec<Target> = best
-            .into_iter()
-            .map(|(file, symbol)| Target::of(file, symbol))
-            .collect();
-        targets.sort_by(|a, b| {
-            (a.path != from.path, &a.path, a.line).cmp(&(b.path != from.path, &b.path, b.line))
-        });
-        targets.dedup();
-        targets
+        }
     }
 }
 
@@ -186,7 +201,7 @@ impl SymbolIndex {
 }
 
 /// The candidates that `keep` accepts.
-fn pick<'a>(
+pub(crate) fn pick<'a>(
     candidates: &[(&'a IndexedFile, &'a Symbol)],
     keep: impl Fn(&IndexedFile, &Symbol) -> bool,
 ) -> Vec<(&'a IndexedFile, &'a Symbol)> {
@@ -199,7 +214,7 @@ fn pick<'a>(
 
 /// Whether two files are in the same folder: a package split between `main` and `test` keeps
 /// the main one first.
-fn same_dir(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_dir(a: &Path, b: &Path) -> bool {
     a.parent() == b.parent()
 }
 

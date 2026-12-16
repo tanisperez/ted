@@ -4,6 +4,8 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use telaio_syntax::Language;
+
 /// The Java keywords and literals: never a link.
 const JAVA_KEYWORDS: &[&str] = &[
     "abstract",
@@ -92,12 +94,143 @@ pub fn word_at(line: &str, column: usize) -> Option<Range<usize>> {
     (!first.is_ascii_digit()).then_some(start..end)
 }
 
-/// Whether Ctrl should underline `word`: not a keyword, and either some definition has its name
-/// (`known`) or it looks like a variable (lowercase first letter), which the index does not hold
-/// but the file itself declares. A capitalized name that no definition has is a class of the JDK
-/// or of a jar: nothing to go to.
-pub fn is_link(word: &str, known: bool) -> bool {
-    if JAVA_KEYWORDS.contains(&word) {
+const KOTLIN_KEYWORDS: &[&str] = &[
+    "as",
+    "break",
+    "by",
+    "class",
+    "companion",
+    "continue",
+    "data",
+    "do",
+    "else",
+    "enum",
+    "false",
+    "for",
+    "fun",
+    "if",
+    "import",
+    "in",
+    "init",
+    "interface",
+    "internal",
+    "is",
+    "it",
+    "null",
+    "object",
+    "open",
+    "override",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "sealed",
+    "super",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "catch",
+    "finally",
+    "typealias",
+    "val",
+    "var",
+    "when",
+    "while",
+];
+
+const PYTHON_KEYWORDS: &[&str] = &[
+    "and", "as", "assert", "async", "await", "break", "class", "cls", "continue", "def", "del",
+    "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is",
+    "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "self", "try", "while", "with",
+    "yield",
+];
+
+const RUST_KEYWORDS: &[&str] = &[
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+    "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+    "ref", "return", "self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use",
+    "where", "while",
+];
+
+const SCRIPT_KEYWORDS: &[&str] = &[
+    "abstract",
+    "as",
+    "async",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "constructor",
+    "continue",
+    "debugger",
+    "declare",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "from",
+    "function",
+    "get",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "instanceof",
+    "interface",
+    "let",
+    "namespace",
+    "new",
+    "null",
+    "of",
+    "private",
+    "protected",
+    "public",
+    "readonly",
+    "return",
+    "set",
+    "static",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "type",
+    "typeof",
+    "undefined",
+    "var",
+    "void",
+    "while",
+    "yield",
+];
+
+/// The keywords of a language with a full resolution, never underlined.
+fn keywords(language: Language) -> &'static [&'static str] {
+    match language {
+        Language::Kotlin => KOTLIN_KEYWORDS,
+        Language::Python => PYTHON_KEYWORDS,
+        Language::Rust => RUST_KEYWORDS,
+        Language::TypeScript | Language::Tsx | Language::JavaScript => SCRIPT_KEYWORDS,
+        _ => JAVA_KEYWORDS,
+    }
+}
+
+/// Whether Ctrl should underline `word` in a file of `language` resolved in full: not a keyword,
+/// and either some definition has its name (`known`) or it looks like a variable (lowercase
+/// first letter), which the index does not hold but the file itself declares. A capitalized name
+/// that no definition has is a class of the JDK or of a library: nothing to go to.
+pub fn is_link(language: Language, word: &str, known: bool) -> bool {
+    if keywords(language).contains(&word) {
         return false;
     }
     known || word.starts_with(|c: char| c.is_lowercase() || c == '_')
@@ -169,10 +302,14 @@ mod tests {
 
     #[test]
     fn links_skip_keywords_and_unknown_types() {
-        assert!(is_link("save", false));
-        assert!(is_link("OrderRepository", true));
-        assert!(!is_link("String", false));
-        assert!(!is_link("return", true));
+        let java = Language::Java;
+        assert!(is_link(java, "save", false));
+        assert!(is_link(java, "OrderRepository", true));
+        assert!(!is_link(java, "String", false));
+        assert!(!is_link(java, "return", true));
+        assert!(!is_link(Language::Python, "def", false));
+        assert!(is_link(Language::Python, "load", false));
+        assert!(!is_link(Language::Rust, "self", true));
     }
 
     fn at(path: &str, offset: usize) -> Location {

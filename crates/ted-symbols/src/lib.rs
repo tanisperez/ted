@@ -15,6 +15,7 @@
 //!    the editor, and [`SymbolIndex::resolve`] returns its definitions, best first. In a language
 //!    resolved by name, [`SymbolIndex::resolve_by_name`] returns every definition of that name.
 
+mod languages;
 mod resolve;
 
 use std::collections::{HashMap, HashSet};

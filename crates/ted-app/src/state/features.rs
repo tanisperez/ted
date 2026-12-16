@@ -99,6 +99,12 @@ impl Resolution {
         full: true,
         by_name: false,
     };
+    /// The full resolution, and by name when it finds nothing.
+    pub const BOTH: Resolution = Resolution {
+        full: true,
+        by_name: true,
+    };
+    #[cfg(test)]
     pub const BY_NAME: Resolution = Resolution {
         full: false,
         by_name: true,
@@ -208,8 +214,8 @@ impl Default for Features {
             enabled: Feature::ALL.map(Feature::default_enabled),
             definition_languages: vec![
                 (DefinitionLanguage::Java, Resolution::FULL),
-                (DefinitionLanguage::Python, Resolution::BY_NAME),
-                (DefinitionLanguage::TypeScript, Resolution::BY_NAME),
+                (DefinitionLanguage::Python, Resolution::BOTH),
+                (DefinitionLanguage::TypeScript, Resolution::BOTH),
             ],
         }
     }
@@ -390,11 +396,11 @@ mod tests {
         );
         assert_eq!(
             features.definition_resolution(Language::Tsx),
-            Some(Resolution::BY_NAME)
+            Some(Resolution::BOTH)
         );
         assert_eq!(
             features.definition_resolution(Language::Python),
-            Some(Resolution::BY_NAME)
+            Some(Resolution::BOTH)
         );
         assert_eq!(features.definition_resolution(Language::Rust), None);
         assert_eq!(
@@ -422,13 +428,7 @@ mod tests {
         let mut features = Features::default();
         features.set(Feature::Git, false);
         features.add_definition_language(DefinitionLanguage::Rust);
-        features.set_definition_resolution(
-            DefinitionLanguage::Java,
-            Resolution {
-                full: true,
-                by_name: true,
-            },
-        );
+        features.set_definition_resolution(DefinitionLanguage::Java, Resolution::BOTH);
         features.remove_definition_language(DefinitionLanguage::Python);
         let mut table = toml::Table::new();
         table.insert(
