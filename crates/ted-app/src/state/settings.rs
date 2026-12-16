@@ -14,6 +14,7 @@ use rust_i18n::t;
 use serde::Serialize;
 
 use super::config::config_dir;
+use super::features::Features;
 use super::locale::LanguageChoice;
 use super::markdown_view::MarkdownView;
 
@@ -35,15 +36,17 @@ pub enum SettingsCategory {
     Appearance,
     Editor,
     Files,
+    Features,
     Git,
     About,
 }
 
 impl SettingsCategory {
-    pub const ALL: [SettingsCategory; 5] = [
+    pub const ALL: [SettingsCategory; 6] = [
         SettingsCategory::Appearance,
         SettingsCategory::Editor,
         SettingsCategory::Files,
+        SettingsCategory::Features,
         SettingsCategory::Git,
         SettingsCategory::About,
     ];
@@ -54,6 +57,7 @@ impl SettingsCategory {
             SettingsCategory::Appearance => t!("settings.category.appearance"),
             SettingsCategory::Editor => t!("settings.category.editor"),
             SettingsCategory::Files => t!("settings.category.files"),
+            SettingsCategory::Features => t!("settings.category.features"),
             SettingsCategory::Git => t!("settings.category.git"),
             SettingsCategory::About => t!("settings.category.about"),
         }
@@ -320,15 +324,11 @@ pub struct Settings {
     pub highlight_occurrences: bool,
     /// The color of those occurrences.
     pub occurrences_color: OccurrencesColor,
-    /// Whether the editor shows the minimap at its right.
-    pub minimap: bool,
     /// Whether code wraps long lines into rows. Markdown and plain text always do; Alt+Z changes
     /// it for the open file.
     pub word_wrap: bool,
     /// Whether the editor draws the indent guides and the border of the gutter (#114, #115).
     pub indent_guides: bool,
-    /// Vim key bindings in every editor: normal, insert and visual mode (#163). Off by default.
-    pub vim_mode: bool,
     /// The column of the right margin line, 0 for none (#116).
     pub ruler: usize,
     /// What a Markdown file shows when it opens: the editor, the editor and the preview, or the
@@ -380,6 +380,8 @@ pub struct Settings {
     pub git_commit_action: GitCommitAction,
     /// Whether ted looks for a new version once, a few seconds after it starts (#99).
     pub check_updates: bool,
+    /// The features that can be turned off (#170): last, as `[features.*]` tables.
+    pub features: Features,
 }
 
 impl Settings {
@@ -403,10 +405,8 @@ impl Default for Settings {
             highlight_current_line: true,
             highlight_occurrences: true,
             occurrences_color: OccurrencesColor::default(),
-            minimap: true,
             word_wrap: false,
             indent_guides: true,
-            vim_mode: false,
             ruler: 0,
             markdown_view: MarkdownView::default(),
             markdown_sync_scroll: true,
@@ -428,6 +428,7 @@ impl Default for Settings {
             git_confirm_push: true,
             git_diff_side_by_side: false,
             check_updates: true,
+            features: Features::default(),
             git_commit_action: GitCommitAction::default(),
         }
     }
@@ -528,17 +529,11 @@ fn parse_settings(content: &str) -> Settings {
     if let Some(value) = text("occurrences_color").and_then(OccurrencesColor::parse) {
         settings.occurrences_color = value;
     }
-    if let Some(value) = flag("minimap") {
-        settings.minimap = value;
-    }
     if let Some(value) = flag("word_wrap") {
         settings.word_wrap = value;
     }
     if let Some(value) = flag("indent_guides") {
         settings.indent_guides = value;
-    }
-    if let Some(value) = flag("vim_mode") {
-        settings.vim_mode = value;
     }
     if let Some(value) = table.get("ruler").and_then(toml::Value::as_integer) {
         settings.ruler = value.clamp(0, 400) as usize;
@@ -619,6 +614,7 @@ fn parse_settings(content: &str) -> Settings {
     if let Some(value) = flag("check_updates") {
         settings.check_updates = value;
     }
+    settings.features = Features::parse(&table);
     settings
 }
 
@@ -635,6 +631,7 @@ fn as_f32(value: &toml::Value) -> Option<f32> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::state::features::{DefinitionLanguage, Feature};
     use pretty_assertions::assert_eq;
 
     #[test]
@@ -752,8 +749,13 @@ mod tests {
             highlight_current_line: false,
             highlight_occurrences: false,
             occurrences_color: OccurrencesColor::Custom(0x12ab9f),
-            minimap: false,
-            vim_mode: true,
+            features: {
+                let mut features = Features::default();
+                features.set(Feature::Minimap, false);
+                features.set(Feature::Vim, true);
+                features.add_definition_language(DefinitionLanguage::Rust);
+                features
+            },
             tab_size: 2,
             insert_spaces: false,
             trim_trailing_whitespace: false,

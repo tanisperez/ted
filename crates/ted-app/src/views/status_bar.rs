@@ -18,6 +18,7 @@ use telaio_editor::VimMode;
 use telaio_text::{Indent, LineEnding};
 use telaio_ui::components::{NeutralButtonExt, SearchableMenu, menu_choice_item, rich_menu_width};
 
+use crate::state::features::Feature;
 use crate::state::settings::TAB_SIZES;
 
 use crate::actions::{OpenShortcuts, ToggleExplorer, ToggleGit};
@@ -104,7 +105,14 @@ impl AppView {
                         .gap(px(2.0))
                         .mr(px(-4.0))
                         .child(self.render_panel_toggle(SidePanel::Files, None, &palette, cx))
-                        .child(self.render_panel_toggle(SidePanel::Git, git_badge, &palette, cx)),
+                        .when(self.feature_on(Feature::Git), |toggles| {
+                            toggles.child(self.render_panel_toggle(
+                                SidePanel::Git,
+                                git_badge,
+                                &palette,
+                                cx,
+                            ))
+                        }),
                 )
                 .child(div().w(px(1.0)).h(px(14.0)).bg(palette.border))
             })
@@ -151,6 +159,7 @@ impl AppView {
                     .child(Icon::new(IconName::LoaderCircle).with_size(px(13.0)))
                     .child(op.progress_label())
             }))
+            .children(self.render_definition_status(&palette))
             .child(div().flex_1())
             .children(self.render_update_item(&palette, cx))
             .children(status.map(|status| {

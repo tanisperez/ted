@@ -173,6 +173,7 @@ impl AppView {
             editor: editor.is_some(),
             markdown: self.active_markdown(cx).is_some(),
             updates: crate::state::update::updater_enabled(),
+            git: self.feature_on(crate::state::features::Feature::Git),
         };
         let actions: Vec<ActionRow> = ActionId::available(context)
             .into_iter()

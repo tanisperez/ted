@@ -33,7 +33,7 @@ Expo/React Native conventions here.
   repository `tanisperez/ted`.
 - License: Apache-2.0, as Postino.
 - Stack: Rust (edition 2024, stable toolchain) + `gpui-kit` 1.0.0 + telaio (`telaio-ui`,
-  `telaio-app`) pinned to one tag in `[workspace.dependencies]`, (`v0.43.0` today), plus `telaio-git`, the git client shared with Postino.
+  `telaio-app`) pinned to one tag in `[workspace.dependencies]`, (`v0.45.0` today), plus `telaio-git`, the git client shared with Postino.
   `cargo tree -d --depth 0 | grep gpui` must stay empty.
 - **Text engine: our own.** No `gpui-kit` `InputState` for the document editor: it costs about
   460 MB of RSS for a 15 MB file in Postino and we do not control its render cost. ted has its
@@ -81,6 +81,22 @@ Expo/React Native conventions here.
   telaio's `telaio-diff` in telaio 0.38.0, and the workspace switcher (#139) to its
   `WorkspaceSwitcher`, for Postino to share them: ted keeps only the glue (`views/git/diff_view.rs`,
   `views/title_bar.rs`). The one column diff stays as it was.
+- Go to definition (decided on 2026-12-15, #168): tree-sitter only, no language server and no
+  Eclipse. telaio-syntax extracts declarations and references, `ted-symbols` indexes the open
+  folder in memory and resolves by name with the imports and the package, nothing outside the
+  folder. Ctrl+click and F12 go, Alt+Left and Alt+Right (Ctrl+- and Ctrl+Shift+- on macOS) go
+  back and forward. Java first, then a name fallback for every grammar, then resolvers for
+  TS/JS, Python, Kotlin and Rust. Since #170 each language of its table resolves in full, by name
+  (telaio-syntax's `file_tags`, from the grammars' `tags.scm` or our own queries) or both; by
+  default Java in full, Python and TypeScript with both. The full resolution of TS/JS, Python,
+  Kotlin and Rust (step 3) is telaio-syntax's `references.rs` (imports, receivers, locals) and
+  ted-symbols' `languages.rs` (modules as each language writes them).
+- Features that can be turned off (decided on 2026-12-16, #170): built-in plugins, never loaded at
+  run time. Each one implements `FeatureHooks` (`views/features.rs`: enable, disable, reconfigure,
+  folder opened, file saved); `state/features.rs` holds the switches and the `[features.*]`
+  tables of `settings.toml`. Settings has a Features page (Características) with a card per
+  feature. Off, a feature builds nothing and shows nothing: Markdown preview, minimap, Git (ted
+  never runs `git`), go to definition and Vim (off by default).
 - What's new (decided on 2026-11-08): as Postino, from `release-notes/X.Y.Z.md`, embedded by
   `crates/ted-app/build.rs`.
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
@@ -109,6 +125,7 @@ crate is added). Dependency direction, no cycles, no crate depends on `ted-app`:
 
 ```
 ted-app ──> ted-workspace ──> telaio-text
+   ├──────> ted-symbols ──> ted-workspace, telaio-syntax
    ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff (from telaio)
    └──────> ted-cli (standalone, depends on no other ted crate)
 ```
@@ -125,6 +142,10 @@ ted-app ──> ted-workspace ──> telaio-text
   (lazily, honoring `.gitignore` and the exclude patterns), watches for changes, saves
   atomically (write a temporary file, then rename), and the disk side of Find in files (file
   masks, reading files as text, replacing on disk). No gpui.
+- `ted-symbols`: the index of declarations of the open folder for go to definition (#168),
+  built in the background from telaio-syntax's tree-sitter queries (`file_symbols`, `file_tags`)
+  for the languages of the settings, and the resolution of a reference (`reference_at`, or the
+  name alone) to its targets. No gpui.
 - `ted-cli`: `-h/--help`, `-V/--version` and the path argument, `IDENTITY` (the
   `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`.
 - `ted-app`: the gpui binary (`ted`). Views and glue. Git goes through

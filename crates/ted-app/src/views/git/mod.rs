@@ -16,7 +16,8 @@ use crate::state::git::{
 };
 use crate::state::launch::Target;
 
-use super::root::AppView;
+use super::root::{AppView, DocumentView, SidePanel};
+use crate::state::features::Feature;
 
 mod branch_menu;
 mod branches;
@@ -51,6 +52,34 @@ pub(crate) struct GitTasks {
 }
 
 impl AppView {
+    /// Git was turned off (#170): stops reading the repository, forgets it, closes the Git panel
+    /// and the diff and history tabs. A write in flight (a commit, a push) still ends.
+    pub(crate) fn drop_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.git_tasks.detect = None;
+        self.git_tasks.branches = None;
+        self.discover_git_repo(cx);
+        if self.side_panel == SidePanel::Git {
+            self.side_panel = SidePanel::Files;
+        }
+        let ids: Vec<u64> = self
+            .documents
+            .items()
+            .iter()
+            .filter(|document| {
+                matches!(
+                    &document.view,
+                    DocumentView::Diff(_) | DocumentView::History(_)
+                )
+            })
+            .map(|document| document.id)
+            .collect();
+        // The diff's right side can have unsaved changes: closing it asks, as its cross does.
+        for id in ids {
+            self.close_document(id, window, cx);
+        }
+        cx.notify();
+    }
+
     /// The executable the settings ask for.
     fn git_executable(&self) -> Executable {
         match &self.settings.git_executable {
@@ -59,8 +88,11 @@ impl AppView {
         }
     }
 
-    /// The folder open in the explorer, `None` in file mode.
+    /// The folder open in the explorer, `None` in file mode and while Git is off (#170).
     fn git_folder(&self) -> Option<&Path> {
+        if !self.feature_on(Feature::Git) {
+            return None;
+        }
         match &self.target {
             Some(Target::Folder(root)) if self.explorer.is_some() => Some(root),
             _ => None,
@@ -70,6 +102,9 @@ impl AppView {
     /// Detects git again (at startup and when its setting changes), then discovers the open
     /// folder's repository.
     pub(crate) fn detect_git(&mut self, cx: &mut Context<Self>) {
+        if !self.feature_on(Feature::Git) {
+            return;
+        }
         let executable = self.git_executable();
         // A folder inside WSL uses the git of its distribution (`needs_detection`).
         let folder = self.git_folder().map(Path::to_path_buf);

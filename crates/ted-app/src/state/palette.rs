@@ -58,6 +58,8 @@ pub struct Context {
     pub markdown: bool,
     /// This copy has the in-app updater: Check for updates (#99).
     pub updates: bool,
+    /// Git is on (#170): the Git panel toggle.
+    pub git: bool,
 }
 
 impl ActionId {
@@ -83,7 +85,10 @@ impl ActionId {
             actions.extend([CycleMarkdownView, OpenMarkdownPreview]);
         }
         if context.folder {
-            actions.extend([ToggleExplorer, ToggleGit]);
+            actions.push(ToggleExplorer);
+            if context.git {
+                actions.push(ToggleGit);
+            }
         }
         if context.folder || context.document {
             actions.extend([CopyPath, Reveal]);
@@ -450,6 +455,7 @@ mod tests {
             editor: true,
             markdown: true,
             updates: true,
+            git: true,
         });
         assert_eq!(all.len(), 27);
     }
@@ -462,6 +468,7 @@ mod tests {
             editor: true,
             markdown: true,
             updates: true,
+            git: true,
         });
         for action in all {
             let label = action.label();

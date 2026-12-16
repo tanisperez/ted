@@ -29,6 +29,7 @@ telaio-text = { workspace = true }
 telaio-diff = { workspace = true }
 ted-cli = { path = "../ted-cli" }
 ted-workspace = { path = "../ted-workspace" }
+ted-symbols = { path = "../ted-symbols" }
 
 # The Windows resources, compiled when the target is Windows (build.rs), from any host.
 [build-dependencies]

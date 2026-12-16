@@ -33,9 +33,11 @@ use crate::theme::{self, Palette, PaletteExt};
 use telaio_editor::state::editor::set_indentation;
 
 use super::document_icons;
+use super::features::features_sections;
 use super::logo::logo;
 use super::root::AppView;
 use super::settings_git::{git_sections, switch};
+use crate::state::features::Feature;
 use telaio_editor::OccurrenceColor;
 use telaio_editor::views::editor::EditorDisplay;
 
@@ -194,6 +196,7 @@ impl AppView {
         // Not shown in the modal: kept as the file has them.
         let kept = (self.settings.log_level, self.settings.highlight_max_size_mb);
         let git_executable = self.settings.git_executable.take();
+        let features = self.settings.features.clone();
         self.settings = Settings {
             log_level: kept.0,
             highlight_max_size_mb: kept.1,
@@ -218,6 +221,7 @@ impl AppView {
         }
         apply_language(self.settings.language);
         self.apply_settings(window, cx);
+        self.apply_feature_changes(&features, window, cx);
     }
 
     fn set_category(&mut self, category: SettingsCategory, cx: &mut Context<Self>) {
@@ -237,11 +241,11 @@ pub fn apply_editor_settings(settings: &Settings, cx: &mut App) {
             let (light, dark) = settings.occurrences_color.rgb();
             OccurrenceColor { light, dark }
         }),
-        minimap: settings.minimap,
+        minimap: settings.features.enabled(Feature::Minimap),
         word_wrap: settings.word_wrap,
         indent_guides: settings.indent_guides,
         ruler: settings.ruler,
-        vim: settings.vim_mode,
+        vim: settings.features.enabled(Feature::Vim),
         ..EditorDisplay::default()
     });
 }
@@ -269,21 +273,35 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
     let path_label = settings::settings_path()
         .map(|path| shorten_path(&path, std::env::home_dir().as_deref()))
         .unwrap_or_default();
-    let categories = SettingsCategory::ALL.map(|category| {
+    // Git leaves the list while it is off (#170).
+    let shown: Vec<SettingsCategory> = SettingsCategory::ALL
+        .into_iter()
+        .filter(|category| {
+            *category != SettingsCategory::Git || settings.features.enabled(Feature::Git)
+        })
+        .collect();
+    let category = if shown.contains(&category) {
+        category
+    } else {
+        SettingsCategory::Features
+    };
+    let categories = shown.iter().map(|category| {
         let icon = match category {
             SettingsCategory::Appearance => IconName::Palette,
             SettingsCategory::Editor => IconName::SquarePen,
             SettingsCategory::Files => IconName::Files,
+            SettingsCategory::Features => IconName::Blocks,
             SettingsCategory::Git => IconName::GitBranch,
             SettingsCategory::About => IconName::Info,
         };
         NavCategory::new(icon, category.label())
     });
-    let selected = SettingsCategory::ALL
+    let selected = shown
         .iter()
         .position(|candidate| *candidate == category)
         .unwrap_or(0);
     let select = weak.clone();
+    let shown_select = shown.clone();
     let sections = match category {
         SettingsCategory::Appearance => vec![
             language_section(weak.clone(), settings.language),
@@ -300,8 +318,13 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
                 cx,
             ),
             indentation_section(weak.clone(), &palette, &settings),
-            markdown_section(weak.clone(), &palette, &settings),
         ],
+        SettingsCategory::Features => features_sections(
+            weak.clone(),
+            &palette,
+            &settings,
+            markdown_rows(weak.clone(), &palette, &settings),
+        ),
         SettingsCategory::Files => {
             let mut sections = vec![
                 startup_section(weak.clone(), &palette, &settings),
@@ -341,7 +364,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
         .categories(categories)
         .selected(selected)
         .on_select(move |index, _, cx| {
-            if let Some(&category) = SettingsCategory::ALL.get(index) {
+            if let Some(&category) = shown_select.get(index) {
                 let _ = select.update(cx, |view, cx| view.set_category(category, cx));
             }
         })
@@ -675,16 +698,6 @@ fn text_section(
             .description(t!("settings.text.occurrences_color_description")),
         )
         .child(LabeledRow::new(
-            t!("settings.text.minimap"),
-            toggle(
-                "settings-minimap",
-                weak.clone(),
-                palette,
-                settings.minimap,
-                |settings, on| settings.minimap = on,
-            ),
-        ))
-        .child(LabeledRow::new(
             t!("settings.text.indent_guides"),
             toggle(
                 "settings-indent-guides",
@@ -694,19 +707,6 @@ fn text_section(
                 |settings, on| settings.indent_guides = on,
             ),
         ))
-        .child(
-            LabeledRow::new(
-                t!("settings.text.vim"),
-                toggle(
-                    "settings-vim",
-                    weak.clone(),
-                    palette,
-                    settings.vim_mode,
-                    |settings, on| settings.vim_mode = on,
-                ),
-            )
-            .description(t!("settings.text.vim_description")),
-        )
         .child(
             LabeledRow::new(t!("settings.text.ruler"), {
                 let mut rulers = SegmentedControl::new("settings-ruler");
@@ -746,12 +746,13 @@ fn text_section(
         .into_any_element()
 }
 
-/// "Markdown": the view a Markdown file opens with and whether the preview follows the editor.
-fn markdown_section(
+/// The settings of the Markdown preview, under its card in Features (#170): the view a Markdown
+/// file opens with and whether the preview follows the editor.
+fn markdown_rows(
     weak: WeakEntity<AppView>,
     palette: &Palette,
     settings: &Settings,
-) -> AnyElement {
+) -> Vec<AnyElement> {
     let mut views = SegmentedControl::new("settings-markdown-view");
     for view in MarkdownView::ALL {
         let weak = weak.clone();
@@ -765,24 +766,21 @@ fn markdown_section(
                 }),
         );
     }
-    v_flex()
-        .gap(px(14.0))
-        .child(SectionHeading::new("Markdown"))
-        .child(LabeledRow::new(t!("settings.markdown.view"), views))
-        .child(
-            LabeledRow::new(
-                t!("settings.markdown.sync_scroll"),
-                toggle(
-                    "settings-markdown-sync",
-                    weak,
-                    palette,
-                    settings.markdown_sync_scroll,
-                    |settings, on| settings.markdown_sync_scroll = on,
-                ),
-            )
-            .description(t!("settings.markdown.sync_scroll_description")),
+    vec![
+        LabeledRow::new(t!("settings.markdown.view"), views).into_any_element(),
+        LabeledRow::new(
+            t!("settings.markdown.sync_scroll"),
+            toggle(
+                "settings-markdown-sync",
+                weak,
+                palette,
+                settings.markdown_sync_scroll,
+                |settings, on| settings.markdown_sync_scroll = on,
+            ),
         )
-        .into_any_element()
+        .description(t!("settings.markdown.sync_scroll_description"))
+        .into_any_element(),
+    ]
 }
 
 /// "Indentation": the tab size and whether Tab inserts spaces.
