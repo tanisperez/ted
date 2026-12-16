@@ -44,11 +44,8 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = cx.palette();
-        let radii = telaio_app::window::content_corner_radii(window, cx);
-        let bar = TitleBar::new()
+        let bar = telaio_app::window::title_bar(window, cx)
             .h(px(TITLE_BAR_HEIGHT))
-            .rounded_tl(radii.top_left)
-            .rounded_tr(radii.top_right)
             .child(
                 h_flex()
                     .size_full()

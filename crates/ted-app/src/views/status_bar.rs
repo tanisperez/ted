@@ -13,6 +13,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
+use telaio_app::window::WindowCorners as _;
 use telaio_editor::VimMode;
 use telaio_text::{Indent, LineEnding};
 use telaio_ui::components::{NeutralButtonExt, SearchableMenu, menu_choice_item, rich_menu_width};
@@ -35,7 +36,6 @@ impl AppView {
     /// Renders the status bar.
     pub(crate) fn render_status_bar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let palette = cx.palette();
-        let radii = telaio_app::window::content_corner_radii(window, cx);
         let status = self
             .editor()
             .map(|editor| DocumentStatus::of(&editor.read(cx).state));
@@ -92,8 +92,7 @@ impl AppView {
             .pl(px(4.0))
             .pr_3()
             .bg(palette.surface)
-            .rounded_bl(radii.bottom_left)
-            .rounded_br(radii.bottom_right)
+            .window_bottom_corners(window, cx)
             .border_t_1()
             .border_color(palette.border)
             .text_size(px(11.5))
