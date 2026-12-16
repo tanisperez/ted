@@ -161,6 +161,30 @@ impl SymbolIndex {
     }
 }
 
+impl SymbolIndex {
+    /// Every definition named `name`, for a language resolved by name: the file `from` first,
+    /// then its folder, then by path.
+    pub fn resolve_by_name(&self, from: &Path, name: &str) -> Vec<Target> {
+        let mut targets: Vec<Target> = self
+            .named(name)
+            .map(|(file, symbol)| Target::of(file, symbol))
+            .collect();
+        targets.sort_by(|a, b| {
+            let rank = |target: &Target| {
+                (
+                    target.path != from,
+                    !same_dir(&target.path, from),
+                    target.path.clone(),
+                    target.line,
+                )
+            };
+            rank(a).cmp(&rank(b))
+        });
+        targets.dedup();
+        targets
+    }
+}
+
 /// The candidates that `keep` accepts.
 fn pick<'a>(
     candidates: &[(&'a IndexedFile, &'a Symbol)],
@@ -221,7 +245,11 @@ mod tests {
         for (path, text) in files {
             write(&root, path, text);
         }
-        let index = SymbolIndex::build(&ExplorerFilter::new(&root, &[]), &root);
+        let index = SymbolIndex::build(
+            &ExplorerFilter::new(&root, &[]),
+            &root,
+            crate::tests::java(),
+        );
         Project {
             _dir: dir,
             root,

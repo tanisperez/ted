@@ -29,13 +29,9 @@ description: Every setting of ted, its default, and the settings.toml file.
         <tr><td>Highlight current line</td><td>On</td><td>Tints the line of the cursor.</td></tr>
         <tr><td>Highlight occurrences</td><td>On</td><td>Selecting a whole word marks its other <a href="editing.html#occurrences">occurrences</a> in the file, the minimap and the scrollbar.</td></tr>
         <tr><td>Occurrences color</td><td>Indigo</td><td>Indigo, amber, teal or pink, each with a light and a dark version, or a color of your own typed as <code>#rrggbb</code> (applied with <kbd>Enter</kbd> or when you leave the field).</td></tr>
-        <tr><td>Minimap</td><td>On</td><td>Shows the <a href="interface.html#minimap">minimap</a> at the right of the text.</td></tr>
         <tr><td>Indent guides</td><td>On</td><td>A thin vertical line at each indentation level, a bit stronger for the block of the cursor, and a border between the line numbers and the text.</td></tr>
-        <tr><td>Vim key bindings</td><td>Off</td><td>Normal, insert and visual modes in every editor; see <a href="editing.html#vim">Vim key bindings</a>.</td></tr>
         <tr><td>Right margin</td><td>Off</td><td>A thin vertical line at column 80, 100 or 120, to keep lines short. <code>ruler</code> in <code>settings.toml</code> takes any column.</td></tr>
         <tr><td>Word wrap</td><td>Off</td><td>Whether code wraps long lines; see <a href="editing.html#word-wrap">Word wrap</a>. Markdown and plain text always wrap.</td></tr>
-        <tr><td>View when opening a .md</td><td>Split</td><td>What a Markdown file shows when it opens: the editor, the editor and the <a href="editing.html#markdown-preview">preview</a>, or the preview.</td></tr>
-        <tr><td>Synchronized scroll</td><td>On</td><td>Whether the preview follows the editor in the split view.</td></tr>
         <tr><td>Tab size</td><td>4</td><td>The columns a tab takes, 2, 4 or 8, and the width of an indentation level in spaces.</td></tr>
         <tr><td>Insert spaces</td><td>On</td><td>Whether <kbd>Tab</kbd> inserts spaces in a new or flat file. A file indented with tabs or spaces keeps its own style.</td></tr>
     </tbody>
@@ -51,6 +47,19 @@ description: Every setting of ted, its default, and the settings.toml file.
         <tr><td>Insert final newline</td><td>On</td><td>Saving ends the file with a line break.</td></tr>
         <tr><td>Exclude</td><td><code>.git, target, node_modules</code></td><td>What the explorer hides, comma separated, in the <code>.gitignore</code> syntax (<code>*.log</code>, <code>/build</code>). Applied when you press <kbd>Enter</kbd> or leave the field. What <code>.gitignore</code> files list is not hidden but shown in orange.</td></tr>
         <tr><td>Show ted's icon on the files it opens by default</td><td>Off</td><td>Linux only. The file types whose default app is ted show its document icon in the file manager; see <a href="installation.html#default-app">ted as the default app</a>. ted writes the icons and a file type definition under <code>~/.local/share</code>, for your user only, and removes them when you turn it off.</td></tr>
+    </tbody>
+</table></div>
+
+<h2 id="features">Features</h2>
+<p>Parts of ted that can be turned off, one card each. A feature that is off loads nothing, takes no memory and leaves no buttons nor actions. The settings of a feature are under its card while it is on. A gray pill says what it costs: Git runs <code>git</code>, and Go to definition builds an index when a folder opens.</p>
+<div class="table"><table>
+    <thead><tr><th>Feature</th><th>Default</th><th>What it does</th></tr></thead>
+    <tbody>
+        <tr><td>Markdown preview</td><td>On</td><td>The split view and the preview tab of <a href="editing.html#markdown-preview">Markdown</a> files. Under it, <strong>View when opening a .md</strong> (Split by default: the editor, the editor and the preview, or the preview) and <strong>Synchronized scroll</strong> (on: the preview follows the editor in the split view). Off, Markdown files open in the editor alone.</td></tr>
+        <tr><td>Minimap</td><td>On</td><td>The <a href="interface.html#minimap">minimap</a> at the right of the text.</td></tr>
+        <tr><td>Git</td><td>On</td><td>The <a href="git.html">Git panel</a>, the history, the diff, the branch in the status bar, the marks of the gutter and the explorer, and the Git actions. Off, ted never runs <code>git</code>, and the Git page of Settings leaves the list.</td></tr>
+        <tr><td>Go to definition</td><td>On</td><td><a href="editing.html#go-to-definition">Go to definition</a>, with a table of languages: Java with the full resolution, Python and TypeScript by name. <strong>Add language</strong> adds one, the cross removes it, and the two checks of a row choose how its definitions are found.</td></tr>
+        <tr><td>Vim key bindings</td><td>Off</td><td>Normal, insert and visual modes in every editor; see <a href="editing.html#vim">Vim key bindings</a>.</td></tr>
     </tbody>
 </table></div>
 
@@ -87,9 +96,7 @@ line_numbers = true
 highlight_current_line = true
 highlight_occurrences = true
 occurrences_color = "indigo"          # amber, teal, pink, or "#rrggbb"
-minimap = true
 indent_guides = true
-vim_mode = false
 ruler = 0                             # the right margin column, 0 for none
 word_wrap = false
 markdown_view = "split"
@@ -108,4 +115,25 @@ git_confirm_discard = true
 git_diff_side_by_side = false        # the diff tab side by side instead of in one column
 git_commit_action = "commit"
 check_updates = true                  # look for a new version once at startup
+
+[features.markdown_preview]
+enabled = true
+
+[features.minimap]
+enabled = true
+
+[features.git]
+enabled = true
+
+[features.go_to_definition]
+enabled = true
+
+[features.go_to_definition.languages]
+java = ["full"]                       # "full", "name", or both
+python = ["name"]
+typescript = ["name"]
+
+[features.vim]
+enabled = false
 ```
+<p>A file from before the Features page keeps its <code>minimap</code> and <code>vim_mode</code> keys: ted reads them when the <code>[features]</code> tables are missing.</p>

@@ -15,6 +15,7 @@ use rust_i18n::t;
 use telaio_syntax::Language;
 
 use crate::actions::CycleMarkdownView;
+use crate::state::features::Feature;
 use crate::state::markdown_view::MarkdownView;
 use crate::theme::{Palette, PaletteExt};
 
@@ -30,6 +31,9 @@ const TOOL_HEIGHT: f32 = 24.0;
 impl AppView {
     /// The preview of the active document when it is a Markdown editor, made the first time.
     pub(crate) fn ensure_markdown_preview(&mut self, cx: &mut Context<Self>) {
+        if !self.feature_on(Feature::MarkdownPreview) {
+            return;
+        }
         let (view, sync) = (
             self.settings.markdown_view,
             self.settings.markdown_sync_scroll,
@@ -54,6 +58,9 @@ impl AppView {
 
     /// The preview of the active document, while it is a Markdown editor.
     pub(crate) fn active_markdown(&self, cx: &App) -> Option<Entity<MarkdownPreview>> {
+        if !self.feature_on(Feature::MarkdownPreview) {
+            return None;
+        }
         let document = self.documents.active()?;
         let editor = document.editor()?;
         if editor.read(cx).state.syntax.language != Language::Markdown {
@@ -192,6 +199,23 @@ impl AppView {
         let sync = self.settings.markdown_sync_scroll;
         let preview = cx.new(|cx| MarkdownPreview::new(editor, MarkdownView::Preview, sync, cx));
         self.open_document_view(DocumentView::Preview(preview), Some(name), window, cx);
+    }
+
+    /// The Markdown preview was turned off (#170): drops every preview and closes the preview
+    /// tabs, so only the editors are left.
+    pub(crate) fn drop_markdown_previews(&mut self, cx: &mut Context<Self>) {
+        while let Some(index) = self
+            .documents
+            .position(|document| matches!(&document.view, DocumentView::Preview(_)))
+        {
+            self.documents.close(index);
+        }
+        for index in 0..self.documents.items().len() {
+            if let Some(document) = self.documents.get_mut(index) {
+                document.markdown = None;
+            }
+        }
+        cx.notify();
     }
 
     /// Closes the preview tabs of `editor`, whose document was closed.

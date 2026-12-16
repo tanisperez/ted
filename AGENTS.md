@@ -86,7 +86,15 @@ Expo/React Native conventions here.
   folder in memory and resolves by name with the imports and the package, nothing outside the
   folder. Ctrl+click and F12 go, Alt+Left and Alt+Right (Ctrl+- and Ctrl+Shift+- on macOS) go
   back and forward. Java first, then a name fallback for every grammar, then resolvers for
-  TS/JS, Python, Kotlin and Rust.
+  TS/JS, Python, Kotlin and Rust. Since #170 each language of its table resolves in full, by name
+  (telaio-syntax's `file_tags`, from the grammars' `tags.scm` or our own queries) or both; by
+  default Java in full, Python and TypeScript by name.
+- Features that can be turned off (decided on 2026-12-16, #170): built-in plugins, never loaded at
+  run time. Each one implements `FeatureHooks` (`views/features.rs`: enable, disable, reconfigure,
+  folder opened, file saved); `state/features.rs` holds the switches and the `[features.*]`
+  tables of `settings.toml`. Settings has a Features page (Características) with a card per
+  feature. Off, a feature builds nothing and shows nothing: Markdown preview, minimap, Git (ted
+  never runs `git`), go to definition and Vim (off by default).
 - What's new (decided on 2026-11-08): as Postino, from `release-notes/X.Y.Z.md`, embedded by
   `crates/ted-app/build.rs`.
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
@@ -133,8 +141,9 @@ ted-app ──> ted-workspace ──> telaio-text
   atomically (write a temporary file, then rename), and the disk side of Find in files (file
   masks, reading files as text, replacing on disk). No gpui.
 - `ted-symbols`: the index of declarations of the open folder for go to definition (#168),
-  built in the background from telaio-syntax's tree-sitter queries (`file_symbols`), and the
-  resolution of a reference (`reference_at`) to its targets. No gpui. Java only for now.
+  built in the background from telaio-syntax's tree-sitter queries (`file_symbols`, `file_tags`)
+  for the languages of the settings, and the resolution of a reference (`reference_at`, or the
+  name alone) to its targets. No gpui.
 - `ted-cli`: `-h/--help`, `-V/--version` and the path argument, `IDENTITY` (the
   `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`.
 - `ted-app`: the gpui binary (`ted`). Views and glue. Git goes through

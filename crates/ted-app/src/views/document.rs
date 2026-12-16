@@ -177,7 +177,7 @@ impl AppView {
                             }
                         }
                         this.update_gutter(&editor, cx);
-                        this.symbols_saved(&path, cx);
+                        this.features_file_saved(&path, cx);
                     }
                     Err(error) => {
                         log::warn!("{error}");

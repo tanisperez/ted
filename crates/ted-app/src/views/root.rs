@@ -381,7 +381,9 @@ impl AppView {
     /// Shows `panel` at the left, or hides the side panel when it already shows it. Only in
     /// folder mode.
     pub(crate) fn toggle_side_panel(&mut self, panel: SidePanel, cx: &mut Context<Self>) {
-        if self.explorer.is_none() {
+        if self.explorer.is_none()
+            || (panel == SidePanel::Git && !self.feature_on(crate::state::features::Feature::Git))
+        {
             return;
         }
         if self.explorer_visible && self.side_panel == panel {
@@ -518,7 +520,7 @@ impl AppView {
     }
 
     /// The folder of the open workspace, if one is open.
-    fn open_folder(&self) -> Option<&PathBuf> {
+    pub(crate) fn open_folder(&self) -> Option<&PathBuf> {
         match (&self.explorer, &self.target) {
             (Some(_), Some(Target::Folder(root))) => Some(root),
             _ => None,
@@ -579,14 +581,14 @@ impl AppView {
             Target::File(file) => {
                 log::info!("opening a file");
                 self.explorer = None;
-                self.index_symbols(None, cx);
+                self.features_folder_opened(None, cx);
                 self.target = Some(Target::File(file.clone()));
                 self.discover_git_repo(cx);
                 self.open_document(file, window, cx);
             }
             Target::Folder(root) => {
                 log::info!("opening a folder");
-                self.index_symbols(Some(root.clone()), cx);
+                self.features_folder_opened(Some(&root), cx);
                 let excludes = self.settings.explorer_exclude.clone();
                 let explorer = cx.new(|cx| ExplorerView::new(root.clone(), &excludes, cx));
                 let subscription = cx.subscribe_in(
@@ -728,7 +730,7 @@ impl AppView {
         }
         let mut state = EditorState::new(Buffer::default());
         state.syntax = Syntax::new(Language::PlainText, self.settings.highlight_max_bytes());
-        let links = Self::link_provider(&self.definitions.index);
+        let links = Self::link_provider(&self.definitions.index, &self.definitions.resolutions);
         let editor = cx.new(|cx| {
             let mut editor = new_editor(state, cx);
             editor.set_links(links);
@@ -1161,7 +1163,8 @@ impl AppView {
                 state.syntax = Syntax::new(detect_language(&path, &state.buffer), max_bytes);
                 state.path = Some(path);
                 state.disk_modified = modified;
-                let links = Self::link_provider(&self.definitions.index);
+                let links =
+                    Self::link_provider(&self.definitions.index, &self.definitions.resolutions);
                 let editor = cx.new(|cx| {
                     let mut editor = new_editor(state, cx);
                     editor.set_links(links);

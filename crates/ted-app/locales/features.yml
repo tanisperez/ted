@@ -1,0 +1,65 @@
+# The features that can be turned off in Settings (#170).
+_version: 2
+"features.intro":
+  en: "Parts of ted that can be turned off. A feature that is off loads nothing, takes no memory and leaves no buttons nor actions."
+  es: "Partes de ted que se pueden apagar. Una característica apagada no carga nada, no ocupa memoria y no deja botones ni acciones."
+"features.markdown_preview.title":
+  en: "Markdown preview"
+  es: "Vista previa de Markdown"
+"features.markdown_preview.description":
+  en: "The split view and the preview tab of Markdown files."
+  es: "La vista dividida y la pestaña de vista previa de los archivos Markdown."
+"features.minimap.title":
+  en: "Minimap"
+  es: "Minimapa"
+"features.minimap.description":
+  en: "The small view of the whole file at the right of the editor."
+  es: "La vista reducida del archivo a la derecha del editor."
+"features.git.title":
+  en: "Git"
+  es: "Git"
+"features.git.description":
+  en: "The Git panel, the history, the diff, the branch in the status bar, the marks of the gutter and their actions. Off, ted never runs git."
+  es: "El panel Git, el historial, el diff, la rama en la barra de estado, las marcas del margen y sus acciones. Apagado, ted no ejecuta git."
+"features.git.cost":
+  en: "runs git"
+  es: "ejecuta git"
+"features.go_to_definition.title":
+  en: "Go to definition"
+  es: "Ir a la definición"
+"features.go_to_definition.description":
+  en: "Ctrl+click and F12 on a class, a method or a function. Alt+Left and Alt+Right go back and forward."
+  es: "Ctrl+clic y F12 sobre una clase, un método o una función. Alt+Izquierda y Alt+Derecha para volver y avanzar."
+"features.go_to_definition.cost":
+  en: "index when a folder opens"
+  es: "índice al abrir una carpeta"
+"features.go_to_definition.languages":
+  en: "Languages"
+  es: "Lenguajes"
+"features.go_to_definition.languages_description":
+  en: "Only the languages of the table are underlined and indexed."
+  es: "Solo se subrayan y se indexan los lenguajes de la tabla."
+"features.go_to_definition.language":
+  en: "Language"
+  es: "Lenguaje"
+"features.go_to_definition.full":
+  en: "Full"
+  es: "Completo"
+"features.go_to_definition.by_name":
+  en: "By name"
+  es: "Por nombre"
+"features.go_to_definition.not_available":
+  en: "not available"
+  es: "no disponible"
+"features.go_to_definition.add":
+  en: "Add language"
+  es: "Añadir lenguaje"
+"features.go_to_definition.explain":
+  en: "Full uses the imports, the package and the type of the variable to pick the declaration. By name finds every declaration with that name in the folder: it is all there is for a language without its own resolver and, with both checked, the fallback when the full one finds nothing."
+  es: "Completo usa los imports, el paquete y el tipo de la variable para elegir la declaración. Por nombre busca en la carpeta las declaraciones con ese nombre: es lo único que hay para los lenguajes sin resolver propio y, con los dos marcados, el respaldo cuando el completo no encuentra nada."
+"features.vim.title":
+  en: "Vim key bindings"
+  es: "Atajos de Vim"
+"features.vim.description":
+  en: "Normal, insert and visual modes in every editor."
+  es: "Modos normal, inserción y visual en todos los editores."

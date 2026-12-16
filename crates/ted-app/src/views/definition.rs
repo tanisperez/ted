@@ -8,6 +8,7 @@
 //! background ([`telaio_syntax::reference_at`]) and asks the index; one definition opens at once,
 //! several open a picker under the word.
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -23,16 +24,21 @@ use ted_symbols::{FileContext, SymbolIndex, Target};
 use ted_workspace::ExplorerFilter;
 use telaio_editor::EditorState;
 use telaio_editor::views::editor::EditorView;
-use telaio_syntax::{Language, file_symbols, has_symbols, reference_at};
+use telaio_syntax::{Language, file_symbols, reference_at};
 
 use super::root::AppView;
 use crate::actions::{GoToDefinition, NavigateBack, NavigateForward};
 use crate::state::definitions::{Location, NavHistory, is_link, word_at};
+use crate::state::features::{DefinitionLanguage, Resolution};
 use crate::theme::{Palette, PaletteExt};
 
 /// The index of the open folder, shared with the link providers of the editors. `None` while it
 /// is built and in file mode.
 pub(crate) type SharedIndex = Arc<RwLock<Option<SymbolIndex>>>;
+
+/// How each language finds its definitions, from the settings (#170), shared with the link
+/// providers. Empty while go to definition is off.
+pub(crate) type SharedResolutions = Arc<RwLock<HashMap<Language, Resolution>>>;
 
 /// The status bar says the index is being built only past this, so a small folder never flashes
 /// it.
@@ -46,6 +52,7 @@ const NOTICE_TIME: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub(crate) struct Definitions {
     pub(crate) index: SharedIndex,
+    pub(crate) resolutions: SharedResolutions,
     /// The folder being indexed, since when.
     building: Option<(PathBuf, Instant)>,
     build_task: Option<Task<()>>,
@@ -66,15 +73,26 @@ enum Found {
 }
 
 impl AppView {
-    /// Builds the index of `root` in the background, replacing the previous one. `None` drops it
-    /// (file mode).
+    /// Builds the index of `root` in the background for the languages of the settings, replacing
+    /// the previous one. `None` drops it (file mode, or go to definition off).
     pub(crate) fn index_symbols(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
         if let Ok(mut index) = self.definitions.index.write() {
             *index = None;
         }
+        let features = &self.settings.features;
+        let resolutions: HashMap<Language, Resolution> = DefinitionLanguage::ALL
+            .iter()
+            .flat_map(|row| row.languages())
+            .filter_map(|language| Some((*language, features.definition_resolution(*language)?)))
+            .collect();
+        let languages = features.indexed_languages();
+        if let Ok(mut shared) = self.definitions.resolutions.write() {
+            *shared = resolutions;
+        }
         self.definitions.build_task = None;
         self.definitions.building = None;
-        let Some(root) = root else {
+        self.definitions.building_repaint = None;
+        let Some(root) = root.filter(|_| !languages.is_empty()) else {
             return;
         };
         self.definitions.building = Some((root.clone(), Instant::now()));
@@ -83,7 +101,7 @@ impl AppView {
         let build_root = root.clone();
         let build = cx.background_spawn(async move {
             let filter = ExplorerFilter::new(&build_root, &excludes);
-            SymbolIndex::build(&filter, &build_root)
+            SymbolIndex::build(&filter, &build_root, languages)
         });
         self.definitions.building_repaint = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SHOW_BUILDING_AFTER).await;
@@ -111,15 +129,13 @@ impl AppView {
 
     /// Parses a saved file again, so the index follows ted's own edits.
     pub(crate) fn symbols_saved(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if !ted_symbols::indexes(path) {
-            return;
-        }
         let shared = Arc::clone(&self.definitions.index);
         let path = path.to_path_buf();
         cx.background_spawn(async move {
             if let Ok(mut index) = shared.write()
                 && let Some(index) = index.as_mut()
                 && path.starts_with(index.root())
+                && index.indexes(&path)
             {
                 index.reload(&path);
             }
@@ -127,16 +143,21 @@ impl AppView {
         .detach();
     }
 
-    /// The link provider of every editor: the identifier under the pointer, when its language has
-    /// symbols and it may have a definition ([`is_link`]).
+    /// The link provider of every editor: the identifier under the pointer, when go to definition
+    /// works in its language and it may have a definition ([`is_link`]). A language resolved by
+    /// name only links the names the index knows.
     pub(crate) fn link_provider(
         shared: &SharedIndex,
+        resolutions: &SharedResolutions,
     ) -> impl Fn(&EditorState, usize, &App) -> Option<Range<usize>> + 'static {
         let shared = Arc::clone(shared);
+        let resolutions = Arc::clone(resolutions);
         move |state, offset, _| {
-            if !has_symbols(state.syntax.language) {
-                return None;
-            }
+            let resolution = resolutions
+                .read()
+                .ok()?
+                .get(&state.syntax.language)
+                .copied()?;
             let buffer = &state.buffer;
             let position = buffer.offset_to_position(offset);
             let line_start = buffer.line_to_byte(position.line);
@@ -148,7 +169,12 @@ impl AppView {
                 .ok()
                 .and_then(|index| index.as_ref().map(|index| index.has_name(word)))
                 .unwrap_or(false);
-            is_link(word, known).then(|| line_start + range.start..line_start + range.end)
+            let link = if resolution.full {
+                is_link(word, known)
+            } else {
+                known
+            };
+            link.then(|| line_start + range.start..line_start + range.end)
         }
     }
 
@@ -186,13 +212,13 @@ impl AppView {
                 editor.state.path.clone(),
             )
         };
-        if !has_symbols(language) {
+        let Some(resolution) = self.settings.features.definition_resolution(language) else {
             return;
-        }
+        };
         let shared = Arc::clone(&self.definitions.index);
         let from_path = path.clone().unwrap_or_default();
         let find = cx.background_spawn(async move {
-            find_definition(&shared, language, &text, offset, from_path)
+            find_definition(&shared, resolution, language, &text, offset, from_path)
         });
         let editor = editor.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -362,39 +388,68 @@ impl AppView {
     }
 }
 
-/// Finds what the identifier at `offset` of `text` refers to. Blocking.
+/// Finds what the identifier at `offset` of `text` refers to: with the full resolution first
+/// when `resolution` has it, then by name when it has that and nothing was found. Blocking.
 fn find_definition(
     shared: &SharedIndex,
+    resolution: Resolution,
     language: Language,
     text: &str,
     offset: usize,
     path: PathBuf,
 ) -> Found {
-    let Some(reference) = reference_at(language, text, offset) else {
-        return Found::Nothing(String::new());
-    };
-    if let Some(local) = reference.local.clone() {
-        // On the declaration itself there is nowhere to go.
-        if local != reference.range {
-            return Found::Local(local);
+    let mut name = word_around(text, offset).unwrap_or_default();
+    if resolution.full
+        && let Some(reference) = reference_at(language, text, offset)
+    {
+        if let Some(local) = reference.local.clone() {
+            // On the declaration itself there is nowhere to go.
+            if local != reference.range {
+                return Found::Local(local);
+            }
+        }
+        let symbols = file_symbols(language, text).unwrap_or_default();
+        let from = FileContext {
+            path: path.clone(),
+            package: symbols.package,
+            imports: symbols.imports,
+        };
+        let targets = shared
+            .read()
+            .ok()
+            .and_then(|index| index.as_ref().map(|index| index.resolve(&from, &reference)))
+            .unwrap_or_default();
+        if !targets.is_empty() {
+            return Found::Targets(targets);
+        }
+        name = reference.name;
+    }
+    if resolution.by_name && !name.is_empty() {
+        let targets = shared
+            .read()
+            .ok()
+            .and_then(|index| {
+                index
+                    .as_ref()
+                    .map(|index| index.resolve_by_name(&path, &name))
+            })
+            .unwrap_or_default();
+        if !targets.is_empty() {
+            return Found::Targets(targets);
         }
     }
-    let symbols = file_symbols(language, text).unwrap_or_default();
-    let from = FileContext {
-        path,
-        package: symbols.package,
-        imports: symbols.imports,
-    };
-    let targets = shared
-        .read()
-        .ok()
-        .and_then(|index| index.as_ref().map(|index| index.resolve(&from, &reference)))
-        .unwrap_or_default();
-    if targets.is_empty() {
-        Found::Nothing(reference.name)
-    } else {
-        Found::Targets(targets)
-    }
+    Found::Nothing(name)
+}
+
+/// The identifier around `offset` of `text`, for a language resolved by name.
+fn word_around(text: &str, offset: usize) -> Option<String> {
+    let offset = offset.min(text.len());
+    let start = text[..offset].rfind('\n').map_or(0, |at| at + 1);
+    let end = text[offset..]
+        .find('\n')
+        .map_or(text.len(), |at| offset + at);
+    let range = word_at(&text[start..end], offset - start)?;
+    Some(text[start + range.start..start + range.end].to_string())
 }
 
 /// Selects `range` of `editor` and shows it.
