@@ -24,6 +24,8 @@ use rust_i18n::t;
 use serde::ser::{Serialize, SerializeMap, Serializer};
 use telaio_syntax::{Language, has_symbols, has_tags};
 
+use super::format::{self, FormatLanguage};
+
 /// A feature that can be turned off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Feature {
@@ -31,16 +33,19 @@ pub enum Feature {
     Minimap,
     Git,
     GoToDefinition,
+    /// Format the file with the language's formatter (#120).
+    Format,
     Vim,
 }
 
 impl Feature {
     /// In the order Settings lists them.
-    pub const ALL: [Feature; 5] = [
+    pub const ALL: [Feature; 6] = [
         Feature::MarkdownPreview,
         Feature::Minimap,
         Feature::Git,
         Feature::GoToDefinition,
+        Feature::Format,
         Feature::Vim,
     ];
 
@@ -51,6 +56,7 @@ impl Feature {
             Feature::Minimap => "minimap",
             Feature::Git => "git",
             Feature::GoToDefinition => "go_to_definition",
+            Feature::Format => "format",
             Feature::Vim => "vim",
         }
     }
@@ -72,6 +78,7 @@ impl Feature {
         match self {
             Feature::Git => Some(t!("features.git.cost").into_owned()),
             Feature::GoToDefinition => Some(t!("features.go_to_definition.cost").into_owned()),
+            Feature::Format => Some(t!("features.format.cost").into_owned()),
             _ => None,
         }
     }
@@ -206,6 +213,10 @@ pub struct Features {
     enabled: [bool; Feature::ALL.len()],
     /// The languages table, in the order of [`DefinitionLanguage::ALL`].
     pub definition_languages: Vec<(DefinitionLanguage, Resolution)>,
+    /// Format the file each time it is saved (#120).
+    pub format_on_save: bool,
+    /// The formatters table, in the order of [`FormatLanguage::ALL`].
+    pub format_commands: Vec<(FormatLanguage, String)>,
 }
 
 impl Default for Features {
@@ -218,6 +229,8 @@ impl Default for Features {
                 (DefinitionLanguage::Python, Resolution::BOTH),
                 (DefinitionLanguage::TypeScript, Resolution::BOTH),
             ],
+            format_on_save: false,
+            format_commands: format::default_commands(),
         }
     }
 }
@@ -247,6 +260,45 @@ impl Features {
                 by_name: resolution.by_name && supported.by_name,
             })
             .filter(|resolution| resolution.any())
+    }
+
+    /// The formatter of a file of `language`: `None` while Format is off or the language has no
+    /// row.
+    pub fn format_command(&self, language: Language) -> Option<&str> {
+        if !self.enabled(Feature::Format) {
+            return None;
+        }
+        let row = FormatLanguage::of(language)?;
+        self.format_commands
+            .iter()
+            .find(|(item, _)| *item == row)
+            .map(|(_, command)| command.as_str())
+            .filter(|command| !command.trim().is_empty())
+    }
+
+    /// Adds `row` with its usual formatter. Nothing when it is already in the table.
+    pub fn add_formatter(&mut self, row: FormatLanguage) {
+        if self.format_commands.iter().any(|(item, _)| *item == row) {
+            return;
+        }
+        self.format_commands
+            .push((row, row.default_command().to_string()));
+        self.format_commands
+            .sort_by_key(|(row, _)| FormatLanguage::ALL.iter().position(|item| item == row));
+    }
+
+    pub fn remove_formatter(&mut self, row: FormatLanguage) {
+        self.format_commands.retain(|(item, _)| *item != row);
+    }
+
+    pub fn set_formatter(&mut self, row: FormatLanguage, command: String) {
+        if let Some((_, current)) = self
+            .format_commands
+            .iter_mut()
+            .find(|(item, _)| *item == row)
+        {
+            *current = command;
+        }
     }
 
     /// The languages the index of a folder parses: every language go to definition works in.
@@ -322,6 +374,27 @@ impl Features {
             .and_then(toml::Value::as_table)
             .and_then(|entry| entry.get("languages"))
             .and_then(toml::Value::as_table);
+        let format = table
+            .get(Feature::Format.key())
+            .and_then(toml::Value::as_table);
+        if let Some(on) = format
+            .and_then(|entry| entry.get("on_save"))
+            .and_then(toml::Value::as_bool)
+        {
+            features.format_on_save = on;
+        }
+        if let Some(commands) = format
+            .and_then(|entry| entry.get("commands"))
+            .and_then(toml::Value::as_table)
+        {
+            features.format_commands = FormatLanguage::ALL
+                .into_iter()
+                .filter_map(|row| {
+                    let command = commands.get(row.key())?.as_str()?;
+                    Some((row, command.to_string()))
+                })
+                .collect();
+        }
         if let Some(languages) = languages {
             features.definition_languages = languages
                 .iter()
@@ -364,6 +437,14 @@ impl Serialize for Features {
                     languages.insert(row.key().into(), toml::Value::Array(kinds));
                 }
                 entry.insert("languages".into(), toml::Value::Table(languages));
+            }
+            if feature == Feature::Format {
+                entry.insert("on_save".into(), self.format_on_save.into());
+                let mut commands = toml::Table::new();
+                for (row, command) in &self.format_commands {
+                    commands.insert(row.key().into(), command.clone().into());
+                }
+                entry.insert("commands".into(), toml::Value::Table(commands));
             }
             map.serialize_entry(feature.key(), &entry)?;
         }
@@ -436,6 +517,10 @@ mod tests {
         features.add_definition_language(DefinitionLanguage::Rust);
         features.set_definition_resolution(DefinitionLanguage::Java, Resolution::BOTH);
         features.remove_definition_language(DefinitionLanguage::Python);
+        features.format_on_save = true;
+        features.add_formatter(FormatLanguage::Toml);
+        features.remove_formatter(FormatLanguage::Shell);
+        features.set_formatter(FormatLanguage::Rust, "rustfmt".into());
         let mut table = toml::Table::new();
         table.insert(
             "features".into(),
@@ -448,6 +533,21 @@ mod tests {
             "{text}"
         );
         assert_eq!(parse(&text), features);
+    }
+
+    #[test]
+    fn a_formatter_per_language_while_format_is_on() {
+        let mut features = Features::default();
+        assert!(!features.format_on_save);
+        assert_eq!(
+            features.format_command(Language::Tsx),
+            Some("prettier --stdin-filepath {file}")
+        );
+        assert_eq!(features.format_command(Language::Java), None);
+        features.set_formatter(FormatLanguage::Rust, "  ".into());
+        assert_eq!(features.format_command(Language::Rust), None);
+        features.set(Feature::Format, false);
+        assert_eq!(features.format_command(Language::Python), None);
     }
 
     #[test]

@@ -106,7 +106,7 @@ impl AppView {
             return Task::ready(false);
         }
         let known = state.disk_modified;
-        let snapshot = state.buffer.clone();
+        let format = self.format_on_save_command(&editor, cx);
         let (trim, final_newline) = (
             self.settings.trim_trailing_whitespace,
             self.settings.insert_final_newline,
@@ -136,6 +136,11 @@ impl AppView {
                 }
             }
 
+            // Format on save (#120), on the text as it is now.
+            if let Some(command) = format {
+                AppView::format_before_save(this.clone(), editor.clone(), command, cx).await;
+            }
+            let snapshot = editor.update(cx, |editor, _| editor.state.buffer.clone());
             let version = snapshot.version();
             let edits = cx
                 .background_spawn(async move {

@@ -57,6 +57,42 @@ _version: 2
 "features.go_to_definition.explain":
   en: "Full uses the imports, the package and the type of the variable to pick the declaration. By name finds every declaration with that name in the folder: it is all there is for a language without its own resolver and, with both checked, the fallback when the full one finds nothing."
   es: "Completo usa los imports, el paquete y el tipo de la variable para elegir la declaración. Por nombre busca en la carpeta las declaraciones con ese nombre: es lo único que hay para los lenguajes sin resolver propio y, con los dos marcados, el respaldo cuando el completo no encuentra nada."
+"features.format.title":
+  en: "Format file"
+  es: "Formatear archivo"
+"features.format.description":
+  en: "Ctrl+Alt+L formats with the formatter of the language, if it is installed."
+  es: "Ctrl+Alt+L formatea con el formateador del lenguaje, si está instalado."
+"features.format.cost":
+  en: "runs external programs"
+  es: "ejecuta programas externos"
+"features.format.on_save":
+  en: "On save"
+  es: "Al guardar"
+"features.format.on_save_description":
+  en: "Formats every time the file is saved, only if the formatter is installed."
+  es: "Formatea cada vez que se guarda, solo si el formateador está instalado."
+"features.format.formatters":
+  en: "Formatters"
+  es: "Formateadores"
+"features.format.command":
+  en: "Command"
+  es: "Comando"
+"features.format.status":
+  en: "Status"
+  es: "Estado"
+"features.format.installed":
+  en: "installed"
+  es: "instalado"
+"features.format.missing":
+  en: "not found"
+  es: "no está"
+"features.format.add":
+  en: "Add language"
+  es: "Añadir lenguaje"
+"features.format.explain":
+  en: "The command gets the text on its standard input and gives it back formatted on its standard output; {file} is the path of the file. Status is checked when the page opens, looking for the program on the PATH."
+  es: "El comando recibe el texto por la entrada estándar y devuelve el formateado por la salida; {file} es la ruta del archivo. «Estado» se comprueba al abrir la página, buscando el programa en el PATH."
 "features.vim.title":
   en: "Vim key bindings"
   es: "Atajos de Vim"

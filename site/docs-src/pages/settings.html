@@ -51,7 +51,7 @@ description: Every setting of ted, its default, and the settings.toml file.
 </table></div>
 
 <h2 id="features">Features</h2>
-<p>Parts of ted that can be turned off, one card each. A feature that is off loads nothing, takes no memory and leaves no buttons nor actions. The settings of a feature are under its card while it is on. A gray pill says what it costs: Git runs <code>git</code>, and Go to definition builds an index when a folder opens.</p>
+<p>Parts of ted that can be turned off, one card each. A feature that is off loads nothing, takes no memory and leaves no buttons nor actions. The settings of a feature are under its card while it is on. A gray pill says what it costs: Git runs <code>git</code>, Go to definition builds an index when a folder opens, and Format file runs external programs.</p>
 <div class="table"><table>
     <thead><tr><th>Feature</th><th>Default</th><th>What it does</th></tr></thead>
     <tbody>
@@ -59,6 +59,7 @@ description: Every setting of ted, its default, and the settings.toml file.
         <tr><td>Minimap</td><td>On</td><td>The <a href="interface.html#minimap">minimap</a> at the right of the text.</td></tr>
         <tr><td>Git</td><td>On</td><td>The <a href="git.html">Git panel</a>, the history, the diff, the branch in the status bar, the marks of the gutter and the explorer, and the Git actions. Off, ted never runs <code>git</code>, and the Git page of Settings leaves the list.</td></tr>
         <tr><td>Go to definition</td><td>On</td><td><a href="editing.html#go-to-definition">Go to definition</a>, with a table of languages: Java with the full resolution, JavaScript, Python and TypeScript with both. <strong>Add language</strong> adds one, the cross removes it, and the two checks of a row choose how its definitions are found.</td></tr>
+        <tr><td>Format file</td><td>On</td><td><a href="editing.html#format-file">Format file</a>, with <strong>On save</strong> (off by default) and the table of formatters: a row per language with its command, and whether its program is on the <code>PATH</code>. The command gets the text on its standard input and gives it back formatted on its standard output; <code>{file}</code> is replaced by the path of the file. A click on the command edits it, applied with <kbd>Enter</kbd> or when the field is left. <strong>Add language</strong> adds a row with the usual formatter of that language, and the cross removes one.</td></tr>
         <tr><td>Vim key bindings</td><td>Off</td><td>Normal, insert and visual modes in every editor; see <a href="editing.html#vim">Vim key bindings</a>.</td></tr>
     </tbody>
 </table></div>
@@ -132,6 +133,17 @@ enabled = true
 java = ["full"]                       # "full", "name", or both
 python = ["full", "name"]
 typescript = ["full", "name"]
+
+[features.format]
+enabled = true
+on_save = false
+
+[features.format.commands]
+rust = "rustfmt --edition 2024 --emit stdout"
+javascript = "prettier --stdin-filepath {file}"
+python = "ruff format -"
+xml = "xmllint --format -"
+shell = "shfmt"
 
 [features.vim]
 enabled = false

@@ -195,6 +195,8 @@ pub struct AppView {
     pub(crate) closing: bool,
     /// The category the Settings modal shows.
     pub(crate) settings_category: SettingsCategory,
+    /// The scroll of the Settings page, so a link can open it at a card (#120).
+    pub(crate) settings_scroll: ScrollHandle,
     /// The exclude patterns field of the Settings modal, made when it opens.
     pub(crate) exclude_input: Option<Entity<InputState>>,
     /// The custom occurrences color field of Settings, while it is open (#133).
@@ -248,6 +250,8 @@ pub struct AppView {
     pub(crate) search: Option<WeakEntity<super::search::SearchResults>>,
     /// Go to definition: the index of the open folder and the Back and Forward history (#168).
     pub(crate) definitions: super::definition::Definitions,
+    /// Format the file: its last failure and notice (#120).
+    pub(crate) formatting: super::format::Formatting,
     /// Checks the open file on disk when the window gets the focus back.
     _activation: Subscription,
 }
@@ -309,6 +313,7 @@ impl AppView {
             last_title: String::new(),
             closing: false,
             settings_category: SettingsCategory::default(),
+            settings_scroll: ScrollHandle::default(),
             exclude_input: None,
             occurrences_input: None,
             git_select: None,
@@ -335,6 +340,7 @@ impl AppView {
             indexing: None,
             search: None,
             definitions: Default::default(),
+            formatting: Default::default(),
             _activation: activation,
         };
         view.detect_git(cx);
@@ -863,7 +869,7 @@ impl AppView {
                     this.vim_command(editor, command.clone(), window, cx)
                 }
                 EditorEvent::VimChanged => cx.notify(),
-                EditorEvent::Changed => {}
+                EditorEvent::Changed => this.clear_format_error(editor),
                 EditorEvent::FollowLink { offset } => {
                     this.go_to_definition(editor, *offset, window, cx)
                 }
@@ -1350,7 +1356,15 @@ impl Render for AppView {
             Content::Documents => {
                 self.ensure_markdown_preview(cx);
                 let document = match self.documents.active().map(|document| &document.view) {
-                    Some(DocumentView::Editor(editor)) => self.render_editor_document(editor, cx),
+                    Some(DocumentView::Editor(editor)) => {
+                        // A formatter that failed says so above the editor (#120).
+                        let error = self.render_format_error(editor, cx);
+                        v_flex()
+                            .flex_1()
+                            .min_h_0()
+                            .children(error)
+                            .child(self.render_editor_document(editor, cx))
+                    }
                     Some(DocumentView::Preview(preview)) => {
                         div().flex_1().min_h_0().child(preview.clone())
                     }
@@ -1539,6 +1553,7 @@ impl Render for AppView {
             .on_action(cx.listener(Self::reveal_current))
             .on_action(cx.listener(Self::on_go_to_definition))
             .on_action(cx.listener(Self::on_find_usages))
+            .on_action(cx.listener(Self::on_format_file))
             .on_action(cx.listener(Self::on_navigate_back))
             .on_action(cx.listener(Self::on_navigate_forward))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
@@ -1606,19 +1621,23 @@ fn editorconfig_template(
 pub(crate) fn new_editor(state: EditorState, cx: &mut Context<EditorView>) -> EditorView {
     let mut editor = EditorView::new(state, cx);
     editor.set_context_menu(|entries, edit, _, cx| {
-        // Go to definition and Find usages first, while go to definition is on (#175).
-        let code = cx
+        // Go to definition and Find usages first, while go to definition is on (#175), then
+        // Format the file while it is on (#120).
+        let (code, format) = cx
             .try_global::<super::usages::CodeMenu>()
-            .is_some_and(|menu| menu.definitions);
-        let top = match code {
-            true => telaio_ui::components::MenuEntries::new()
+            .map_or((false, false), |menu| (menu.definitions, menu.format));
+        let mut top = telaio_ui::components::MenuEntries::new();
+        if code {
+            top = top
                 .action(
                     t!("definition.menu"),
                     Box::new(crate::actions::GoToDefinition),
                 )
-                .action(t!("usages.menu"), Box::new(crate::actions::FindUsages)),
-            false => telaio_ui::components::MenuEntries::new(),
-        };
+                .action(t!("usages.menu"), Box::new(crate::actions::FindUsages));
+        }
+        if format {
+            top = top.action(t!("format.menu"), Box::new(crate::actions::FormatFile));
+        }
         top.section(entries)
             .section(telaio_editor::line_entries(edit))
             .section(telaio_editor::fold_entries())

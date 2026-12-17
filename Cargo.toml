@@ -11,6 +11,8 @@ license = "Apache-2.0"
 authors = ["Estanislao Pérez Nartallo <tanisperez@gmail.com>"]
 
 [workspace.dependencies]
+# Line diffs of a formatted file (#120): the version and features telaio-diff builds.
+similar = { version = "2.7", features = ["unicode"] }
 gpui-kit = "1.0.0"
 # The design system and standard components shared with Postino, Vano and Nastro. Same gpui-kit pin.
 telaio-ui = { git = "https://github.com/tanisperez/telaio", tag = "v0.46.0" }

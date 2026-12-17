@@ -160,6 +160,7 @@ impl AppView {
                     .child(op.progress_label())
             }))
             .children(self.render_definition_status(&palette))
+            .children(self.render_format_status(&palette))
             .child(div().flex_1())
             .children(self.render_update_item(&palette, cx))
             .children(status.map(|status| {

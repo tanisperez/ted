@@ -250,6 +250,7 @@ impl AppView {
             markdown: self.active_markdown(cx).is_some(),
             updates: crate::state::update::updater_enabled(),
             git: self.feature_on(crate::state::features::Feature::Git),
+            format: self.feature_on(crate::state::features::Feature::Format),
         };
         let actions: Vec<ActionRow> = ActionId::available(context)
             .into_iter()
@@ -446,6 +447,7 @@ fn boxed_action(action: ActionId) -> Option<Box<dyn Action>> {
         Reveal => Box::new(actions::RevealInFileManager),
         OpenSwitcher => Box::new(actions::OpenSwitcher),
         FileSymbols => Box::new(actions::GoToFileSymbol),
+        FormatFile => Box::new(actions::FormatFile),
         FolderSymbols => Box::new(actions::GoToFolderSymbol),
         Find => Box::new(telaio_editor::views::find::OpenFind),
         Replace => Box::new(telaio_editor::views::find::OpenReplace),
@@ -792,6 +794,7 @@ fn action_icon(action: ActionId) -> Lucide {
         OpenSwitcher => Lucide::FolderClock,
         FileSymbols => Lucide::AtSign,
         FolderSymbols => Lucide::Hash,
+        FormatFile => Lucide::WandSparkles,
     }
 }
 

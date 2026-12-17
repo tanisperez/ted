@@ -99,6 +99,9 @@ _version: 2
 "search.action.file_symbols":
   en: "Go to a symbol of the file"
   es: "Ir a un símbolo del archivo"
+"search.action.format_file":
+  en: "Format file"
+  es: "Formatear archivo"
 "search.action.folder_symbols":
   en: "Go to a symbol of the folder"
   es: "Ir a un símbolo de la carpeta"

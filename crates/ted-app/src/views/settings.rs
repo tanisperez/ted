@@ -55,6 +55,7 @@ impl AppView {
         if window.has_active_dialog(cx) {
             return;
         }
+        self.settings_scroll.set_offset(Point::default());
         let excludes = self.settings.explorer_exclude.join(", ");
         let input = cx.new(|cx| InputState::new(window, cx).default_value(excludes));
         // Applied when the field is left or Enter is pressed, not on every keystroke: a pattern
@@ -97,6 +98,9 @@ impl AppView {
         .detach();
         self.occurrences_input = Some(input);
         self.create_git_select(window, cx);
+        if self.feature_on(Feature::Format) {
+            self.create_format_inputs(window, cx);
+        }
         let weak = cx.weak_entity();
         window.open_dialog(cx, move |dialog, window, _cx| {
             let weak = weak.clone();
@@ -226,6 +230,7 @@ impl AppView {
 
     fn set_category(&mut self, category: SettingsCategory, cx: &mut Context<Self>) {
         self.settings_category = category;
+        self.settings_scroll.set_offset(Point::default());
         cx.notify();
     }
 }
@@ -236,6 +241,7 @@ pub fn apply_editor_settings(settings: &Settings, cx: &mut App) {
     set_indentation(settings.tab_size, settings.insert_spaces);
     cx.set_global(super::usages::CodeMenu {
         definitions: settings.features.enabled(Feature::GoToDefinition),
+        format: settings.features.enabled(Feature::Format),
     });
     cx.set_global(EditorDisplay {
         line_numbers: settings.line_numbers,
@@ -322,12 +328,36 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             ),
             indentation_section(weak.clone(), &palette, &settings),
         ],
-        SettingsCategory::Features => features_sections(
-            weak.clone(),
-            &palette,
-            &settings,
-            markdown_rows(weak.clone(), &palette, &settings),
-        ),
+        SettingsCategory::Features => {
+            let on_save = LabeledRow::new(
+                t!("features.format.on_save"),
+                toggle(
+                    "settings-format-on-save",
+                    weak.clone(),
+                    &palette,
+                    settings.features.format_on_save,
+                    |settings, on| settings.features.format_on_save = on,
+                ),
+            )
+            .description(t!("features.format.on_save_description"))
+            .into_any_element();
+            let format = super::features::format_rows(
+                weak.clone(),
+                &palette,
+                &settings,
+                on_save,
+                &view.formatting.inputs,
+                &|row| view.formatter_installed(row),
+                cx,
+            );
+            features_sections(
+                weak.clone(),
+                &palette,
+                &settings,
+                markdown_rows(weak.clone(), &palette, &settings),
+                Some(format),
+            )
+        }
         SettingsCategory::Files => {
             let mut sections = vec![
                 startup_section(weak.clone(), &palette, &settings),
@@ -363,6 +393,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
     };
 
     let layout = SettingsLayout::new("settings")
+        .scroll_handle(view.settings_scroll.clone())
         .title(t!("settings.title"))
         .categories(categories)
         .selected(selected)

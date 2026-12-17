@@ -51,6 +51,8 @@ pub enum ActionId {
     FileSymbols,
     /// `#` in the search: the symbols of the open folder (#174).
     FolderSymbols,
+    /// Format the file (#120).
+    FormatFile,
 }
 
 /// What is open, which decides the actions listed: one that would do nothing is left out.
@@ -68,6 +70,8 @@ pub struct Context {
     pub updates: bool,
     /// Git is on (#170): the Git panel toggle.
     pub git: bool,
+    /// Format the file is on (#120).
+    pub format: bool,
 }
 
 impl ActionId {
@@ -89,6 +93,9 @@ impl ActionId {
                 ChangeLanguage,
                 FileSymbols,
             ]);
+            if context.format {
+                actions.push(FormatFile);
+            }
         }
         if context.markdown {
             actions.extend([CycleMarkdownView, OpenMarkdownPreview]);
@@ -149,6 +156,7 @@ impl ActionId {
             OpenSwitcher => "search.action.switcher",
             FileSymbols => "search.action.file_symbols",
             FolderSymbols => "search.action.folder_symbols",
+            FormatFile => "search.action.format_file",
         };
         t!(key).into_owned()
     }
@@ -559,8 +567,9 @@ mod tests {
             markdown: true,
             updates: true,
             git: true,
+            format: true,
         });
-        assert_eq!(all.len(), 29);
+        assert_eq!(all.len(), 30);
     }
 
     #[test]
@@ -572,6 +581,7 @@ mod tests {
             markdown: true,
             updates: true,
             git: true,
+            format: true,
         });
         for action in all {
             let label = action.label();

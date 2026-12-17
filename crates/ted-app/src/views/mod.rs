@@ -11,6 +11,7 @@ mod find_files;
 mod find_files_app;
 mod find_results;
 mod folder_icon;
+mod format;
 mod git;
 mod keyboard_menu;
 mod language_menu;

@@ -7,6 +7,7 @@ pub mod explorer;
 pub mod features;
 pub mod file_icon;
 pub mod find_files;
+pub mod format;
 pub mod git;
 pub mod git_branches;
 pub mod git_diff;

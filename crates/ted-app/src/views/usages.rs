@@ -699,6 +699,8 @@ fn read_text<'a>(
 /// with the editor settings.
 pub(crate) struct CodeMenu {
     pub(crate) definitions: bool,
+    /// Format the file is on (#120).
+    pub(crate) format: bool,
 }
 
 impl Global for CodeMenu {}
