@@ -13,15 +13,15 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
 use telaio_syntax::Language;
+use telaio_ui::components::{Splitter, SplitterDrag};
 
 use crate::actions::CycleMarkdownView;
 use crate::state::features::Feature;
-use crate::state::markdown_view::MarkdownView;
+use crate::state::markdown_view::{MarkdownView, split_share};
 use crate::theme::{Palette, PaletteExt};
 
 use super::markdown_preview::MarkdownPreview;
 use super::root::{AppView, DocumentView};
-use super::splitter::{splitter, splitter_line};
 use telaio_editor::views::editor::EditorView;
 
 /// Size of a toolbar button.
@@ -82,19 +82,10 @@ impl AppView {
         let palette = cx.palette();
         let split = view == MarkdownView::Split;
         let share = self.markdown_share;
-        let bounds = self.markdown_bounds.clone();
         h_flex()
             .relative()
             .flex_1()
             .min_h_0()
-            // The row's bounds, for the divider drag (`root.rs`).
-            .when(split, |row| {
-                row.child(
-                    canvas(move |area, _, _| bounds.set(Some(area)), |_, _, _, _| {})
-                        .absolute()
-                        .inset_0(),
-                )
-            })
             .when(view.shows_editor(), |row| {
                 row.child(
                     div()
@@ -129,21 +120,25 @@ impl AppView {
     ) -> impl IntoElement {
         let active = self.resizing_markdown;
         let percent = (share * 100.0).round() as u32;
-        splitter_line(relative(share))
-            .child(
-                splitter("markdown-split-divider", Axis::Horizontal).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                        if event.click_count >= 2 {
-                            this.markdown_share = 0.5;
-                        } else {
-                            this.resizing_markdown = true;
-                        }
-                        cx.stop_propagation();
-                        cx.notify();
-                    }),
-                ),
-            )
+        Splitter::new("markdown-split-divider", Axis::Horizontal)
+            .at(relative(share))
+            .dragging(active)
+            .on_press(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                if event.click_count >= 2 {
+                    this.markdown_share = 0.5;
+                } else {
+                    this.resizing_markdown = true;
+                }
+                cx.notify();
+            }))
+            .on_drag(cx.listener(|this, drag: &SplitterDrag, _, cx| {
+                this.markdown_share = split_share(f32::from(drag.offset), f32::from(drag.length));
+                cx.notify();
+            }))
+            .on_release(cx.listener(|this, _, _, cx| {
+                this.resizing_markdown = false;
+                cx.notify();
+            }))
             .when(active, |divider| {
                 divider.child(
                     div()
