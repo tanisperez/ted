@@ -603,6 +603,7 @@ fn render_vim_mode(mode: VimMode, pending: String, palette: &Palette) -> impl In
         VimMode::Insert => (t!("status.vim_insert"), palette.accent_text),
         VimMode::Visual => (t!("status.vim_visual"), palette.warning),
         VimMode::VisualLine => (t!("status.vim_visual_line"), palette.warning),
+        VimMode::VisualBlock => (t!("status.vim_visual_block"), palette.warning),
     };
     h_flex()
         .items_center()

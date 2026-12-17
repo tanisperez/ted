@@ -33,6 +33,9 @@ _version: 2
 "status.vim_visual_line":
   en: "V-LINE"
   es: "V-LÍNEA"
+"status.vim_visual_block":
+  en: "V-BLOCK"
+  es: "V-BLOQUE"
 "status.wrap":
   en: "Wrap"
   es: "Ajuste"

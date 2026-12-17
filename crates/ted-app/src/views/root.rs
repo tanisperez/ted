@@ -857,7 +857,9 @@ impl AppView {
             window,
             |this, editor, event: &EditorEvent, window, cx| match event {
                 EditorEvent::ShowDiff { line } => this.show_change_diff(editor, *line, window, cx),
-                EditorEvent::VimCommand(command) => this.vim_command(editor, *command, window, cx),
+                EditorEvent::VimCommand(command) => {
+                    this.vim_command(editor, command.clone(), window, cx)
+                }
                 EditorEvent::VimChanged => cx.notify(),
                 EditorEvent::Changed => {}
                 EditorEvent::FollowLink { offset } => {
@@ -867,7 +869,7 @@ impl AppView {
         )
     }
 
-    /// `:w`, `:q`, `:q!`, `:wq` in the document of `editor`, which has the focus.
+    /// `:w`, `:q`, `:q!`, `:wq` and `:e <file>` in the document of `editor`, which has the focus.
     fn vim_command(
         &mut self,
         editor: &Entity<EditorView>,
@@ -875,16 +877,30 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = self
+        let Some((id, path)) = self
             .documents
             .items()
             .iter()
             .find(|document| document.editor() == Some(editor))
-            .map(|document| document.id)
+            .map(|document| (document.id, document.path.clone()))
         else {
             return;
         };
         match command {
+            // Relative to the document's folder, then to the open folder.
+            VimCommand::Edit(file) => {
+                let file = PathBuf::from(file);
+                let base = path
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .map(Path::to_path_buf)
+                    .or_else(|| self.open_folder().cloned());
+                let target = match base {
+                    Some(base) if file.is_relative() => base.join(file),
+                    _ => file,
+                };
+                self.open_path(&target, window, cx);
+            }
             VimCommand::Write => self.save(window, cx).detach(),
             VimCommand::Quit => self.close_document(id, window, cx),
             VimCommand::ForceQuit => self.close_unchecked(id, window, cx),
