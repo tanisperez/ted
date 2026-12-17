@@ -35,17 +35,20 @@ pub enum Feature {
     GoToDefinition,
     /// Format the file with the language's formatter (#120).
     Format,
+    /// JavaServer Pages: their highlighting and go to definition (#180). Off by default.
+    Jsp,
     Vim,
 }
 
 impl Feature {
     /// In the order Settings lists them.
-    pub const ALL: [Feature; 6] = [
+    pub const ALL: [Feature; 7] = [
         Feature::MarkdownPreview,
         Feature::Minimap,
         Feature::Git,
         Feature::GoToDefinition,
         Feature::Format,
+        Feature::Jsp,
         Feature::Vim,
     ];
 
@@ -57,12 +60,13 @@ impl Feature {
             Feature::Git => "git",
             Feature::GoToDefinition => "go_to_definition",
             Feature::Format => "format",
+            Feature::Jsp => "jsp",
             Feature::Vim => "vim",
         }
     }
 
     pub fn default_enabled(self) -> bool {
-        !matches!(self, Feature::Vim)
+        !matches!(self, Feature::Vim | Feature::Jsp)
     }
 
     pub fn label(self) -> String {
@@ -111,7 +115,6 @@ impl Resolution {
         full: true,
         by_name: true,
     };
-    #[cfg(test)]
     pub const BY_NAME: Resolution = Resolution {
         full: false,
         by_name: true,
@@ -133,14 +136,20 @@ pub enum DefinitionLanguage {
     Python,
     Rust,
     Shell,
+    /// Maven POMs (#177).
+    Maven,
+    /// GitLab CI pipelines (#178).
+    GitLabCi,
 }
 
 impl DefinitionLanguage {
     /// In the order the Add language menu lists them.
-    pub const ALL: [DefinitionLanguage; 7] = [
+    pub const ALL: [DefinitionLanguage; 9] = [
+        DefinitionLanguage::GitLabCi,
         DefinitionLanguage::Java,
         DefinitionLanguage::JavaScript,
         DefinitionLanguage::Kotlin,
+        DefinitionLanguage::Maven,
         DefinitionLanguage::Python,
         DefinitionLanguage::Rust,
         DefinitionLanguage::Shell,
@@ -156,6 +165,8 @@ impl DefinitionLanguage {
             DefinitionLanguage::Python => "python",
             DefinitionLanguage::Rust => "rust",
             DefinitionLanguage::Shell => "shell",
+            DefinitionLanguage::Maven => "maven",
+            DefinitionLanguage::GitLabCi => "gitlab_ci",
         }
     }
 
@@ -174,6 +185,8 @@ impl DefinitionLanguage {
             DefinitionLanguage::Python => "Python",
             DefinitionLanguage::Rust => "Rust",
             DefinitionLanguage::Shell => "Shell",
+            DefinitionLanguage::Maven => "Maven POM",
+            DefinitionLanguage::GitLabCi => "GitLab CI",
         }
     }
 
@@ -187,6 +200,8 @@ impl DefinitionLanguage {
             DefinitionLanguage::Python => &[Language::Python],
             DefinitionLanguage::Rust => &[Language::Rust],
             DefinitionLanguage::Shell => &[Language::Shell],
+            DefinitionLanguage::Maven => &[Language::Maven],
+            DefinitionLanguage::GitLabCi => &[Language::GitLabCi],
         }
     }
 
@@ -224,8 +239,10 @@ impl Default for Features {
         Features {
             enabled: Feature::ALL.map(Feature::default_enabled),
             definition_languages: vec![
+                (DefinitionLanguage::GitLabCi, Resolution::BY_NAME),
                 (DefinitionLanguage::Java, Resolution::FULL),
                 (DefinitionLanguage::JavaScript, Resolution::BOTH),
+                (DefinitionLanguage::Maven, Resolution::BY_NAME),
                 (DefinitionLanguage::Python, Resolution::BOTH),
                 (DefinitionLanguage::TypeScript, Resolution::BOTH),
             ],
@@ -249,6 +266,10 @@ impl Features {
     pub fn definition_resolution(&self, language: Language) -> Option<Resolution> {
         if !self.enabled(Feature::GoToDefinition) {
             return None;
+        }
+        // A JSP goes to its includes and to the classes of the folder, by name, while JSP is on.
+        if language == Language::Jsp {
+            return self.enabled(Feature::Jsp).then_some(Resolution::BY_NAME);
         }
         let row = DefinitionLanguage::of(language)?;
         let supported = row.supported();
@@ -468,7 +489,7 @@ mod tests {
         for feature in Feature::ALL {
             assert_eq!(
                 features.enabled(feature),
-                feature != Feature::Vim,
+                !matches!(feature, Feature::Vim | Feature::Jsp),
                 "{feature:?}"
             );
         }
@@ -492,6 +513,8 @@ mod tests {
         assert_eq!(
             features.indexed_languages(),
             HashSet::from([
+                Language::Maven,
+                Language::GitLabCi,
                 Language::Java,
                 Language::JavaScript,
                 Language::TypeScript,

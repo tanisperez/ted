@@ -129,6 +129,20 @@ impl FeatureHooks for FormatFeature {
     }
 }
 
+/// JSP (#180): off, a `.jsp` opens as plain text, as before; on and off, the open pages are
+/// detected again.
+struct JspFeature;
+
+impl FeatureHooks for JspFeature {
+    fn enable(view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
+        view.detect_languages_again(cx);
+    }
+
+    fn disable(view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
+        view.detect_languages_again(cx);
+    }
+}
+
 /// Runs `$hook` of the type of `$feature`, with the arguments that follow.
 macro_rules! dispatch {
     ($feature:expr, $hook:ident ( $($arg:expr),* )) => {
@@ -138,6 +152,7 @@ macro_rules! dispatch {
             Feature::Git => GitFeature::$hook($($arg),*),
             Feature::GoToDefinition => GoToDefinitionFeature::$hook($($arg),*),
             Feature::Format => FormatFeature::$hook($($arg),*),
+            Feature::Jsp => JspFeature::$hook($($arg),*),
             Feature::Vim => VimFeature::$hook($($arg),*),
         }
     };
@@ -281,6 +296,7 @@ fn feature_icon(feature: Feature) -> IconName {
         Feature::Git => IconName::GitBranch,
         Feature::GoToDefinition => IconName::MousePointerClick,
         Feature::Format => IconName::WandSparkles,
+        Feature::Jsp => IconName::FileCode,
         Feature::Vim => IconName::Keyboard,
     }
 }
@@ -300,6 +316,7 @@ fn feature_card(
         Feature::Git => "feature-git",
         Feature::GoToDefinition => "feature-go-to-definition",
         Feature::Format => "feature-format",
+        Feature::Jsp => "feature-jsp",
         Feature::Vim => "feature-vim",
     };
     let toggle = switch(id, on, palette, move |checked, window, cx| {

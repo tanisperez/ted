@@ -189,7 +189,7 @@ mod tests {
     fn the_extensions_match_after_the_names() {
         let choices = choices();
         let found = filter(&choices, "yml");
-        assert_eq!(labels(&choices, &found), ["YAML"]);
+        assert_eq!(labels(&choices, &found), ["GitLab CI", "YAML"]);
         assert_eq!(found[0].matched, None);
         // "kt" is in no name, only in Kotlin's extensions.
         assert_eq!(labels(&choices, &filter(&choices, ".kt")), ["Kotlin"]);

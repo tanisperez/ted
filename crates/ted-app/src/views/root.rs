@@ -791,9 +791,10 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         let max_bytes = self.settings.highlight_max_bytes();
+        let jsp = self.feature_on(crate::state::features::Feature::Jsp);
         editor.update(cx, |editor, cx| {
             let state = &mut editor.state;
-            state.syntax = Syntax::new(detect_language(&path, &state.buffer), max_bytes);
+            state.syntax = Syntax::new(detect_language(&path, &state.buffer, jsp), max_bytes);
             state.path = Some(path.clone());
             super::languages::apply_language_defaults(state, cx);
             cx.notify();
@@ -1174,13 +1175,17 @@ impl AppView {
                 // Only the start of a big file: no editing until the whole text replaces it.
                 state.read_only = lossy || expected_lines.is_some();
                 // A file over the limit is never parsed, not even the start shown first.
+                let jsp = self
+                    .settings
+                    .features
+                    .enabled(crate::state::features::Feature::Jsp);
                 let max_bytes = self.settings.highlight_max_bytes();
                 let max_bytes = if file_size > max_bytes as u64 {
                     0
                 } else {
                     max_bytes
                 };
-                state.syntax = Syntax::new(detect_language(&path, &state.buffer), max_bytes);
+                state.syntax = Syntax::new(detect_language(&path, &state.buffer, jsp), max_bytes);
                 state.path = Some(path);
                 state.disk_modified = modified;
                 let links =
@@ -1234,9 +1239,10 @@ fn spawn_window(path: Option<&Path>) {
 }
 
 /// The language of a file: from its name, or for a script without an extension, from the
-/// shebang in its first line.
-fn detect_language(path: &Path, buffer: &Buffer) -> Language {
+/// shebang in its first line. A JSP is plain text while JSP is off (#180).
+pub(crate) fn detect_language(path: &Path, buffer: &Buffer, jsp: bool) -> Language {
     match Language::detect(path) {
+        Language::Jsp if !jsp => Language::PlainText,
         Language::PlainText if buffer.line_len(0) <= SHEBANG_MAX => {
             let first_line = buffer.line(0).to_string();
             Language::from_shebang(&first_line).unwrap_or(Language::PlainText)

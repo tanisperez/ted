@@ -393,6 +393,13 @@ pub fn kind_letter(kind: SymbolKind) -> char {
             'M'
         }
         SymbolKind::Field | SymbolKind::Constant => 'F',
+        // Maven and GitLab CI (#177, #178).
+        SymbolKind::Dependency => 'D',
+        SymbolKind::Plugin => 'P',
+        SymbolKind::Variable => 'V',
+        SymbolKind::Stage => 'S',
+        SymbolKind::Job => 'J',
+        SymbolKind::Template => '&',
         _ => 'C',
     }
 }

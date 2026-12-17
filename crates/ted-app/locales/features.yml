@@ -93,6 +93,12 @@ _version: 2
 "features.format.explain":
   en: "The command gets the text on its standard input and gives it back formatted on its standard output; {file} is the path of the file. Status is checked when the page opens, looking for the program on the PATH."
   es: "El comando recibe el texto por la entrada estándar y devuelve el formateado por la salida; {file} es la ruta del archivo. «Estado» se comprueba al abrir la página, buscando el programa en el PATH."
+"features.jsp.title":
+  en: "JSP"
+  es: "JSP"
+"features.jsp.description":
+  en: "JavaServer Pages with colors for their scriptlets, directives and EL, and go to definition on includes and classes. Off, a .jsp opens as plain text."
+  es: "Páginas JSP con colores para sus scriptlets, directivas y EL, e Ir a la definición en los include y las clases. Apagado, un .jsp se abre como texto plano."
 "features.vim.title":
   en: "Vim key bindings"
   es: "Atajos de Vim"

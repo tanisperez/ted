@@ -15,6 +15,7 @@
 //!    the editor, and [`SymbolIndex::resolve`] returns its definitions, best first. In a language
 //!    resolved by name, [`SymbolIndex::resolve_by_name`] returns every definition of that name.
 
+mod config;
 mod languages;
 mod resolve;
 mod scripts;
@@ -28,6 +29,7 @@ use std::time::Instant;
 use ted_workspace::{ExplorerFilter, index_files};
 use telaio_syntax::{FileSymbols, Language, Symbol, file_symbols, file_tags, has_symbols};
 
+pub use config::{config_definition, is_config};
 pub use resolve::{FileContext, Target};
 pub use usages::{Usage, UsageRules};
 

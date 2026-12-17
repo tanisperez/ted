@@ -19,6 +19,10 @@ pub enum FileKind {
     Archive,
     /// Lock files (`Cargo.lock`, `package-lock.json`).
     Lock,
+    /// A Maven `pom.xml` (#177).
+    Maven,
+    /// A GitLab CI pipeline, `.gitlab-ci.yml` (#178).
+    GitLabCi,
     /// Anything else, logs included.
     Other,
 }
@@ -38,7 +42,11 @@ pub fn file_kind(name: &str) -> FileKind {
                 FileKind::Text
             };
         }
+        "pom.xml" => return FileKind::Maven,
         _ => {}
+    }
+    if lower.ends_with(".gitlab-ci.yml") || lower.ends_with(".gitlab-ci.yaml") {
+        return FileKind::GitLabCi;
     }
     if lower.ends_with(".lock") || lower == "package-lock.json" || lower == "pnpm-lock.yaml" {
         return FileKind::Lock;
@@ -59,7 +67,9 @@ pub fn file_kind(name: &str) -> FileKind {
         | "cljs" | "elm" | "jl" | "r" | "pl" | "pm" | "groovy" | "gradle" | "sql" | "proto"
         | "graphql" | "gql" | "vue" | "svelte" | "astro" | "sol" | "v" | "d" | "pas" | "f90"
         | "asm" | "s" | "wgsl" | "glsl" | "hlsl" => FileKind::Code,
-        "html" | "htm" | "xhtml" | "css" | "scss" | "sass" | "less" => FileKind::Web,
+        "html" | "htm" | "xhtml" | "css" | "scss" | "sass" | "less" | "jsp" | "jspf" => {
+            FileKind::Web
+        }
         "md" | "markdown" | "mdown" | "mdx" | "txt" | "rst" | "adoc" | "org" | "tex" => {
             FileKind::Text
         }
@@ -100,6 +110,10 @@ mod tests {
     fn kinds_by_whole_name() {
         assert_eq!(file_kind("Makefile"), FileKind::Script);
         assert_eq!(file_kind("Dockerfile"), FileKind::Script);
+        assert_eq!(file_kind("pom.xml"), FileKind::Maven);
+        assert_eq!(file_kind(".gitlab-ci.yml"), FileKind::GitLabCi);
+        assert_eq!(file_kind("deploy.gitlab-ci.yml"), FileKind::GitLabCi);
+        assert_eq!(file_kind("index.jsp"), FileKind::Web);
         assert_eq!(file_kind(".editorconfig"), FileKind::Data);
         assert_eq!(file_kind("LICENSE"), FileKind::Text);
         assert_eq!(file_kind("Cargo.lock"), FileKind::Lock);

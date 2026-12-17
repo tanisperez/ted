@@ -940,6 +940,9 @@ pub(crate) fn file_icon(kind: FileKind, palette: &Palette) -> (IconName, Hsla) {
     match kind {
         FileKind::Code => (IconName::FileCode, palette.warning),
         FileKind::Web => (IconName::FileCode, palette.warning),
+        // As the design: Lucide's package and workflow, no brand logos.
+        FileKind::Maven => (IconName::Package, palette.danger),
+        FileKind::GitLabCi => (IconName::Workflow, palette.success),
         FileKind::Text => (IconName::FileText, palette.info),
         FileKind::Data => (IconName::FileCog, palette.accent_text),
         FileKind::Script => (IconName::FileTerminal, palette.success),

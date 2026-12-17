@@ -158,6 +158,30 @@ impl AppView {
                 .get(&state.syntax.language)
                 .copied()?;
             let buffer = &state.buffer;
+            // A POM, a pipeline or a JSP: what its references point at, read on the whole text,
+            // which is small; past a bound, nothing.
+            let language = state.syntax.language;
+            if ted_symbols::is_config(language) {
+                if buffer.len() > CONFIG_LINK_MAX_BYTES {
+                    return None;
+                }
+                let text = buffer.rope().to_string();
+                let (range, target) = telaio_syntax::config_reference_at(language, &text, offset)?;
+                let link = match target {
+                    telaio_syntax::ConfigTarget::File(_) => true,
+                    telaio_syntax::ConfigTarget::Name(name) => {
+                        telaio_syntax::config_symbols(language, &text)
+                            .iter()
+                            .any(|symbol| symbol.name == name && symbol.name_range != range)
+                            || shared
+                                .read()
+                                .ok()
+                                .and_then(|index| index.as_ref().map(|index| index.has_name(&name)))
+                                .unwrap_or(false)
+                    }
+                };
+                return link.then_some(range);
+            }
             let position = buffer.offset_to_position(offset);
             let line_start = buffer.line_to_byte(position.line);
             let line = buffer.line(position.line).to_string();
@@ -418,6 +442,25 @@ fn find_definition(
     offset: usize,
     path: PathBuf,
 ) -> Found {
+    // A POM, a pipeline or a JSP: its own references, to a name or to a file (#177, #178, #180).
+    if ted_symbols::is_config(language) {
+        let found = shared.read().ok().and_then(|index| {
+            let index = index.as_ref();
+            ted_symbols::config_definition(
+                index,
+                index.map(SymbolIndex::root),
+                language,
+                text,
+                offset,
+                &path,
+            )
+        });
+        return match found {
+            Some(Ok(targets)) => Found::Targets(targets),
+            Some(Err(name)) => Found::Nothing(name),
+            None => Found::Nothing(word_around(text, offset).unwrap_or_default()),
+        };
+    }
     let mut name = word_around(text, offset).unwrap_or_default();
     if resolution.full
         && let Some(reference) = reference_at(language, text, offset)
@@ -460,6 +503,9 @@ fn find_definition(
     }
     Found::Nothing(name)
 }
+
+/// Up to this size a POM, a pipeline or a JSP underlines its references under Ctrl.
+const CONFIG_LINK_MAX_BYTES: usize = 512 * 1024;
 
 /// What Find usages looks for (#175): the declaration under the cursor itself, or what the name
 /// at the cursor resolves to. `Err` with the name when it is a local variable or resolves to
