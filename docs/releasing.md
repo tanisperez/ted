@@ -51,10 +51,36 @@ The work of a version is tracked by its GitHub milestone (`gh issue list --miles
    ```
 
 6. Wait for the `Release` workflow (`gh run watch`). It checks that every package is there,
-   writes `SHA256SUMS`, uploads everything to the draft and then publishes it. If the draft does
+   writes `SHA256SUMS`, uploads everything to the draft and then publishes it. If a platform gets
+   no runner, see "A platform without a runner" below. If the draft does
    not exist yet when the builds finish, the workflow creates one with placeholder notes; edit
    them afterwards with `gh release edit v0.1.0 --notes-file release-notes/0.1.0.md`.
 7. Bump `version` to the next `X.Y.Z-dev` and commit.
+
+### A platform without a runner
+
+GitHub sometimes gives a platform no runner (macOS for 1.0.0, 1.4.0 and 1.4.1). Then the release
+is published without it, and the platform is added when a runner is back, both by running the
+workflow by hand on `main` with a tag:
+
+1. Cancel the stuck run, then publish what builds:
+
+   ```
+   gh workflow run release.yml --ref main -f tag=v1.4.1 -f allow_missing=true
+   ```
+
+   The platforms that fail are left out of the release, of `latest.json` and of `SHA256SUMS`.
+2. Later, build the missing platform alone:
+
+   ```
+   gh workflow run release.yml --ref main -f tag=v1.4.1 -f platforms=macos-arm64
+   ```
+
+   Its packages are added to the release, and `latest.json` and `SHA256SUMS` keep the entries
+   the release already had. A release already published keeps its state: an older tag never
+   becomes the latest release.
+
+The packages are always built from the tag; the workflow itself comes from `main`.
 
 ## Packages
 
