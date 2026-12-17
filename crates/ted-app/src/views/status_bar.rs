@@ -302,13 +302,14 @@ impl AppView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let detected = self
+        // Detected in the text, or the default of its language (#84).
+        let current = self
             .editor()
-            .and_then(|editor| editor.read(cx).state.buffer.indent());
-        let current = detected.unwrap_or(match self.settings.insert_spaces {
-            true => Indent::Spaces(self.settings.tab_size.clamp(1, 16) as u8),
-            false => Indent::Tabs,
-        });
+            .map(|editor| editor.read(cx).state.indent_style())
+            .unwrap_or(match self.settings.insert_spaces {
+                true => Indent::Spaces(self.settings.tab_size.clamp(1, 16) as u8),
+                false => Indent::Tabs,
+            });
         let label = label.unwrap_or_else(|| match current {
             Indent::Tabs => t!("status.tabs").into_owned(),
             Indent::Spaces(count) => t!("status.spaces", count = count).into_owned(),

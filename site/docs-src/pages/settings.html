@@ -31,11 +31,15 @@ description: Every setting of ted, its default, and the settings.toml file.
         <tr><td>Occurrences color</td><td>Indigo</td><td>Indigo, amber, teal or pink, each with a light and a dark version, or a color of your own typed as <code>#rrggbb</code> (applied with <kbd>Enter</kbd> or when you leave the field).</td></tr>
         <tr><td>Indent guides</td><td>On</td><td>A thin vertical line at each indentation level, a bit stronger for the block of the cursor, and a border between the line numbers and the text.</td></tr>
         <tr><td>Right margin</td><td>Off</td><td>A thin vertical line at column 80, 100 or 120, to keep lines short. <code>ruler</code> in <code>settings.toml</code> takes any column.</td></tr>
-        <tr><td>Word wrap</td><td>Off</td><td>Whether code wraps long lines; see <a href="editing.html#word-wrap">Word wrap</a>. Markdown and plain text always wrap.</td></tr>
+        <tr><td>Word wrap</td><td>Off</td><td>Whether code wraps long lines; see <a href="editing.html#word-wrap">Word wrap</a>. Each language can change it in <a href="#languages">Languages</a>: Markdown and plain text wrap by default.</td></tr>
         <tr><td>Tab size</td><td>4</td><td>The columns a tab takes, 2, 4 or 8, and the width of an indentation level in spaces.</td></tr>
         <tr><td>Insert spaces</td><td>On</td><td>Whether <kbd>Tab</kbd> inserts spaces in a new or flat file. A file indented with tabs or spaces keeps its own style.</td></tr>
     </tbody>
 </table></div>
+
+<h2 id="languages">Languages</h2>
+<p>Each language can change three values of Editor: the tab size, whether <kbd>Tab</kbd> inserts spaces and the word wrap. A table has a row per language, with its extensions; a value the row does not change comes from Editor and shows dimmed. Changing it fixes it for that language, the cross removes the row and the language takes everything from Editor again, and <strong>Add language</strong> adds a row.</p>
+<p>The table starts with the languages that behave differently: Markdown (tab size 2, wraps), JSON and YAML (tab size 2), Makefile (tabs) and plain text (wraps). For a file, the indentation detected in its text wins, then its language, then Editor. <kbd>Alt</kbd> <kbd>Z</kbd> still changes the wrap of the open file only. The width of a tab character is the tab size of Editor in every language.</p>
 
 <h2 id="files">Files</h2>
 <div class="table"><table>
@@ -116,6 +120,13 @@ git_confirm_discard = true
 git_diff_side_by_side = false        # the diff tab side by side instead of in one column
 git_commit_action = "commit"
 check_updates = true                  # look for a new version once at startup
+
+[languages.markdown]
+tab_size = 2
+word_wrap = true
+
+[languages.makefile]
+insert_spaces = false
 
 [features.markdown_preview]
 enabled = true

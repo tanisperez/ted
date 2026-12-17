@@ -112,8 +112,8 @@ _version: 2
   en: "Word wrap"
   es: "Ajuste de línea"
 "settings.text.word_wrap_description":
-  en: "For code. Markdown and plain text always wrap, and Alt+Z changes it for the open file."
-  es: "Para el código. Markdown y el texto plano siempre se ajustan, y Alt+Z lo cambia en el archivo abierto."
+  en: "The default value: each language can change it in Languages, and Alt+Z changes it for the open file."
+  es: "El valor por defecto: cada lenguaje puede cambiarlo en Lenguajes, y Alt+Z lo cambia en el archivo abierto."
 "settings.markdown.view":
   en: "View when opening a .md"
   es: "Vista al abrir un .md"
@@ -270,3 +270,45 @@ _version: 2
 "settings.git.confirm_push_description":
   en: "Push and Commit and Push list the commits about to leave and ask first."
   es: "Push y Commit y push muestran los commits que van a salir y preguntan antes."
+"settings.category.languages":
+  en: "Languages"
+  es: "Lenguajes"
+"settings.languages.description":
+  en: "What is not changed here comes from Editor (tab size %{size}, %{spaces}, %{wrap})."
+  es: "Lo que no se cambia aquí sale de Editor (tabulación %{size}, %{spaces}, %{wrap})."
+"settings.languages.spaces_lower":
+  en: "spaces"
+  es: "espacios"
+"settings.languages.tabs_lower":
+  en: "tabs"
+  es: "tabuladores"
+"settings.languages.wrap_lower":
+  en: "wrapping code"
+  es: "ajuste en el código"
+"settings.languages.no_wrap_lower":
+  en: "no wrapping in code"
+  es: "sin ajuste en el código"
+"settings.languages.add":
+  en: "Add language"
+  es: "Añadir lenguaje"
+"settings.languages.language":
+  en: "Language"
+  es: "Lenguaje"
+"settings.languages.extensions":
+  en: "Extensions"
+  es: "Extensiones"
+"settings.languages.tab_size":
+  en: "Tab size"
+  es: "Tabulación"
+"settings.languages.spaces":
+  en: "Spaces"
+  es: "Espacios"
+"settings.languages.wrap":
+  en: "Word wrap"
+  es: "Ajuste de línea"
+"settings.languages.inherit":
+  en: "From Editor"
+  es: "De Editor"
+"settings.languages.explain":
+  en: "The dimmed values come from Editor; changing one fixes it for that language. The cross removes the row and the language takes everything from Editor again. The indentation detected in a file still wins, and Alt+Z changes the wrap of the open file only."
+  es: "Los valores atenuados salen de Editor; al cambiarlos se quedan fijos para ese lenguaje. La cruz quita la fila y el lenguaje vuelve a heredarlo todo de Editor. La sangría detectada en el archivo sigue ganando, y Alt+Z cambia el ajuste solo en el archivo abierto."

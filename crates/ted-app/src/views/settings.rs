@@ -135,6 +135,8 @@ impl AppView {
         theme::apply_settings(cx, settings);
         telaio_ui::ThemeChoice::from(settings.theme).apply(Some(window), cx);
         apply_editor_settings(settings, cx);
+        self.apply_languages_to_editors(cx);
+        let settings = &self.settings;
         log::info!("settings changed: {settings:?}");
         settings::save_settings(settings);
         self.follow_document_icons(cx);
@@ -239,6 +241,7 @@ impl AppView {
 /// called once at startup.
 pub fn apply_editor_settings(settings: &Settings, cx: &mut App) {
     set_indentation(settings.tab_size, settings.insert_spaces);
+    super::languages::set_language_defaults(settings, cx);
     cx.set_global(super::usages::CodeMenu {
         definitions: settings.features.enabled(Feature::GoToDefinition),
         format: settings.features.enabled(Feature::Format),
@@ -298,6 +301,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
         let icon = match category {
             SettingsCategory::Appearance => IconName::Palette,
             SettingsCategory::Editor => IconName::SquarePen,
+            SettingsCategory::Languages => IconName::Languages,
             SettingsCategory::Files => IconName::Files,
             SettingsCategory::Features => IconName::Blocks,
             SettingsCategory::Git => IconName::GitBranch,
@@ -328,6 +332,9 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             ),
             indentation_section(weak.clone(), &palette, &settings),
         ],
+        SettingsCategory::Languages => {
+            super::languages::languages_sections(weak.clone(), &palette, &settings)
+        }
         SettingsCategory::Features => {
             let on_save = LabeledRow::new(
                 t!("features.format.on_save"),

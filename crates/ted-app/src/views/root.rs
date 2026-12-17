@@ -795,6 +795,7 @@ impl AppView {
             let state = &mut editor.state;
             state.syntax = Syntax::new(detect_language(&path, &state.buffer), max_bytes);
             state.path = Some(path.clone());
+            super::languages::apply_language_defaults(state, cx);
             cx.notify();
         });
         if let Some(index) = self
@@ -1618,7 +1619,8 @@ fn editorconfig_template(
     )
 }
 
-pub(crate) fn new_editor(state: EditorState, cx: &mut Context<EditorView>) -> EditorView {
+pub(crate) fn new_editor(mut state: EditorState, cx: &mut Context<EditorView>) -> EditorView {
+    super::languages::apply_language_defaults(&mut state, cx);
     let mut editor = EditorView::new(state, cx);
     editor.set_context_menu(|entries, edit, _, cx| {
         // Go to definition and Find usages first, while go to definition is on (#175), then

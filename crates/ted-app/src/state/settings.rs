@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use super::config::config_dir;
 use super::features::Features;
+use super::languages::Languages;
 use super::locale::LanguageChoice;
 use super::markdown_view::MarkdownView;
 
@@ -35,6 +36,8 @@ pub enum SettingsCategory {
     #[default]
     Appearance,
     Editor,
+    /// What each language changes of Editor (#84).
+    Languages,
     Files,
     Features,
     Git,
@@ -42,9 +45,10 @@ pub enum SettingsCategory {
 }
 
 impl SettingsCategory {
-    pub const ALL: [SettingsCategory; 6] = [
+    pub const ALL: [SettingsCategory; 7] = [
         SettingsCategory::Appearance,
         SettingsCategory::Editor,
+        SettingsCategory::Languages,
         SettingsCategory::Files,
         SettingsCategory::Features,
         SettingsCategory::Git,
@@ -56,6 +60,7 @@ impl SettingsCategory {
         match self {
             SettingsCategory::Appearance => t!("settings.category.appearance"),
             SettingsCategory::Editor => t!("settings.category.editor"),
+            SettingsCategory::Languages => t!("settings.category.languages"),
             SettingsCategory::Files => t!("settings.category.files"),
             SettingsCategory::Features => t!("settings.category.features"),
             SettingsCategory::Git => t!("settings.category.git"),
@@ -380,6 +385,8 @@ pub struct Settings {
     pub git_commit_action: GitCommitAction,
     /// Whether ted looks for a new version once, a few seconds after it starts (#99).
     pub check_updates: bool,
+    /// What each language changes of Editor (#84), as `[languages.*]` tables.
+    pub languages: Languages,
     /// The features that can be turned off (#170): last, as `[features.*]` tables.
     pub features: Features,
 }
@@ -428,6 +435,7 @@ impl Default for Settings {
             git_confirm_push: true,
             git_diff_side_by_side: false,
             check_updates: true,
+            languages: Languages::default(),
             features: Features::default(),
             git_commit_action: GitCommitAction::default(),
         }
@@ -614,6 +622,7 @@ fn parse_settings(content: &str) -> Settings {
     if let Some(value) = flag("check_updates") {
         settings.check_updates = value;
     }
+    settings.languages = Languages::parse(&table);
     settings.features = Features::parse(&table);
     settings
 }

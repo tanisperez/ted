@@ -15,6 +15,7 @@ mod format;
 mod git;
 mod keyboard_menu;
 mod language_menu;
+mod languages;
 mod location;
 mod logo;
 mod markdown;

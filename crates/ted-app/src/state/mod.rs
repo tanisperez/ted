@@ -15,6 +15,7 @@ pub mod git_gutter;
 pub mod git_selection;
 pub mod git_sync;
 pub mod language_picker;
+pub mod languages;
 pub mod launch;
 pub mod locale;
 pub mod markdown_view;

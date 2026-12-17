@@ -490,6 +490,7 @@ impl AppView {
             editor.update(cx, |editor, cx| {
                 log::debug!("highlighting the document as {}", language.name());
                 editor.state.syntax.set_language(language);
+                super::languages::apply_language_defaults(&mut editor.state, cx);
                 cx.notify();
             });
             cx.notify();
