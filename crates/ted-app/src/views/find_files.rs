@@ -42,10 +42,9 @@ use ted_workspace::{
     CONTEXT_LINES, ExplorerFilter, FileMask, find_lines, index_files, lines_around, read_text,
 };
 use telaio_text::{Buffer, SearchQuery};
-use telaio_ui::components::{CheckState, PrimaryButton, SecondaryButton, TriCheckbox};
+use telaio_ui::components::{CheckState, PrimaryButton, SecondaryButton, Splitter, TriCheckbox};
 
 use super::explorer::file_icon;
-use super::splitter::{splitter, splitter_row};
 use crate::state::file_icon::file_kind;
 use crate::state::find_files::{
     Edges, FileResult, FindFiles, LineSpans, MAX_MATCHES, Part, Rect, Row, Scope, context_syntax,
@@ -470,7 +469,6 @@ impl FindFilesView {
         });
     }
 
-    /// The pointer moved to `position` while dragging.
     /// Ends a drag of the window, of one of its edges or of its splitter.
     fn end_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Keeps where it was drawn, inside the window, not where the pointer went past the
@@ -489,6 +487,7 @@ impl FindFilesView {
         cx.notify();
     }
 
+    /// The pointer moved to `position` while dragging.
     fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(mut drag) = self.drag else {
             return;
@@ -1293,20 +1292,17 @@ impl Render for FindFilesView {
                 )
                 .track_scroll(&self.list_scroll)
                 .size_full();
-                // The divider of every splitter (#161), on the list's bottom edge.
-                let divider = splitter_row(px(list_rows_height)).child(
-                    splitter("find-files-divider", Axis::Vertical).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            match event.click_count {
-                                2.. => this.reset(DragKind::Split),
-                                _ => this.start_drag(DragKind::Split, event.position),
-                            }
-                            cx.notify();
-                        }),
-                    ),
-                );
+                // The divider of every splitter (#161), on the list's bottom edge. Only its press:
+                // the drag layer follows the moves of every drag of this window, this one too.
+                let divider = Splitter::new("find-files-divider", Axis::Vertical)
+                    .at(px(list_rows_height))
+                    .on_press(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                        match event.click_count {
+                            2.. => this.reset(DragKind::Split),
+                            _ => this.start_drag(DragKind::Split, event.position),
+                        }
+                        cx.notify();
+                    }));
                 v_flex()
                     .relative()
                     .child(

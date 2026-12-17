@@ -7,8 +7,6 @@
 //! (lanes in `--topo-order`). The rows are a `uniform_list`, so a long history costs only the
 //! rows on screen. There is one history tab, opened from the Git panel's header.
 
-use std::cell::Cell;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,7 +21,7 @@ use telaio_git::{
     CommitDetail, GitError, GraphLayout, GraphRow, LinePart, LogCommit, LogQuery, RefLabelKind,
     Repo,
 };
-use telaio_ui::components::{EmptyState, text_field};
+use telaio_ui::components::{EmptyState, Splitter, SplitterDrag, text_field};
 
 use crate::state::git_branches::relative_time;
 use crate::state::locale::plural;
@@ -31,7 +29,6 @@ use crate::theme::{Palette, PaletteExt};
 use crate::views::root::AppView;
 
 use super::super::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
-use super::super::splitter::{splitter, splitter_row};
 use super::diff_view::{DiffView, short_oid};
 use super::letter_color;
 
@@ -116,8 +113,6 @@ pub(crate) struct HistoryView {
     log_share: f32,
     /// Whether the line between the log and the bottom is being dragged.
     resizing: bool,
-    /// The body's bounds in the last frame, for the drag.
-    body_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Where `Up`, `Down` and `F4` act: the log.
     focus: FocusHandle,
     _subscription: Subscription,
@@ -161,7 +156,6 @@ impl HistoryView {
             app,
             log_share: LOG_SHARE,
             resizing: false,
-            body_bounds: Rc::default(),
             focus: cx.focus_handle(),
             _subscription: subscription,
         };
@@ -493,30 +487,30 @@ impl HistoryView {
             .into_any_element()
     }
 
-    /// Ends the drag of the line between the log and the bottom, if one is going on.
-    fn end_resize(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.resizing) {
-            cx.notify();
-        }
-    }
-
     /// The line between the log and the bottom: drag it to share the height, double click it
     /// for the first share.
     fn render_divider(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        splitter_row(relative(self.log_share)).child(
-            splitter("history-split", Axis::Vertical).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|view, event: &MouseDownEvent, _, cx| {
-                    if event.click_count >= 2 {
-                        view.log_share = LOG_SHARE;
-                    } else {
-                        view.resizing = true;
-                    }
-                    cx.stop_propagation();
+        Splitter::new("history-split", Axis::Vertical)
+            .at(relative(self.log_share))
+            .dragging(self.resizing)
+            .on_press(cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                if event.click_count >= 2 {
+                    view.log_share = LOG_SHARE;
+                } else {
+                    view.resizing = true;
+                }
+                cx.notify();
+            }))
+            .on_drag(cx.listener(|view, drag: &SplitterDrag, _, cx| {
+                if drag.length > px(0.0) {
+                    view.log_share = drag.share().clamp(LOG_SHARE_MIN, LOG_SHARE_MAX);
                     cx.notify();
-                }),
-            ),
-        )
+                }
+            }))
+            .on_release(cx.listener(|view, _, _, cx| {
+                view.resizing = false;
+                cx.notify();
+            }))
     }
 }
 
@@ -588,7 +582,6 @@ impl Render for HistoryView {
                 ))
                 .into_any_element()
         };
-        let bounds = self.body_bounds.clone();
         let diff = match &self.diff {
             Some(diff) if self.selected_file.is_some() => {
                 div().flex_1().min_w_0().h_full().child(diff.clone())
@@ -606,11 +599,6 @@ impl Render for HistoryView {
             .relative()
             .flex_1()
             .min_h_0()
-            .child(
-                canvas(move |area, _, _| bounds.set(Some(area)), |_, _, _, _| {})
-                    .absolute()
-                    .inset_0(),
-            )
             .child(
                 v_flex()
                     .id("history-log")
@@ -630,33 +618,7 @@ impl Render for HistoryView {
                     .child(list),
             )
             .child(bottom)
-            .child(self.render_divider(cx))
-            .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
-                // The button came up where no release reached this view (outside the window).
-                if view.resizing && !event.dragging() {
-                    view.end_resize(cx);
-                    return;
-                }
-                if view.resizing
-                    && let Some(bounds) = view.body_bounds.get()
-                    && bounds.size.height > px(0.0)
-                {
-                    let share = f32::from(event.position.y - bounds.origin.y)
-                        / f32::from(bounds.size.height);
-                    view.log_share = share.clamp(LOG_SHARE_MIN, LOG_SHARE_MAX);
-                    cx.notify();
-                }
-            }))
-            // Both: the splitter's band occludes and follows the pointer, so the button usually
-            // comes up over it, where this view does not read as hovered.
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|view, _, _, cx| view.end_resize(cx)),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|view, _, _, cx| view.end_resize(cx)),
-            );
+            .child(self.render_divider(cx));
         v_flex()
             .id("history-view")
             .size_full()
