@@ -471,6 +471,24 @@ impl FindFilesView {
     }
 
     /// The pointer moved to `position` while dragging.
+    /// Ends a drag of the window, of one of its edges or of its splitter.
+    fn end_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Keeps where it was drawn, inside the window, not where the pointer went past the
+        // edge. A click that did not move it changes nothing.
+        if let Some(Drag {
+            kind: DragKind::Move,
+            moved: true,
+            ..
+        }) = self.drag.take()
+        {
+            self.origin = Some(point(px(self.drawn.x), px(self.drawn.y)));
+        }
+        // The keys (arrows, Enter, Escape) keep working after a drag.
+        self.query_input
+            .update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+    }
+
     fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(mut drag) = self.drag else {
             return;
@@ -1466,8 +1484,12 @@ impl Render for FindFilesView {
                 .inset_0()
                 .occlude()
                 .cursor(drag_cursor(drag.kind))
-                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                    this.drag_to(event.position, cx);
+                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                    if event.dragging() {
+                        this.drag_to(event.position, cx);
+                    } else {
+                        this.end_drag(window, cx);
+                    }
                 }))
                 // The second press of a double click lands here.
                 .on_mouse_down(
@@ -1483,22 +1505,12 @@ impl Render for FindFilesView {
                 )
                 .on_mouse_up(
                     MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        // Keeps where it was drawn, inside the window, not where the pointer
-                        // went past the edge. A click that did not move it changes nothing.
-                        if let Some(Drag {
-                            kind: DragKind::Move,
-                            moved: true,
-                            ..
-                        }) = this.drag.take()
-                        {
-                            this.origin = Some(point(px(this.drawn.x), px(this.drawn.y)));
-                        }
-                        // The keys (arrows, Enter, Escape) keep working after a drag.
-                        this.query_input
-                            .update(cx, |input, cx| input.focus(window, cx));
-                        cx.notify();
-                    }),
+                    cx.listener(|this, _, window, cx| this.end_drag(window, cx)),
+                )
+                // The button may also come up outside the window.
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.end_drag(window, cx)),
                 )
         });
         div()

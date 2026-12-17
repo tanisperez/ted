@@ -1301,6 +1301,18 @@ impl AppView {
     }
 
     /// The invisible strip on the explorer's right edge that resizes it.
+    /// Ends the drag of the explorer's edge or of the Markdown splitter, if one is going on.
+    fn end_resize(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.resizing_explorer) {
+            let width = self.explorer_width.round();
+            cx.background_spawn(async move { crate::state::window::save_explorer_width(width) })
+                .detach();
+        }
+        if std::mem::take(&mut self.resizing_markdown) {
+            cx.notify();
+        }
+    }
+
     fn render_resize_handle(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // Over the panel's right border, with the divider of Postino (#161).
         splitter_line(px(self.explorer_width - 1.0)).child(
@@ -1525,6 +1537,11 @@ impl Render for AppView {
                 }),
             )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                // The button came up where no release reached this view (outside the window).
+                if !event.dragging() {
+                    this.end_resize(cx);
+                    return;
+                }
                 if this.resizing_explorer {
                     let width = f32::from(event.position.x);
                     this.explorer_width = width.clamp(EXPLORER_WIDTH_MIN, EXPLORER_WIDTH_MAX);
@@ -1540,20 +1557,15 @@ impl Render for AppView {
                     cx.notify();
                 }
             }))
+            // Both: the splitter's band occludes and follows the pointer, so the button usually
+            // comes up over it, where this view does not read as hovered.
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    if std::mem::take(&mut this.resizing_explorer) {
-                        let width = this.explorer_width.round();
-                        cx.background_spawn(async move {
-                            crate::state::window::save_explorer_width(width)
-                        })
-                        .detach();
-                    }
-                    if std::mem::take(&mut this.resizing_markdown) {
-                        cx.notify();
-                    }
-                }),
+                cx.listener(|this, _, _, cx| this.end_resize(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.end_resize(cx)),
             )
             .size_full()
             .relative()
