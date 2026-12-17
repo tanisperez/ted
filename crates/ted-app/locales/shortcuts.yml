@@ -204,6 +204,12 @@ _version: 2
 "shortcuts.action.go_to_definition":
   en: "Go to definition"
   es: "Ir a la definición"
+"shortcuts.action.file_symbols":
+  en: "Go to a symbol of the file"
+  es: "Ir a un símbolo del archivo"
+"shortcuts.action.folder_symbols":
+  en: "Go to a symbol of the folder"
+  es: "Ir a un símbolo de la carpeta"
 "shortcuts.action.navigate_back":
   en: "Back, after going to a definition"
   es: "Volver, tras ir a una definición"

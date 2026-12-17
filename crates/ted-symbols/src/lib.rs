@@ -58,6 +58,17 @@ pub struct SymbolIndex {
     scripts: scripts::ScriptConfig,
 }
 
+/// The definitions of `text`, a file in `language`, in the order they appear: the outline of the
+/// open file for `@` in the search (#174). Empty when the language has neither symbols nor tags.
+/// Blocking.
+pub fn outline(language: Language, text: &str) -> Vec<Symbol> {
+    let mut symbols = parse_source(language, text)
+        .map(|parsed| parsed.symbols)
+        .unwrap_or_default();
+    symbols.sort_by_key(|symbol| symbol.name_range.start);
+    symbols
+}
+
 /// The definitions of `text`, a file in `language`: with its package and imports when the
 /// language has symbols, by name only otherwise. `None` when the language has neither. Blocking.
 fn parse_source(language: Language, text: &str) -> Option<FileSymbols> {
@@ -140,6 +151,25 @@ impl SymbolIndex {
     /// Whether some definition has this name. Cheap: a hash lookup.
     pub fn has_name(&self, name: &str) -> bool {
         self.by_name.contains_key(name)
+    }
+
+    /// Every name defined in the folder, each once, in no order: what `#` in the search ranks
+    /// (#174).
+    pub fn names(&self) -> Vec<&str> {
+        self.by_name.keys().map(|name| &**name).collect()
+    }
+
+    /// Every definition named `name`, in no order.
+    pub fn definitions_named(&self, name: &str) -> Vec<Target> {
+        self.by_name
+            .get(name)
+            .into_iter()
+            .flatten()
+            .filter_map(|&(file, symbol)| {
+                let file = self.files.get(file as usize)?.as_ref()?;
+                Some(Target::of(file, file.symbols.get(symbol as usize)?))
+            })
+            .collect()
     }
 
     /// Parses `path` again from `text`, or drops it when `text` is `None` (the file is gone) or
@@ -305,6 +335,37 @@ mod tests {
         for line in status.lines().filter(|line| line.starts_with("VmHWM")) {
             println!("{line}");
         }
+    }
+
+    #[test]
+    fn outlines_a_file_and_lists_the_names_of_the_folder() {
+        let text = "package a;\nclass Order {\n  int total;\n  void place() {}\n}\n";
+        let names: Vec<String> = outline(Language::Java, text)
+            .into_iter()
+            .map(|symbol| symbol.name)
+            .collect();
+        assert_eq!(names, ["Order", "total", "place"]);
+        assert!(outline(Language::PlainText, "anything").is_empty());
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "a/Order.java", text);
+        write(
+            root,
+            "b/Other.java",
+            "package b;\nclass Other { void place() {} }\n",
+        );
+        let index = SymbolIndex::build(&ExplorerFilter::new(root, &[]), root, java());
+        let mut names = index.names();
+        names.sort_unstable();
+        assert_eq!(names, ["Order", "Other", "place", "total"]);
+        let mut places: Vec<String> = index
+            .definitions_named("place")
+            .into_iter()
+            .map(|target| target.container.unwrap_or_default())
+            .collect();
+        places.sort();
+        assert_eq!(places, ["Order", "Other"]);
     }
 
     #[test]

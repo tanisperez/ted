@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Position};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::*;
 use gpui_kit::prelude::*;
@@ -30,10 +30,11 @@ use telaio_ui::components::{
 
 use crate::actions;
 use crate::state::launch::{Target, shorten_path};
-use crate::state::palette::{self, ActionId, MAX_FILE_RESULTS, Match};
+use crate::state::palette::{self, ActionId, MAX_FILE_RESULTS, Match, Mode, SymbolHit};
 use crate::theme::{Palette, PaletteExt};
 
 use super::root::AppView;
+use super::search_symbols::{Preview, SharedPreview, SymbolSource, render_symbols};
 use telaio_editor::views::editor::KEY_CONTEXT as EDITOR_CONTEXT;
 
 /// Width of the palette.
@@ -62,10 +63,14 @@ pub(crate) struct SearchResults {
     files: Vec<Match>,
     /// The ranking in flight; replacing it drops (cancels) the previous one.
     _ranking: Option<Task<()>>,
+    /// What `@` and `#` search (#174).
+    pub(crate) symbols: SymbolSource,
+    /// The best symbols of the folder for the `#` query, `None` while the index is built.
+    folder_hits: Option<Vec<SymbolHit>>,
 }
 
 impl SearchResults {
-    fn new(index: Option<Arc<FileIndex>>, indexing: bool) -> Self {
+    fn new(index: Option<Arc<FileIndex>>, indexing: bool, symbols: SymbolSource) -> Self {
         Self {
             query: String::new(),
             generation: 0,
@@ -73,7 +78,14 @@ impl SearchResults {
             indexing,
             files: Vec::new(),
             _ranking: None,
+            symbols,
+            folder_hits: Some(Vec::new()),
         }
+    }
+
+    /// The symbols of the folder found by `#`, `None` while the index is built.
+    pub(crate) fn folder_hits(&self) -> Option<&[SymbolHit]> {
+        self.folder_hits.as_deref()
     }
 
     fn set_query(&mut self, query: String, cx: &mut Context<Self>) {
@@ -91,10 +103,24 @@ impl SearchResults {
         self.rank(cx);
     }
 
-    /// Ranks the files for the current query in the background.
+    /// Ranks the files, or the symbols of the folder after `#`, for the current query in the
+    /// background. The symbols of the file (`@`) are few: the palette ranks them as it renders.
     fn rank(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
+        match palette::mode(&self.query) {
+            (Mode::Everything, _) => {}
+            (Mode::FileSymbols, _) => {
+                self._ranking = None;
+                cx.notify();
+                return;
+            }
+            (Mode::FolderSymbols, query) => {
+                let query = query.to_string();
+                self.rank_symbols(query, generation, cx);
+                return;
+            }
+        }
         let Some(index) = self.index.clone() else {
             cx.notify();
             return;
@@ -125,6 +151,42 @@ impl SearchResults {
     }
 }
 
+impl SearchResults {
+    /// Ranks the folder's symbols for `query` (`#` taken off) in the background.
+    fn rank_symbols(&mut self, query: String, generation: u64, cx: &mut Context<Self>) {
+        if !self.symbols.folder_on || palette::normalize_query(&query).is_empty() {
+            self.folder_hits = Some(Vec::new());
+            self._ranking = None;
+            cx.notify();
+            return;
+        }
+        let index = Arc::clone(&self.symbols.index);
+        let open = self.symbols.open.clone();
+        let recents = self.symbols.recents.clone();
+        self._ranking = Some(cx.spawn(async move |this, cx| {
+            let hits = cx
+                .background_spawn(async move {
+                    let index = index.read().ok()?;
+                    let index = index.as_ref()?;
+                    Some(palette::rank_symbols(
+                        &query,
+                        index,
+                        open.as_deref(),
+                        &recents,
+                        palette::MAX_SYMBOL_RESULTS,
+                    ))
+                })
+                .await;
+            let _ = this.update(cx, |results, cx| {
+                if results.generation == generation {
+                    results.folder_hits = hits;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+}
+
 /// What a file row opens.
 #[derive(Clone)]
 struct FileRow {
@@ -147,6 +209,17 @@ impl AppView {
     /// Opens the global search. A no-op while another dialog shows, so `Ctrl+K` never stacks a
     /// second one.
     pub(crate) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_search_with("", window, cx);
+    }
+
+    /// Opens the global search with `query` typed: `@` for the symbols of the file (`Ctrl+F12`),
+    /// `#` for those of the folder (`Ctrl+T`, #174).
+    pub(crate) fn open_search_with(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if window.has_active_dialog(cx) {
             return;
         }
@@ -162,11 +235,14 @@ impl AppView {
             self.refresh_file_index(root.clone(), cx);
         }
         let indexing = root.is_some() && self.indexing == root;
-        let results = cx.new(|_| SearchResults::new(self.file_index.clone(), indexing));
+        let editor = self.editor().cloned();
+        let symbols = self.symbol_source(root.is_some(), editor.as_ref(), cx);
+        let results = cx.new(|_| SearchResults::new(self.file_index.clone(), indexing, symbols));
         self.search = Some(results.downgrade());
+        self.outline_in_background(editor.as_ref(), &results, cx);
+        let preview = Preview::new(editor.clone(), self.cursor_location(cx), cx);
 
         let recent = recent_rows(&self.recents.files, root.as_deref());
-        let editor = self.editor().cloned();
         let context = palette::Context {
             folder: root.is_some(),
             document: self.documents.active().is_some(),
@@ -186,7 +262,17 @@ impl AppView {
 
         let weak = cx.weak_entity();
         let command_state = cx.new(|cx| CommandState::new(window, cx));
-        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("search.hint")));
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("search.hint"))
+                .default_value(query.to_string())
+        });
+        if !query.is_empty() {
+            results.update(cx, |results, cx| results.set_query(query.to_string(), cx));
+            command_state.update(cx, |state, cx| {
+                state.set_query(query.to_string(), window, cx)
+            });
+        }
         // Typing drives both `Command`'s query (it resets the selection) and the file ranking.
         let query_subscription = window.subscribe(&search_input, cx, {
             let command_state = command_state.clone();
@@ -200,8 +286,11 @@ impl AppView {
             }
         });
         let focus_input = search_input.clone();
+        let closed_preview = preview.clone();
         window.open_dialog(cx, move |dialog, window, _cx| {
             let _ = &query_subscription;
+            let preview = preview.clone();
+            let closed_preview = closed_preview.clone();
             let weak = weak.clone();
             let command_state = command_state.clone();
             let search_input = search_input.clone();
@@ -229,14 +318,20 @@ impl AppView {
                             &recent,
                             &actions,
                             editor.as_ref(),
+                            &preview,
                             cx,
                         ))
                         .into_any_element()
                 },
             )
+            .on_close(move |_, _, cx| Preview::closed(&closed_preview, cx))
         });
         // After `open_dialog`, which keeps the focus it finds to give it back on close.
-        focus_input.update(cx, |state, cx| state.focus(window, cx));
+        // With the cursor after a typed `@` or `#`.
+        let end = query.encode_utf16().count() as u32;
+        focus_input.update(cx, |state, cx| {
+            state.set_cursor_position(Position::new(0, end), window, cx)
+        });
     }
 
     /// Lists the folder's files again in the background, unless a listing of it already runs.
@@ -350,6 +445,8 @@ fn boxed_action(action: ActionId) -> Option<Box<dyn Action>> {
         CopyPath => Box::new(actions::CopyPath),
         Reveal => Box::new(actions::RevealInFileManager),
         OpenSwitcher => Box::new(actions::OpenSwitcher),
+        FileSymbols => Box::new(actions::GoToFileSymbol),
+        FolderSymbols => Box::new(actions::GoToFolderSymbol),
         Find => Box::new(telaio_editor::views::find::OpenFind),
         Replace => Box::new(telaio_editor::views::find::OpenReplace),
         GoToLine => Box::new(telaio_editor::views::goto::OpenGoto),
@@ -373,8 +470,25 @@ fn render_palette(
     recent: &[FileRow],
     actions: &[ActionRow],
     editor: Option<&Entity<telaio_editor::views::editor::EditorView>>,
+    preview: &SharedPreview,
     cx: &mut App,
 ) -> AnyElement {
+    let query = results.read(cx).query.clone();
+    match palette::mode(&query) {
+        (Mode::Everything, _) => {}
+        (mode, query) => {
+            return render_symbols(
+                mode,
+                query,
+                weak,
+                command_state,
+                search_input,
+                results,
+                preview,
+                cx,
+            );
+        }
+    }
     let palette = cx.palette();
     let mono_font = cx.theme().mono_font_family.clone();
     let state = results.read(cx);
@@ -549,7 +663,7 @@ fn run(
 
 /// The search row: the icon and a borderless field at [`SEARCH_ROW_HEIGHT`], inside `Command`'s
 /// key context, so Up, Down, Enter and Escape typed in it still move, confirm and cancel.
-fn render_search_row(search_input: &Entity<InputState>, cx: &App) -> AnyElement {
+pub(crate) fn render_search_row(search_input: &Entity<InputState>, cx: &App) -> AnyElement {
     h_flex()
         .flex_none()
         .h(px(SEARCH_ROW_HEIGHT))
@@ -676,6 +790,8 @@ fn action_icon(action: ActionId) -> Lucide {
         CopyPath => Lucide::Copy,
         Reveal => Lucide::FolderSearch,
         OpenSwitcher => Lucide::FolderClock,
+        FileSymbols => Lucide::AtSign,
+        FolderSymbols => Lucide::Hash,
     }
 }
 

@@ -27,10 +27,10 @@ use telaio_ui::components::{
 };
 
 use crate::actions::{
-    ChangeLanguage, CloseTab, CycleMarkdownView, GitPull, GitPush, NewBranch, NewFile, NewWindow,
-    NextTab, OpenFile, OpenFolder, OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts,
-    OpenSwitcher, PreviousTab, Save, ShowWhatsNew, ToggleExplorer, ToggleGit, ZoomIn, ZoomOut,
-    ZoomReset,
+    ChangeLanguage, CloseTab, CycleMarkdownView, GitPull, GitPush, GoToFileSymbol,
+    GoToFolderSymbol, NewBranch, NewFile, NewWindow, NextTab, OpenFile, OpenFolder,
+    OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts, OpenSwitcher, PreviousTab, Save,
+    ShowWhatsNew, ToggleExplorer, ToggleGit, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::state::git::GitState;
 use crate::state::launch::{self, LaunchError, Target};
@@ -1439,6 +1439,12 @@ impl Render for AppView {
                 cx.listener(|this, _: &OpenShortcuts, window, cx| this.open_shortcuts(window, cx)),
             )
             .on_action(cx.listener(|this, _: &OpenSearch, window, cx| this.open_search(window, cx)))
+            .on_action(cx.listener(|this, _: &GoToFileSymbol, window, cx| {
+                this.open_search_with("@", window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GoToFolderSymbol, window, cx| {
+                this.open_search_with("#", window, cx)
+            }))
             .on_action(cx.listener(|this, _: &OpenSwitcher, window, cx| {
                 this.switcher
                     .update(cx, |switcher, cx| switcher.open(window, cx))

@@ -96,3 +96,63 @@ _version: 2
 "search.action.reveal":
   en: "Show in file manager"
   es: "Mostrar en el gestor de archivos"
+"search.action.file_symbols":
+  en: "Go to a symbol of the file"
+  es: "Ir a un símbolo del archivo"
+"search.action.folder_symbols":
+  en: "Go to a symbol of the folder"
+  es: "Ir a un símbolo de la carpeta"
+"search.file_symbols":
+  en: "Symbols of %{file}"
+  es: "Símbolos de %{file}"
+"search.folder_symbols":
+  en: "Symbols of the folder"
+  es: "Símbolos de la carpeta"
+"search.count_of":
+  en: "%{shown} of %{total}"
+  es: "%{shown} de %{total}"
+"search.line":
+  en: "line %{line}"
+  es: "línea %{line}"
+"search.untitled":
+  en: "the document"
+  es: "el documento"
+"search.no_file":
+  en: "Open a file in the editor to list its symbols"
+  es: "Abre un archivo en el editor para ver sus símbolos"
+"search.no_symbols":
+  en: "No symbols in this file"
+  es: "Este archivo no tiene símbolos"
+"search.symbols_no_folder":
+  en: "Open a folder to search its symbols"
+  es: "Abre una carpeta para buscar sus símbolos"
+"search.symbols_off":
+  en: "Turn on Go to definition to search the folder"
+  es: "Activa Ir a la definición para buscar en la carpeta"
+"search.symbols_type":
+  en: "Type a name to search the symbols of the folder"
+  es: "Escribe un nombre para buscar los símbolos de la carpeta"
+"search.symbols_indexing":
+  en: "Indexing the folder…"
+  es: "Indexando la carpeta…"
+"search.indexed_files":
+  en: "%{count} files indexed"
+  es: "%{count} archivos indexados"
+"search.hint_browse":
+  en: "browse"
+  es: "ir mirando"
+"search.hint_go":
+  en: "go"
+  es: "ir"
+"search.hint_back":
+  en: "go back"
+  es: "volver"
+"search.hint_clear_at":
+  en: "Delete the @ to search files"
+  es: "Borra la @ para buscar archivos"
+"search.hint_move":
+  en: "move"
+  es: "moverse"
+"search.hint_open":
+  en: "open"
+  es: "abrir"

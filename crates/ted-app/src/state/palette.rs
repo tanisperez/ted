@@ -7,7 +7,11 @@
 //! per path (two reused buffers) and keeps only the best [`MAX_FILE_RESULTS`], and the view runs
 //! it on the background executor.
 
+use std::path::{Path, PathBuf};
+
 use rust_i18n::t;
+use ted_symbols::{SymbolIndex, Target};
+use telaio_syntax::SymbolKind;
 
 /// How many files the search shows at most: the best ones. Rendering more is wasted work, no one
 /// scrolls through thousands of results.
@@ -43,6 +47,10 @@ pub enum ActionId {
     CopyPath,
     Reveal,
     OpenSwitcher,
+    /// `@` in the search: the symbols of the open file (#174).
+    FileSymbols,
+    /// `#` in the search: the symbols of the open folder (#174).
+    FolderSymbols,
 }
 
 /// What is open, which decides the actions listed: one that would do nothing is left out.
@@ -79,13 +87,14 @@ impl ActionId {
                 FoldBlock,
                 UnfoldBlock,
                 ChangeLanguage,
+                FileSymbols,
             ]);
         }
         if context.markdown {
             actions.extend([CycleMarkdownView, OpenMarkdownPreview]);
         }
         if context.folder {
-            actions.push(ToggleExplorer);
+            actions.extend([FolderSymbols, ToggleExplorer]);
             if context.git {
                 actions.push(ToggleGit);
             }
@@ -138,6 +147,8 @@ impl ActionId {
             CopyPath => "search.action.copy_path",
             Reveal => "search.action.reveal",
             OpenSwitcher => "search.action.switcher",
+            FileSymbols => "search.action.file_symbols",
+            FolderSymbols => "search.action.folder_symbols",
         };
         t!(key).into_owned()
     }
@@ -344,6 +355,98 @@ pub fn rank_labels(query: &str, labels: &[String]) -> Vec<Match> {
     matches
 }
 
+/// What the search looks for, from the first character of the query (#174).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Files and actions.
+    Everything,
+    /// `@`: the symbols of the open file.
+    FileSymbols,
+    /// `#`: the symbols of the open folder, from the index of go to definition.
+    FolderSymbols,
+}
+
+/// The mode of `query` and the query without its `@` or `#`.
+pub fn mode(query: &str) -> (Mode, &str) {
+    if let Some(rest) = query.strip_prefix('@') {
+        (Mode::FileSymbols, rest)
+    } else if let Some(rest) = query.strip_prefix('#') {
+        (Mode::FolderSymbols, rest)
+    } else {
+        (Mode::Everything, query)
+    }
+}
+
+/// The letter of a symbol's kind in the search: `C` a type, `M` a method or a function, `F` a
+/// field or a constant (design `ted 1.5.0`).
+pub fn kind_letter(kind: SymbolKind) -> char {
+    match kind {
+        SymbolKind::Method | SymbolKind::Constructor | SymbolKind::Function | SymbolKind::Macro => {
+            'M'
+        }
+        SymbolKind::Field | SymbolKind::Constant => 'F',
+        _ => 'C',
+    }
+}
+
+/// How many symbols of the folder the search shows at most.
+pub const MAX_SYMBOL_RESULTS: usize = 50;
+
+/// A symbol of the folder found by `#`: its definition, the match's score and the matched char
+/// indices of its name.
+#[derive(Debug, Clone)]
+pub struct SymbolHit {
+    pub target: Target,
+    pub score: i32,
+    pub positions: Vec<usize>,
+}
+
+/// Ranks the names of the folder's definitions against `query` and lists their definitions,
+/// best first, at most `limit`. Among equal scores the shorter name goes first, and for one
+/// name the definition in the open file, then those in the recent files, newest first (design
+/// `ted 1.5.0`). Blocking: the view runs it in the background.
+pub fn rank_symbols(
+    query: &str,
+    index: &SymbolIndex,
+    open: Option<&Path>,
+    recents: &[PathBuf],
+    limit: usize,
+) -> Vec<SymbolHit> {
+    let names = index.names();
+    // Each hit with the length of its name: the shorter wins a tie, as with the files.
+    let mut hits: Vec<(SymbolHit, usize)> = Vec::new();
+    for found in rank_paths(query, names.iter().copied(), limit) {
+        let name = names[found.index];
+        for target in index.definitions_named(name) {
+            let hit = SymbolHit {
+                target,
+                score: found.score,
+                positions: found.positions.clone(),
+            };
+            hits.push((hit, name.len()));
+        }
+    }
+    let preference = |path: &Path| -> usize {
+        if open == Some(path) {
+            return 0;
+        }
+        recents
+            .iter()
+            .position(|recent| recent == path)
+            .map_or(usize::MAX, |at| at + 1)
+    };
+    hits.sort_by(|(a, a_len), (b, b_len)| {
+        b.score
+            .cmp(&a.score)
+            .then(a_len.cmp(b_len))
+            .then_with(|| preference(&a.target.path).cmp(&preference(&b.target.path)))
+            .then_with(|| a.target.path.cmp(&b.target.path))
+            .then_with(|| a.target.line.cmp(&b.target.line))
+    });
+    hits.truncate(limit);
+    hits.into_iter().map(|(hit, _)| hit).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,7 +560,7 @@ mod tests {
             updates: true,
             git: true,
         });
-        assert_eq!(all.len(), 27);
+        assert_eq!(all.len(), 29);
     }
 
     #[test]
@@ -475,5 +578,48 @@ mod tests {
             assert!(!label.starts_with("search."), "{label}");
         }
         assert_eq!(t!("search.action.new_file", locale = "es"), "Nuevo archivo");
+    }
+
+    #[test]
+    fn the_first_character_picks_the_mode() {
+        assert_eq!(mode("@pla"), (Mode::FileSymbols, "pla"));
+        assert_eq!(mode("#save"), (Mode::FolderSymbols, "save"));
+        assert_eq!(mode("main"), (Mode::Everything, "main"));
+        assert_eq!(mode(" @x"), (Mode::Everything, " @x"));
+        assert_eq!(kind_letter(SymbolKind::Interface), 'C');
+        assert_eq!(kind_letter(SymbolKind::Function), 'M');
+        assert_eq!(kind_letter(SymbolKind::Constant), 'F');
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn folder_symbols_prefer_the_open_file_then_the_recent_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |name: &str, text: &str| {
+            let path = root.join(name);
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let a = write("A.java", "class A { void save() {} }\n");
+        let b = write("B.java", "class B { void save() {} void saveAll() {} }\n");
+        let c = write("C.java", "class C { void save() {} }\n");
+        let filter = ted_workspace::ExplorerFilter::new(root, &[]);
+        let languages = std::collections::HashSet::from([telaio_syntax::Language::Java]);
+        let index = SymbolIndex::build(&filter, root, languages);
+        let hits = rank_symbols("save", &index, Some(&c), &[b.clone(), a.clone()], 10);
+        let found: Vec<(String, PathBuf)> = hits
+            .into_iter()
+            .map(|hit| (hit.target.signature, hit.target.path))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("save()".to_string(), c),
+                ("save()".to_string(), b.clone()),
+                ("save()".to_string(), a),
+                ("saveAll()".to_string(), b),
+            ]
+        );
     }
 }

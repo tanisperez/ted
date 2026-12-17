@@ -309,6 +309,27 @@ impl AppView {
         );
     }
 
+    /// Goes to a symbol chosen in the search (#174): in `editor` for `@` (`path` is `None`), in its
+    /// file for `#`. Back (Alt+Left) returns to `from`.
+    pub(crate) fn go_to_symbol(
+        &mut self,
+        from: Option<Location>,
+        path: Option<PathBuf>,
+        editor: Option<Entity<EditorView>>,
+        range: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(from) = from {
+            self.definitions.history.jumped(from);
+        }
+        match (path, editor) {
+            (Some(path), _) => self.reveal(path, range, window, cx),
+            (None, Some(editor)) => select_in(&editor, range, window, cx),
+            (None, None) => {}
+        }
+    }
+
     /// The open folder, for the paths of the picker.
     fn definitions_root(&self) -> Option<PathBuf> {
         self.definitions
@@ -332,7 +353,7 @@ impl AppView {
     }
 
     /// The cursor of the active editor, as a place to come back to.
-    fn cursor_location(&self, cx: &App) -> Option<Location> {
+    pub(crate) fn cursor_location(&self, cx: &App) -> Option<Location> {
         let editor = self.editor()?;
         let state = &editor.read(cx).state;
         Some(Location {

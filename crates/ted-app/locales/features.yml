@@ -28,8 +28,8 @@ _version: 2
   en: "Go to definition"
   es: "Ir a la definición"
 "features.go_to_definition.description":
-  en: "Ctrl+click and F12 on a class, a method or a function. Alt+Left and Alt+Right go back and forward."
-  es: "Ctrl+clic y F12 sobre una clase, un método o una función. Alt+Izquierda y Alt+Derecha para volver y avanzar."
+  en: "Ctrl+click and F12 on a class, a method or a function. Ctrl+T searches the symbols of the folder. Alt+Left and Alt+Right go back and forward."
+  es: "Ctrl+clic y F12 sobre una clase, un método o una función. Ctrl+T busca los símbolos de la carpeta. Alt+Izquierda y Alt+Derecha para volver y avanzar."
 "features.go_to_definition.cost":
   en: "index when a folder opens"
   es: "índice al abrir una carpeta"

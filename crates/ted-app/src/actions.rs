@@ -36,6 +36,10 @@ actions!(
         CheckForUpdates,
         /// Opens the global search, files and actions (`Ctrl+K`).
         OpenSearch,
+        /// Opens the global search with `@`: the symbols of the open file (`Ctrl+F12`, #174).
+        GoToFileSymbol,
+        /// Opens the global search with `#`: the symbols of the open folder (`Ctrl+T`, #174).
+        GoToFolderSymbol,
         /// Opens the workspace switcher of the title bar, with the focus in its filter (`Ctrl+P`,
         /// #139).
         OpenSwitcher,
@@ -157,6 +161,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-w", CloseTab, None),
         KeyBinding::new("cmd-,", OpenSettings, None),
         KeyBinding::new("cmd-k", OpenSearch, None),
+        KeyBinding::new("cmd-f12", GoToFileSymbol, None),
+        KeyBinding::new("cmd-t", GoToFolderSymbol, None),
         KeyBinding::new("cmd-p", OpenSwitcher, None),
         KeyBinding::new("cmd-alt-c", CopyPath, None),
         KeyBinding::new("cmd-alt-r", RevealInFileManager, None),
@@ -183,6 +189,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-w", CloseTab, None),
         KeyBinding::new("ctrl-,", OpenSettings, None),
         KeyBinding::new("ctrl-k", OpenSearch, None),
+        KeyBinding::new("ctrl-f12", GoToFileSymbol, None),
+        KeyBinding::new("ctrl-t", GoToFolderSymbol, None),
         KeyBinding::new("ctrl-p", OpenSwitcher, None),
         KeyBinding::new("ctrl-alt-c", CopyPath, None),
         KeyBinding::new("ctrl-alt-r", RevealInFileManager, None),

@@ -41,7 +41,7 @@ pub struct Target {
 }
 
 impl Target {
-    fn of(file: &IndexedFile, symbol: &Symbol) -> Target {
+    pub(crate) fn of(file: &IndexedFile, symbol: &Symbol) -> Target {
         Target {
             path: file.path.clone(),
             line: symbol.line,
