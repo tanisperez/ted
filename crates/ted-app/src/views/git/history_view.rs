@@ -493,6 +493,13 @@ impl HistoryView {
             .into_any_element()
     }
 
+    /// Ends the drag of the line between the log and the bottom, if one is going on.
+    fn end_resize(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.resizing) {
+            cx.notify();
+        }
+    }
+
     /// The line between the log and the bottom: drag it to share the height, double click it
     /// for the first share.
     fn render_divider(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -625,6 +632,11 @@ impl Render for HistoryView {
             .child(bottom)
             .child(self.render_divider(cx))
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
+                // The button came up where no release reached this view (outside the window).
+                if view.resizing && !event.dragging() {
+                    view.end_resize(cx);
+                    return;
+                }
                 if view.resizing
                     && let Some(bounds) = view.body_bounds.get()
                     && bounds.size.height > px(0.0)
@@ -635,13 +647,15 @@ impl Render for HistoryView {
                     cx.notify();
                 }
             }))
+            // Both: the splitter's band occludes and follows the pointer, so the button usually
+            // comes up over it, where this view does not read as hovered.
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|view, _, _, cx| {
-                    if std::mem::take(&mut view.resizing) {
-                        cx.notify();
-                    }
-                }),
+                cx.listener(|view, _, _, cx| view.end_resize(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|view, _, _, cx| view.end_resize(cx)),
             );
         v_flex()
             .id("history-view")
