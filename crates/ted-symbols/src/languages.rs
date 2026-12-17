@@ -16,11 +16,12 @@
 //! ends with it), a path from the crate, the current module or a crate of the folder in Rust
 //! (`crate::`, `self::`, `super::`), and the package in Kotlin.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use telaio_syntax::{Import, Language, Reference, ReferenceKind, Symbol, SymbolKind};
 
 use crate::resolve::{FileContext, pick, qualified, same_dir};
+use crate::scripts::normalize;
 use crate::{IndexedFile, SymbolIndex};
 
 type Candidate<'a> = (&'a IndexedFile, &'a Symbol);
@@ -28,9 +29,19 @@ type Candidate<'a> = (&'a IndexedFile, &'a Symbol);
 /// The extensions a script import may leave out, in the order they are tried.
 const SCRIPT_EXTENSIONS: [&str; 7] = ["ts", "tsx", "d.ts", "js", "jsx", "mjs", "cjs"];
 
-/// Whether `kind` fits what `reference` is.
-fn fits(reference: &Reference, kind: SymbolKind) -> bool {
+/// Whether `kind` fits what `reference` is, in `language`.
+fn fits(language: Language, reference: &Reference, kind: SymbolKind) -> bool {
     match reference.kind {
+        // A capitalized name in a script may be a function: a JSX component (`<Button />`) or
+        // a constructor function.
+        ReferenceKind::Type
+            if matches!(
+                language,
+                Language::JavaScript | Language::TypeScript | Language::Tsx
+            ) =>
+        {
+            kind.is_type() || kind == SymbolKind::Function
+        }
         ReferenceKind::Type => kind.is_type(),
         ReferenceKind::Call { .. } => matches!(
             kind,
@@ -53,7 +64,7 @@ impl SymbolIndex {
         let fitting: Vec<Candidate> = candidates
             .iter()
             .copied()
-            .filter(|(_, symbol)| fits(reference, symbol.kind))
+            .filter(|(_, symbol)| fits(language, reference, symbol.kind))
             .collect();
         let mut groups = Vec::new();
         let mut has_receiver = reference.qualifier.is_some();
@@ -80,6 +91,15 @@ impl SymbolIndex {
             groups.push(pick(&candidates, |file, _| files.contains(&file.path)));
         }
         if !has_receiver {
+            // A name a script imports is that import's, or a package's outside the folder:
+            // never another definition that happens to share it.
+            let script = matches!(
+                language,
+                Language::JavaScript | Language::TypeScript | Language::Tsx
+            );
+            if script && imports_name(from, &reference.name) {
+                return vec![self.imported(language, from, reference)];
+            }
             groups.push(pick(&fitting, |file, _| file.path == from.path));
             groups.push(self.imported(language, from, reference));
             groups.push(pick(&fitting, |file, _| match language {
@@ -278,25 +298,21 @@ impl SymbolIndex {
             let Some(dir) = from.parent() else {
                 return Vec::new();
             };
-            let base = normalize(&dir.join(module));
-            let mut stems = vec![base.clone()];
-            // `./store.js` in an ES module written in TypeScript is `./store.ts`.
-            if let Some(extension) = base.extension().and_then(|extension| extension.to_str())
-                && SCRIPT_EXTENSIONS.contains(&extension)
-            {
-                stems.push(base.with_extension(""));
-            }
-            let mut paths = vec![base.clone()];
-            for stem in stems {
-                for extension in SCRIPT_EXTENSIONS {
-                    paths.push(with_suffix(&stem, &format!(".{extension}")));
-                    paths.push(stem.join(format!("index.{extension}")));
-                }
-            }
-            return paths;
+            return self.script_files(&normalize(&dir.join(module)));
         }
-        // `@/orders/store` and other aliases of a source folder: any file that ends so. A bare
-        // package (`react`) is not in the folder.
+        // The aliases of the nearest jsconfig.json or tsconfig.json.
+        let aliased: Vec<PathBuf> = self
+            .scripts
+            .aliased(from, module)
+            .iter()
+            .flat_map(|base| self.script_files(base))
+            .filter(|path| self.by_path.contains_key(path))
+            .collect();
+        if !aliased.is_empty() {
+            return aliased;
+        }
+        // `@/orders/store` and other aliases of a source folder with no config: any file that
+        // ends so. A bare package (`react`) is not in the folder.
         let rest = module
             .strip_prefix("@/")
             .or_else(|| module.strip_prefix("~/"))
@@ -312,6 +328,33 @@ impl SymbolIndex {
             let stem = stem.strip_suffix(".d").unwrap_or(stem);
             stem.ends_with(&format!("/{rest}")) || stem.ends_with(&format!("/{rest}/index"))
         })
+    }
+
+    /// The files a script module at `base` may be: `base` itself, with each extension, its
+    /// `index` files, and the `main` of its `package.json`.
+    fn script_files(&self, base: &Path) -> Vec<PathBuf> {
+        let mut stems = vec![base.to_path_buf()];
+        // `./store.js` in an ES module written in TypeScript is `./store.ts`.
+        if let Some(extension) = base.extension().and_then(|extension| extension.to_str())
+            && SCRIPT_EXTENSIONS.contains(&extension)
+        {
+            stems.push(base.with_extension(""));
+        }
+        let mut paths = vec![base.to_path_buf()];
+        for stem in stems {
+            for extension in SCRIPT_EXTENSIONS {
+                paths.push(with_suffix(&stem, &format!(".{extension}")));
+                paths.push(stem.join(format!("index.{extension}")));
+            }
+        }
+        if let Some(main) = self.scripts.main_of(base) {
+            paths.push(main.to_path_buf());
+            for extension in SCRIPT_EXTENSIONS {
+                paths.push(with_suffix(main, &format!(".{extension}")));
+                paths.push(main.join(format!("index.{extension}")));
+            }
+        }
+        paths
     }
 
     fn python_modules(&self, from: &Path, module: &str) -> Vec<PathBuf> {
@@ -405,21 +448,6 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(written)
 }
 
-/// `path` without `.` and `..`, as written (no links followed).
-fn normalize(path: &Path) -> PathBuf {
-    let mut normal = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normal.pop();
-            }
-            other => normal.push(other),
-        }
-    }
-    normal
-}
-
 /// The folder of the child modules of a Rust file: its own folder for `lib.rs`, `main.rs` and
 /// `mod.rs`, a folder of its name otherwise (`orders.rs` has `orders/`).
 fn children_dir(file: &Path) -> PathBuf {
@@ -435,6 +463,13 @@ fn children_dir(file: &Path) -> PathBuf {
 
 fn parent_dir(dir: &Path) -> PathBuf {
     dir.parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
+/// Whether an import of `from` binds `name`, not counting namespace imports.
+fn imports_name(from: &FileContext, name: &str) -> bool {
+    from.imports.iter().any(|import| {
+        !import.wildcard && import.alias.as_deref().or(import.name.as_deref()) == Some(name)
+    })
 }
 
 /// The `src` folder of the crate a Rust file is in: under the nearest `Cargo.toml`.
@@ -541,6 +576,61 @@ mod tests {
             shop.go("src/cart.ts", "Repo = make", 0),
             vec!["src/orders/store.ts:1"]
         );
+    }
+
+    #[test]
+    fn javascript_follows_require_jsx_folders_and_path_aliases() {
+        let app = project(
+            &[Language::JavaScript],
+            &[
+                (
+                    "jsconfig.json",
+                    "{\n  // Comments, as tsconfig allows.\n  \"compilerOptions\": {\n    \"baseUrl\": \"src\",\n    \"paths\": { \"@components/*\": [\"components/*\"] },\n  }\n}\n",
+                ),
+                (
+                    "src/store.js",
+                    "exports.load = function (id) {};\nmodule.exports.save = (item) => {};\n",
+                ),
+                (
+                    "src/orders/index.js",
+                    "class Repo {}\nfunction place(cart) {}\nmodule.exports = { Repo, place };\n",
+                ),
+                (
+                    "src/lib/package.json",
+                    "{ \"name\": \"lib\", \"main\": \"core/main.js\" }\n",
+                ),
+                (
+                    "src/lib/core/main.js",
+                    "function boot() {}\nmodule.exports = boot;\n",
+                ),
+                ("src/utils.js", "export function format(value) {}\n"),
+                (
+                    "src/components/Button.jsx",
+                    "export default function Button({ label }) {\n  return <button>{label}</button>;\n}\n",
+                ),
+                ("src/other/Badge.js", "export class Badge {}\n"),
+                // The same names elsewhere: the imports must choose.
+                (
+                    "src/decoy.js",
+                    "function load() {}\nfunction save() {}\nfunction place() {}\nclass Repo {}\nfunction boot() {}\nfunction format() {}\nfunction Button() {}\nfunction createError() {}\n",
+                ),
+                (
+                    "src/app.jsx",
+                    "const store = require('./store');\nconst { place, Repo: R } = require('./orders');\nconst boot = require('./lib');\nconst createError = require('http-errors');\nimport { format } from 'utils';\nimport Button from '@components/Button';\nfunction Badge() {\n  return null;\n}\nfunction App() {\n  store.load(1);\n  store.save(2);\n  place(3);\n  new R();\n  boot();\n  format(4);\n  createError(5);\n  return <div><Button label=\"a\" /><Badge /></div>;\n}\n",
+                ),
+            ],
+        );
+        let go = |needle| app.go("src/app.jsx", needle, 0);
+        assert_eq!(go("load(1)"), vec!["src/store.js:0"]);
+        assert_eq!(go("save(2)"), vec!["src/store.js:1"]);
+        assert_eq!(go("place(3)"), vec!["src/orders/index.js:1"]);
+        assert_eq!(go("R()"), vec!["src/orders/index.js:0"]);
+        assert_eq!(go("boot()"), vec!["src/lib/core/main.js:0"]);
+        assert_eq!(go("format(4)"), vec!["src/utils.js:0"]);
+        assert_eq!(go("Button label"), vec!["src/components/Button.jsx:0"]);
+        assert_eq!(go("Badge />"), vec!["src/app.jsx:6"]);
+        // A name imported from a package outside the folder goes nowhere, not to a namesake.
+        assert_eq!(go("createError(5"), Vec::<String>::new());
     }
 
     #[test]

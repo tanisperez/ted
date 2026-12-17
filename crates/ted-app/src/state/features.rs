@@ -214,6 +214,7 @@ impl Default for Features {
             enabled: Feature::ALL.map(Feature::default_enabled),
             definition_languages: vec![
                 (DefinitionLanguage::Java, Resolution::FULL),
+                (DefinitionLanguage::JavaScript, Resolution::BOTH),
                 (DefinitionLanguage::Python, Resolution::BOTH),
                 (DefinitionLanguage::TypeScript, Resolution::BOTH),
             ],
@@ -402,11 +403,16 @@ mod tests {
             features.definition_resolution(Language::Python),
             Some(Resolution::BOTH)
         );
+        assert_eq!(
+            features.definition_resolution(Language::JavaScript),
+            Some(Resolution::BOTH)
+        );
         assert_eq!(features.definition_resolution(Language::Rust), None);
         assert_eq!(
             features.indexed_languages(),
             HashSet::from([
                 Language::Java,
+                Language::JavaScript,
                 Language::TypeScript,
                 Language::Tsx,
                 Language::Python

@@ -89,7 +89,8 @@ impl SymbolIndex {
         targets.sort_by(|a, b| {
             (a.path != from.path, &a.path, a.line).cmp(&(b.path != from.path, &b.path, b.line))
         });
-        targets.dedup();
+        // `app.param = function param() {}` declares `param` twice on one line.
+        targets.dedup_by(|a, b| a.path == b.path && a.line == b.line);
         targets
     }
 

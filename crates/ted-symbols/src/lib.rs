@@ -17,6 +17,7 @@
 
 mod languages;
 mod resolve;
+mod scripts;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -53,6 +54,8 @@ pub struct SymbolIndex {
     by_path: HashMap<PathBuf, usize>,
     /// Every definition by its name: (file, symbol in that file).
     by_name: HashMap<Box<str>, Vec<(u32, u32)>>,
+    /// The path aliases and package mains of the scripts of the folder.
+    scripts: scripts::ScriptConfig,
 }
 
 /// The definitions of `text`, a file in `language`: with its package and imports when the
@@ -85,6 +88,13 @@ impl SymbolIndex {
             return index;
         }
         let listed = index_files(filter, root, MAX_FILES);
+        if index.reads_script_config() {
+            for path in (0..listed.len()).map(|index| listed.absolute(index)) {
+                if scripts::is_config(&path) {
+                    index.scripts.reload(&path);
+                }
+            }
+        }
         let paths: Vec<PathBuf> = (0..listed.len())
             .map(|index| listed.absolute(index))
             .filter(|path| index.indexes(path))
@@ -107,6 +117,14 @@ impl SymbolIndex {
     /// Whether `path` is a file the index parses, by its name.
     pub fn indexes(&self, path: &Path) -> bool {
         self.languages.contains(&Language::detect(path))
+    }
+
+    /// Whether it reads `jsconfig.json`, `tsconfig.json` and `package.json`: when it indexes a
+    /// script language.
+    fn reads_script_config(&self) -> bool {
+        [Language::JavaScript, Language::TypeScript, Language::Tsx]
+            .iter()
+            .any(|language| self.languages.contains(language))
     }
 
     /// The folder it indexes.
@@ -137,8 +155,13 @@ impl SymbolIndex {
         }
     }
 
-    /// Reads `path` from disk and parses it again ([`Self::update`]). Blocking.
+    /// Reads `path` from disk and parses it again ([`Self::update`]), or reads it as the
+    /// configuration of the scripts. Blocking.
     pub fn reload(&mut self, path: &Path) {
+        if scripts::is_config(path) && self.reads_script_config() {
+            self.scripts.reload(path);
+            return;
+        }
         if !self.indexes(path) {
             return;
         }

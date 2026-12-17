@@ -135,7 +135,6 @@ impl AppView {
             if let Ok(mut index) = shared.write()
                 && let Some(index) = index.as_mut()
                 && path.starts_with(index.root())
-                && index.indexes(&path)
             {
                 index.reload(&path);
             }
