@@ -110,6 +110,8 @@ pub fn groups() -> Vec<ShortcutGroup> {
                     "shortcuts.action.go_to_definition",
                     &[modifier, &t!("shortcuts.key.click")],
                 ),
+                row("shortcuts.action.find_usages", &["Alt", "F7"]),
+                row("shortcuts.action.find_usages", &["Shift", "F12"]),
                 row("shortcuts.action.file_symbols", &[modifier, "F12"]),
                 row("shortcuts.action.folder_symbols", &[modifier, "T"]),
                 row("shortcuts.action.navigate_back", &BACK_KEYS),

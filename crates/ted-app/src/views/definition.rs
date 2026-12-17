@@ -331,7 +331,7 @@ impl AppView {
     }
 
     /// The open folder, for the paths of the picker.
-    fn definitions_root(&self) -> Option<PathBuf> {
+    pub(crate) fn definitions_root(&self) -> Option<PathBuf> {
         self.definitions
             .index
             .read()
@@ -340,7 +340,7 @@ impl AppView {
     }
 
     /// Shows `text` in the status bar for a few seconds.
-    fn show_definition_notice(&mut self, text: SharedString, cx: &mut Context<Self>) {
+    pub(crate) fn show_definition_notice(&mut self, text: SharedString, cx: &mut Context<Self>) {
         self.definitions.notice = Some(text);
         self.definitions.notice_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(NOTICE_TIME).await;
@@ -459,6 +459,48 @@ fn find_definition(
         }
     }
     Found::Nothing(name)
+}
+
+/// What Find usages looks for (#175): the declaration under the cursor itself, or what the name
+/// at the cursor resolves to. `Err` with the name when it is a local variable or resolves to
+/// nothing. Blocking.
+pub(crate) fn usage_target(
+    shared: &SharedIndex,
+    resolution: Resolution,
+    language: Language,
+    text: &str,
+    offset: usize,
+    path: PathBuf,
+) -> Result<(String, Vec<Target>), String> {
+    let name = word_around(text, offset).unwrap_or_default();
+    if name.is_empty() {
+        return Err(name);
+    }
+    // On a declaration: that one.
+    let declared: Vec<Target> = shared
+        .read()
+        .ok()
+        .and_then(|index| {
+            index.as_ref().map(|index| {
+                index
+                    .definitions_named(&name)
+                    .into_iter()
+                    .filter(|target| {
+                        target.path == path
+                            && target.name_range.start <= offset
+                            && offset <= target.name_range.end
+                    })
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
+    if !declared.is_empty() {
+        return Ok((name, declared));
+    }
+    match find_definition(shared, resolution, language, text, offset, path) {
+        Found::Targets(targets) => Ok((name, targets)),
+        Found::Local(_) | Found::Nothing(_) => Err(name),
+    }
 }
 
 /// The identifier around `offset` of `text`, for a language resolved by name.

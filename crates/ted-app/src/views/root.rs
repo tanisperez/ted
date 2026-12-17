@@ -91,6 +91,8 @@ pub(crate) enum DocumentView {
     History(Entity<super::git::HistoryView>),
     /// Results of Find in files left in a tab (`views/find_results.rs`).
     FindResults(Entity<super::find_results::FindResultsView>),
+    /// The uses of a definition (`views/usages.rs`, #175).
+    Usages(Entity<super::usages::UsagesView>),
     /// The Markdown preview of an editor in a tab of its own (`views/markdown_preview.rs`).
     Preview(Entity<super::markdown_preview::MarkdownPreview>),
     /// The release notes of this version (`views/whats_new.rs`). There is one.
@@ -1363,6 +1365,9 @@ impl Render for AppView {
                     Some(DocumentView::FindResults(results)) => {
                         div().flex_1().min_h_0().child(results.clone())
                     }
+                    Some(DocumentView::Usages(usages)) => {
+                        div().flex_1().min_h_0().child(usages.clone())
+                    }
                     Some(DocumentView::Message(title, detail)) => {
                         self.render_message(title, detail.as_ref(), cx)
                     }
@@ -1533,6 +1538,7 @@ impl Render for AppView {
             .on_action(cx.listener(Self::copy_current_path))
             .on_action(cx.listener(Self::reveal_current))
             .on_action(cx.listener(Self::on_go_to_definition))
+            .on_action(cx.listener(Self::on_find_usages))
             .on_action(cx.listener(Self::on_navigate_back))
             .on_action(cx.listener(Self::on_navigate_forward))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
@@ -1599,8 +1605,21 @@ fn editorconfig_template(
 
 pub(crate) fn new_editor(state: EditorState, cx: &mut Context<EditorView>) -> EditorView {
     let mut editor = EditorView::new(state, cx);
-    editor.set_context_menu(|entries, edit, _, _| {
-        entries
+    editor.set_context_menu(|entries, edit, _, cx| {
+        // Go to definition and Find usages first, while go to definition is on (#175).
+        let code = cx
+            .try_global::<super::usages::CodeMenu>()
+            .is_some_and(|menu| menu.definitions);
+        let top = match code {
+            true => telaio_ui::components::MenuEntries::new()
+                .action(
+                    t!("definition.menu"),
+                    Box::new(crate::actions::GoToDefinition),
+                )
+                .action(t!("usages.menu"), Box::new(crate::actions::FindUsages)),
+            false => telaio_ui::components::MenuEntries::new(),
+        };
+        top.section(entries)
             .section(telaio_editor::line_entries(edit))
             .section(telaio_editor::fold_entries())
     });

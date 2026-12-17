@@ -66,6 +66,7 @@ impl AppView {
                 DocumentView::Diff(_) => (IconName::GitCompare, palette.fg_subtle),
                 DocumentView::History(_) => (IconName::GitGraph, palette.fg_subtle),
                 DocumentView::FindResults(_) => (IconName::Search, palette.fg_subtle),
+                DocumentView::Usages(_) => (IconName::Search, palette.fg_subtle),
                 DocumentView::Preview(_) => (IconName::Eye, palette.fg_subtle),
                 DocumentView::WhatsNew(_) => (IconName::Sparkles, palette.fg_subtle),
                 _ => file_icon(file_kind(&name), &palette),

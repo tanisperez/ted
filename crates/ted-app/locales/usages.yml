@@ -1,0 +1,41 @@
+# Find usages (#175): the tab with the uses of a definition (views/usages.rs).
+_version: 2
+"usages.menu":
+  en: "Find usages"
+  es: "Buscar usos"
+"usages.tab_title":
+  en: "Usages: %{name}"
+  es: "Usos: %{name}"
+"usages.uses.one":
+  en: "%{count} usage"
+  es: "%{count} uso"
+"usages.uses.other":
+  en: "%{count} usages"
+  es: "%{count} usos"
+"usages.in_files.one":
+  en: "in %{count} file"
+  es: "en %{count} archivo"
+"usages.in_files.other":
+  en: "in %{count} files"
+  es: "en %{count} archivos"
+"usages.resolved":
+  en: "resolved"
+  es: "resuelto"
+"usages.by_name":
+  en: "by name"
+  es: "por nombre"
+"usages.searching":
+  en: "Searching…"
+  es: "Buscando…"
+"usages.doubtful":
+  en: "Same name, not resolved"
+  es: "Mismo nombre, sin resolver"
+"usages.doubtful_hint":
+  en: "may be another one"
+  es: "pueden ser otro"
+"usages.none":
+  en: "No usages of “%{name}” in the folder"
+  es: "No hay usos de «%{name}» en la carpeta"
+"usages.unavailable":
+  en: "Find usages needs Go to definition on, in a file of a language it knows"
+  es: "Buscar usos necesita Ir a la definición encendido, en un archivo de un lenguaje que conozca"

@@ -9,3 +9,6 @@ _version: 2
 "definition.indexing":
   en: "Indexing definitions…"
   es: "Indexando definiciones…"
+"definition.menu":
+  en: "Go to definition"
+  es: "Ir a la definición"

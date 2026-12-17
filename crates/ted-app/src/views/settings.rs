@@ -234,6 +234,9 @@ impl AppView {
 /// called once at startup.
 pub fn apply_editor_settings(settings: &Settings, cx: &mut App) {
     set_indentation(settings.tab_size, settings.insert_spaces);
+    cx.set_global(super::usages::CodeMenu {
+        definitions: settings.features.enabled(Feature::GoToDefinition),
+    });
     cx.set_global(EditorDisplay {
         line_numbers: settings.line_numbers,
         current_line: settings.highlight_current_line,

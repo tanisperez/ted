@@ -36,6 +36,9 @@ actions!(
         CheckForUpdates,
         /// Opens the global search, files and actions (`Ctrl+K`).
         OpenSearch,
+        /// The uses of the definition of the name at the cursor, in a tab (`Alt+F7`, `Shift+F12`,
+        /// #175).
+        FindUsages,
         /// Opens the global search with `@`: the symbols of the open file (`Ctrl+F12`, #174).
         GoToFileSymbol,
         /// Opens the global search with `#`: the symbols of the open folder (`Ctrl+T`, #174).
@@ -136,6 +139,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-f10", OpenContextMenu, None),
         KeyBinding::new("menu", OpenContextMenu, None),
         KeyBinding::new("f12", GoToDefinition, None),
+        // The last binding of an action is the one shown as its shortcut: IntelliJ's.
+        KeyBinding::new("shift-f12", FindUsages, None),
+        KeyBinding::new("alt-f7", FindUsages, None),
     ]);
     // Alt+Left and Alt+Right move by words on macOS and Cmd+[ is Outdent, so Back and Forward
     // are Ctrl+- and Ctrl+Shift+- there, as in Xcode and VS Code.

@@ -18,6 +18,7 @@
 mod languages;
 mod resolve;
 mod scripts;
+mod usages;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -28,6 +29,7 @@ use ted_workspace::{ExplorerFilter, index_files};
 use telaio_syntax::{FileSymbols, Language, Symbol, file_symbols, file_tags, has_symbols};
 
 pub use resolve::{FileContext, Target};
+pub use usages::{Usage, UsageRules};
 
 /// At most this many files are listed for the index, as Find in files.
 pub const MAX_FILES: usize = 200_000;

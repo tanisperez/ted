@@ -144,8 +144,9 @@ ted-app ──> ted-workspace ──> telaio-text
   masks, reading files as text, replacing on disk). No gpui.
 - `ted-symbols`: the index of declarations of the open folder for go to definition (#168),
   built in the background from telaio-syntax's tree-sitter queries (`file_symbols`, `file_tags`)
-  for the languages of the settings, and the resolution of a reference (`reference_at`, or the
-  name alone) to its targets. No gpui.
+  for the languages of the settings, the resolution of a reference (`reference_at`, or the
+  name alone) to its targets, the outline of a file and the names for go to symbol (#174), and
+  the uses of a definition (`usages.rs`, #175). No gpui.
 - `ted-cli`: `-h/--help`, `-V/--version` and the path argument, `IDENTITY` (the
   `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`.
 - `ted-app`: the gpui binary (`ted`). Views and glue. Git goes through
