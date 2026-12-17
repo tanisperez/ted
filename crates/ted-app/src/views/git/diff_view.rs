@@ -14,54 +14,40 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::scroll::ScrollbarAxis;
 use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use telaio_diff::{CompareEvent, CompareLabels, CompareView, SideLabel, WorkSide};
-use telaio_editor::SyntaxColors;
+use telaio_diff::unified::{LineSpans, block_new_line, diff_syntax};
+use telaio_diff::{
+    CompareEvent, CompareLabels, CompareView, SideLabel, UnifiedEvent, UnifiedLabels, UnifiedView,
+    WorkSide,
+};
 use telaio_git::{
     ApplyTarget, ChangeBlock, DiffSource, FileDiff, FileVersion, GitError, LineKind, Repo,
     block_patch, parse_file_diff,
 };
 use telaio_ui::components::{
-    CheckState, ConfirmDialog, EmptyState, GhostButton, NeutralButtonExt, SecondaryButton,
-    TriCheckbox, open_confirm_dialog,
+    CheckState, ConfirmDialog, EmptyState, NeutralButtonExt, SecondaryButton, TriCheckbox,
+    open_confirm_dialog,
 };
 
 use crate::actions::{NextDiffChange, OpenDiffFile, PreviousDiffChange, ToggleDiffCheck};
-use crate::state::git_diff::{
-    HeaderFit, LineSpans, block_at_row, block_new_line, diff_syntax, expand_tabs, header_fit,
-    segments,
-};
+use crate::state::git_diff::{HeaderFit, header_fit};
 use crate::state::locale::plural;
 use crate::theme::{Palette, PaletteExt};
 
 use super::super::root::AppView;
-use super::super::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
 use super::letter_color;
 
-/// Width of the column of the checks, left of the line numbers, where the current block's bar is.
-const CHECK_WIDTH: f32 = 22.0;
-/// Width of each line number column.
-const NUMBER_WIDTH: f32 = 52.0;
-/// Width of the column with the sign of a line.
-const SIGN_WIDTH: f32 = 16.0;
-/// Space after the end of the longest line when scrolled to the right.
-const END_PADDING: f32 = 24.0;
 /// Height of the header.
 const HEADER_HEIGHT: f32 = 40.0;
 /// The key context of the diff tab, where `F7`, `Shift+F7` and `F4` are bound (`actions.rs`).
 const DIFF_KEY_CONTEXT: &str = "GitDiff";
 /// How long the "press again" hint stays under the header.
 const EDGE_HINT_TIME: Duration = Duration::from_secs(3);
-/// Width of the minimap on the right of the diff (#105).
-const MINIMAP_WIDTH: f32 = 64.0;
 /// Below this width the diff stays in one column, even side by side (#126).
 const SIDE_BY_SIDE_MIN_WIDTH: f32 = 900.0;
-/// The least height of a mark on the minimap, so a one-line change is still seen.
-const MINIMAP_MIN_MARK: f32 = 2.0;
 /// Above this many bytes on a side of the file the diff is shown without syntax colors, as a
 /// big response body in Postino.
 const HIGHLIGHT_MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -70,15 +56,11 @@ const HIGHLIGHT_MAX_BYTES: usize = 4 * 1024 * 1024;
 struct Loaded {
     diff: Arc<FileDiff>,
     patch: Arc<str>,
-    /// The columns of the longest line, as drawn (tabs are four columns).
-    longest: usize,
     /// The keys of the comparer's blocks of the same texts (`telaio_diff::state::block_keys`),
     /// which the commit selection is kept by.
     keys: Arc<Vec<u64>>,
     /// Per change block of the patch, the comparer's blocks it covers: usually one.
     members: Arc<Vec<Vec<usize>>>,
-    /// The changed rows for the minimap: first row, how many, removed or added.
-    marks: Arc<Vec<(usize, usize, LineKind)>>,
     /// Per line, its syntax spans; empty without a grammar.
     syntax: Arc<Vec<LineSpans>>,
     /// The file in `HEAD` and on disk, for the comparer; taken when it is built.
@@ -101,33 +83,6 @@ impl Loaded {
         let diff = parse_file_diff(&patch);
         let count = |kind: LineKind| diff.lines.iter().filter(|line| line.kind == kind).count();
         let (additions, deletions) = (count(LineKind::Added), count(LineKind::Removed));
-        // The minimap's marks: the removed rows of each block, then its added ones.
-        let marks = diff
-            .blocks
-            .iter()
-            .flat_map(|block| {
-                [
-                    (block.first_line, block.removed, LineKind::Removed),
-                    (
-                        block.first_line + block.removed,
-                        block.added,
-                        LineKind::Added,
-                    ),
-                ]
-            })
-            .filter(|(_, rows, _)| *rows > 0)
-            .collect();
-        let longest = diff
-            .lines
-            .iter()
-            .map(|line| {
-                line.text
-                    .chars()
-                    .map(|ch| if ch == '\t' { 4 } else { 1 })
-                    .sum()
-            })
-            .max()
-            .unwrap_or(0);
         let (keys, members) = if diff.binary || commit.is_some() {
             (Vec::new(), Vec::new())
         } else {
@@ -141,11 +96,9 @@ impl Loaded {
         let sides = (!diff.binary && commit.is_none()).then(|| read_sides(repo, repo_path));
         Ok(Loaded {
             sides,
-            marks: Arc::new(marks),
             syntax: Arc::new(syntax),
             diff: Arc::new(diff),
             patch: patch.into(),
-            longest,
             keys: Arc::new(keys),
             members: Arc::new(members),
             additions,
@@ -238,10 +191,9 @@ pub(crate) struct DiffView {
     /// The last read, `None` while the first one runs.
     loaded: Option<Result<Loaded, String>>,
     task: Option<Task<()>>,
-    scroll: UniformListScrollHandle,
-    /// The sideways scroll of the lines' text, kept by an empty element as wide as the longest
-    /// line, under the list.
-    text_scroll: ScrollHandle,
+    /// The diff in one column (telaio's, #167), built on the first render of a file's read.
+    lines: Option<Entity<UnifiedView>>,
+    _lines_events: Option<Subscription>,
     /// Where `F7`, `Shift+F7` and `F4` act.
     focus: FocusHandle,
     /// Focus the tab on the next render: a file was just opened in it.
@@ -261,16 +213,12 @@ pub(crate) struct DiffView {
     hint_task: Option<Task<()>>,
     /// The width of the diff area in the last frame, for what the header fits.
     area_width: Rc<Cell<f32>>,
-    /// The minimap's bounds in the last frame, for a click or a drag on it.
-    minimap_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The side by side comparer (telaio's), built once the files are read while the setting is
     /// on (#144).
     pub(crate) comparer: Option<Entity<CompareView>>,
     /// In one column, the check of each of the comparer's blocks of the file (see
     /// [`Loaded::keys`]), from the selection; `None` until it is asked.
     checks: Option<Vec<bool>>,
-    /// The block under the pointer, which shows its Revert.
-    hovered: Option<usize>,
     /// The commit whose change of the file it shows, read only (#169); `None` for the changes
     /// not committed yet.
     commit: Option<String>,
@@ -308,8 +256,8 @@ impl DiffView {
             app,
             loaded: None,
             task: None,
-            scroll: UniformListScrollHandle::new(),
-            text_scroll: ScrollHandle::new(),
+            lines: None,
+            _lines_events: None,
             focus: cx.focus_handle(),
             focus_pending: true,
             current: 0,
@@ -319,10 +267,8 @@ impl DiffView {
             edge_hint: None,
             hint_task: None,
             area_width: Rc::new(Cell::new(f32::MAX)),
-            minimap_bounds: Rc::default(),
             comparer: None,
             checks: None,
-            hovered: None,
             commit: None,
             embedded: false,
         }
@@ -363,8 +309,7 @@ impl DiffView {
     ) {
         if self.repo_path != repo_path || self.commit.as_deref() != Some(oid.as_str()) {
             self.loaded = None;
-            self.scroll = UniformListScrollHandle::new();
-            self.text_scroll.set_offset(point(px(0.0), px(0.0)));
+            self.lines = None;
         }
         self.commit = Some(oid);
         self.focus_pending = !self.embedded;
@@ -484,116 +429,6 @@ impl DiffView {
         cx.notify();
     }
 
-    /// A click or a drag at `y` on the minimap centers the diff on that point of the file.
-    fn scroll_minimap(&mut self, y: Pixels, cx: &mut Context<Self>) {
-        let (Some(bounds), Some(Ok(loaded))) = (self.minimap_bounds.get(), &self.loaded) else {
-            return;
-        };
-        let height = f32::from(bounds.size.height);
-        if height <= 0.0 {
-            return;
-        }
-        let fraction = (f32::from(y - bounds.origin.y) / height).clamp(0.0, 1.0);
-        let count = loaded.diff.lines.len();
-        let row = ((fraction * count as f32) as usize).min(count.saturating_sub(1));
-        self.scroll.scroll_to_item(row, ScrollStrategy::Center);
-        cx.notify();
-    }
-
-    /// The minimap: the whole file in the height of the diff, with the removed and added rows
-    /// marked in their colors and the visible part as a box (#105, design `ted 0.7.0`). It paints
-    /// only the marks, one per side of a block, never the lines.
-    fn render_minimap(
-        &self,
-        loaded: &Loaded,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let marks = loaded.marks.clone();
-        let count = loaded.diff.lines.len().max(1) as f32;
-        let scroll = self.scroll.clone();
-        let cell = self.minimap_bounds.clone();
-        let (added, removed) = (palette.success, palette.danger);
-        let (viewport_fill, viewport_border) = (palette.hover, palette.border_strong);
-        let painter = canvas(
-            move |bounds, _, _| cell.set(Some(bounds)),
-            move |bounds, _, window, _| {
-                let height = f32::from(bounds.size.height);
-                for (first, rows, kind) in marks.iter() {
-                    let top = *first as f32 / count * height;
-                    let tall = (*rows as f32 / count * height).max(MINIMAP_MIN_MARK);
-                    let color = if *kind == LineKind::Added {
-                        added
-                    } else {
-                        removed
-                    };
-                    window.paint_quad(fill(
-                        Bounds::new(
-                            point(bounds.origin.x, bounds.origin.y + px(top)),
-                            size(bounds.size.width, px(tall)),
-                        ),
-                        color,
-                    ));
-                }
-                // The visible part, from the list's last layout.
-                let state = scroll.0.borrow();
-                if let Some(item) = state.last_item_size {
-                    let content = f32::from(item.contents.height);
-                    if content > f32::from(item.item.height) && content > 0.0 {
-                        let offset = -f32::from(state.base_handle.offset().y);
-                        let top = offset / content * height;
-                        let tall = f32::from(item.item.height) / content * height;
-                        window.paint_quad(
-                            fill(
-                                Bounds::new(
-                                    point(bounds.origin.x, bounds.origin.y + px(top)),
-                                    size(bounds.size.width, px(tall.max(4.0))),
-                                ),
-                                viewport_fill,
-                            )
-                            .border_widths(px(1.0))
-                            .border_color(viewport_border),
-                        );
-                    }
-                }
-            },
-        )
-        .size_full();
-        div()
-            .id("diff-minimap")
-            .flex_none()
-            .w(px(MINIMAP_WIDTH))
-            .h_full()
-            .border_l_1()
-            .border_color(palette.border)
-            .cursor_pointer()
-            .child(painter)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|view, event: &MouseDownEvent, _, cx| {
-                    view.scroll_minimap(event.position.y, cx)
-                }),
-            )
-            .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
-                if event.pressed_button == Some(MouseButton::Left) {
-                    view.scroll_minimap(event.position.y, cx);
-                }
-            }))
-            .into_any_element()
-    }
-
-    /// A click on a changed line makes its block the current one.
-    fn select_row(&mut self, row: usize, cx: &mut Context<Self>) {
-        let Some(Ok(loaded)) = &self.loaded else {
-            return;
-        };
-        if let Some(block) = block_at_row(&loaded.diff, row) {
-            self.current = block;
-            self.edge_hint = None;
-            cx.notify();
-        }
-    }
-
     /// `F4` and Open file: the file in the editor, at the line of the current change.
     fn open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A commit's change: from the history, in the diff tab; in the diff tab, nowhere.
@@ -652,9 +487,7 @@ impl DiffView {
             self.loaded = None;
             self.comparer = None;
             self.checks = None;
-            self.hovered = None;
-            self.scroll = UniformListScrollHandle::new();
-            self.text_scroll.set_offset(point(px(0.0), px(0.0)));
+            self.lines = None;
         }
         self.focus_pending = true;
         self.edge_hint = None;
@@ -748,6 +581,7 @@ impl DiffView {
                 }
             }
         }
+        self.push_checks(cx);
         self.current = block;
         let (path, untracked) = (self.repo_path.clone(), self.letter == 'U');
         if let Some(app) = self.app.upgrade() {
@@ -1135,7 +969,7 @@ impl Render for DiffView {
         let body = if comparing {
             self.render_comparer(cx)
         } else {
-            self.render_lines(&palette, window, cx)
+            self.render_lines(window, cx)
         };
         if std::mem::take(&mut self.focus_pending) {
             self.focus.focus(window, cx);
@@ -1146,13 +980,7 @@ impl Render for DiffView {
 
 impl DiffView {
     /// The diff in one column: a list of the patch's lines.
-    fn render_lines(
-        &mut self,
-        palette: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let palette = palette.clone();
+    fn render_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match &self.loaded {
             None => div().flex_1().into_any_element(),
             Some(Err(error)) => div()
@@ -1175,141 +1003,75 @@ impl DiffView {
                 )
                 .into_any_element(),
             Some(Ok(loaded)) => {
-                let count = loaded.diff.lines.len();
-                let theme = cx.theme();
-                let text_system = window.text_system();
-                let char_width = text_system
-                    .advance(
-                        text_system.resolve_font(&font(theme.mono_font_family.clone())),
-                        theme.mono_font_size,
-                        '0',
-                    )
-                    .map_or(theme.mono_font_size * 0.6, |advance| advance.width);
-                let text_width = char_width * loaded.longest as f32
-                    + px(CHECK_WIDTH + NUMBER_WIDTH * 2.0 + SIGN_WIDTH + END_PADDING);
-                let mut lines = uniform_list(
-                    "diff-lines",
-                    count,
-                    cx.processor(|view, range: std::ops::Range<usize>, _window, cx| {
-                        let palette = cx.palette();
-                        let colors = SyntaxColors::new(&cx.theme().highlight_theme, &palette);
-                        let Some(Ok(loaded)) = &view.loaded else {
-                            return Vec::new();
-                        };
-                        let diff = loaded.diff.clone();
-                        let syntax = loaded.syntax.clone();
-                        let current = diff.blocks.get(view.current).map(|block| {
-                            block.first_line..block.first_line + block.removed + block.added
-                        });
-                        range
-                            .filter_map(|index| diff.lines.get(index).map(|line| (index, line)))
-                            .map(|(index, line)| {
-                                let block = diff
-                                    .blocks
-                                    .iter()
-                                    .position(|block| block.first_line == index);
-                                let check = block.and_then(|block| {
-                                    view.block_check(block).map(|state| {
-                                        TriCheckbox::new(("diff-check", block), state)
-                                            .on_click(cx.listener(move |view, _, _, cx| {
-                                                view.toggle_block(block, cx)
-                                            }))
-                                            .into_any_element()
-                                    })
-                                });
-                                let actions = block
-                                    .filter(|_| view.commit.is_none())
-                                    .filter(|block| {
-                                        view.hovered == Some(*block) || view.current == *block
-                                    })
-                                    .map(|block| render_block_actions(block, cx));
-                                let row_block = block_at_row(&diff, index);
-                                let scroll_x = view.text_scroll.offset().x;
-                                let spans = syntax.get(index).map_or(&[][..], Vec::as_slice);
-                                let style = LineStyle {
-                                    palette: &palette,
-                                    colors: &colors,
-                                    current: current
-                                        .as_ref()
-                                        .is_some_and(|rows| rows.contains(&index)),
-                                };
-                                div()
-                                    .id(("diff-row", index))
-                                    .on_click(
-                                        cx.listener(move |view, _, _, cx| {
-                                            view.select_row(index, cx)
-                                        }),
-                                    )
-                                    .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
-                                        if *hovered && view.hovered != row_block {
-                                            view.hovered = row_block;
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(render_line(
-                                        index, line, spans, check, actions, scroll_x, style, cx,
-                                    ))
-                                    .into_any_element()
-                            })
-                            .collect()
-                    }),
-                )
-                .track_scroll(&self.scroll)
-                .size_full()
-                // The block buttons and the last line stay clear of the scrollbars.
-                .pr(px(SCROLLBAR_GUTTER))
-                .pb(px(SCROLLBAR_GUTTER));
-                // A sideways wheel moves the text, not the lines.
-                lines.style().restrict_scroll_to_axis = Some(true);
-                if std::mem::take(&mut self.scroll_pending)
-                    && let Some(block) = loaded.diff.blocks.get(self.current)
-                {
-                    self.scroll
-                        .scroll_to_item(block.first_line, ScrollStrategy::Center);
-                }
-                let minimap = self.render_minimap(loaded, &palette, cx);
-                let list_area = div()
-                    .id("diff-list-area")
-                    .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
-                        if !*hovered && view.hovered.take().is_some() {
-                            cx.notify();
+                let (diff, syntax) = (loaded.diff.clone(), loaded.syntax.clone());
+                let lines = match self.lines.clone() {
+                    Some(lines) => {
+                        if !Arc::ptr_eq(lines.read(cx).diff(), &diff) {
+                            lines.update(cx, |lines, cx| lines.set_diff(diff, syntax, cx));
                         }
-                    }))
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .child(
-                        div()
-                            .id("diff-text-scroll")
-                            .absolute()
-                            .inset_0()
-                            .overflow_x_scroll()
-                            .restrict_scroll_to_axis()
-                            .track_scroll(&self.text_scroll)
-                            .child(div().h_full().w(text_width)),
-                    )
-                    .child(lines)
-                    .child(scrollbar_overlay(
-                        &self.scroll,
-                        ScrollbarAxis::Vertical,
-                        "diff-vertical-scrollbar",
-                        &palette,
-                    ))
-                    .child(scrollbar_overlay(
-                        &self.text_scroll,
-                        ScrollbarAxis::Horizontal,
-                        "diff-horizontal-scrollbar",
-                        &palette,
-                    ));
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(list_area)
-                    .child(minimap)
-                    .into_any_element()
+                        lines
+                    }
+                    None => {
+                        let labels = UnifiedLabels {
+                            revert: t!("git.diff.revert").into_owned().into(),
+                        };
+                        let actions = self.commit.is_none();
+                        let lines = cx.new(|cx| {
+                            let mut lines = UnifiedView::new(diff, syntax, labels);
+                            lines.set_actions(actions, cx);
+                            lines
+                        });
+                        self._lines_events =
+                            Some(cx.subscribe_in(&lines, window, Self::on_lines_event));
+                        self.lines = Some(lines.clone());
+                        self.push_checks(cx);
+                        lines
+                    }
+                };
+                // Only a change notifies the list: this runs on every render.
+                let scroll = std::mem::take(&mut self.scroll_pending);
+                if scroll || lines.read(cx).current() != self.current {
+                    let current = self.current;
+                    lines.update(cx, |lines, cx| lines.set_current(current, scroll, cx));
+                }
+                div().flex_1().min_h_0().child(lines).into_any_element()
             }
         }
+    }
+
+    /// What the one column view asks for.
+    fn on_lines_event(
+        &mut self,
+        _: &Entity<UnifiedView>,
+        event: &UnifiedEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match *event {
+            UnifiedEvent::Select(block) => {
+                self.current = block;
+                self.edge_hint = None;
+                cx.notify();
+            }
+            UnifiedEvent::ToggleCheck(block) => self.toggle_block(block, cx),
+            UnifiedEvent::Revert(block) => self.revert_block(block, window, cx),
+        }
+    }
+
+    /// Gives the one column view the check of each block.
+    fn push_checks(&self, cx: &mut Context<Self>) {
+        let Some(lines) = self.lines.clone() else {
+            return;
+        };
+        let checks = match (&self.loaded, &self.checks) {
+            (Some(Ok(loaded)), Some(_)) => Some(
+                (0..loaded.diff.blocks.len())
+                    .map(|block| self.block_check(block))
+                    .collect(),
+            ),
+            _ => None,
+        };
+        lines.update(cx, |lines, cx| lines.set_checks(checks, cx));
     }
 
     /// The tab around the diff: its header and its keys.
@@ -1354,151 +1116,6 @@ impl DiffView {
             .child(measure)
             .child(self.render_header(palette, cx))
             .child(body)
-    }
-}
-
-/// Revert, for change block `block`: shown while the pointer is over it or it is the current one.
-fn render_block_actions(block: usize, cx: &mut Context<DiffView>) -> AnyElement {
-    h_flex()
-        .gap(px(4.0))
-        .child(
-            GhostButton::new(("diff-revert", block), t!("git.diff.revert")).on_click(
-                cx.listener(move |view, _, window, cx| view.revert_block(block, window, cx)),
-            ),
-        )
-        .into_any_element()
-}
-
-/// One line of the diff: the old and new line numbers, the sign, the text with its changed words
-/// emphasized, and the block's buttons on its first line.
-/// The colors a line is drawn with, looked up once per frame.
-#[derive(Clone, Copy)]
-struct LineStyle<'a> {
-    palette: &'a Palette,
-    colors: &'a SyntaxColors,
-    /// Whether the line is in the current block: an accent bar on its left edge.
-    current: bool,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_line(
-    index: usize,
-    line: &telaio_git::DiffLine,
-    syntax: &[(std::ops::Range<usize>, telaio_syntax::Highlight)],
-    check: Option<AnyElement>,
-    actions: Option<AnyElement>,
-    scroll_x: Pixels,
-    style: LineStyle,
-    cx: &App,
-) -> AnyElement {
-    let palette = style.palette;
-    let (tint, emphasis, sign, sign_color) = kind_style(line.kind, palette);
-    let theme = cx.theme();
-    let mono = theme.mono_font_family.clone();
-    let size = theme.mono_font_size;
-    let number = |number: Option<u32>| {
-        div()
-            .flex_none()
-            .w(px(NUMBER_WIDTH))
-            .pr(px(10.0))
-            .text_right()
-            .text_color(palette.fg_subtle)
-            .child(number.map(|n| n.to_string()).unwrap_or_default())
-    };
-    // Tabs are drawn as four spaces; `segments` moves the ranges to match.
-    let text: SharedString = expand_tabs(&line.text).into();
-    let highlights: Vec<_> = segments(&line.text, syntax, &line.emphasis)
-        .into_iter()
-        .map(|segment| {
-            (
-                segment.range,
-                HighlightStyle {
-                    color: segment
-                        .highlight
-                        .and_then(|highlight| style.colors.get(highlight)),
-                    background_color: segment.emphasis.then_some(emphasis),
-                    ..Default::default()
-                },
-            )
-        })
-        .collect();
-    h_flex()
-        .id(("diff-line", index))
-        .w_full()
-        .h(px(f32::from(size) * 1.6))
-        .items_center()
-        .font_family(mono)
-        .text_size(size)
-        .when_some(tint, |row, tint| row.bg(tint))
-        .relative()
-        .when(style.current, |row| {
-            row.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(2.0))
-                    .bg(palette.accent),
-            )
-        })
-        .child(
-            h_flex()
-                .flex_none()
-                .w(px(CHECK_WIDTH))
-                .h_full()
-                .items_center()
-                .justify_center()
-                .children(check),
-        )
-        .child(number(line.old_number))
-        .child(number(line.new_number))
-        .child(
-            div()
-                .flex_none()
-                .w(px(SIGN_WIDTH))
-                .text_color(sign_color)
-                .child(sign),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .child(
-                    div()
-                        .ml(scroll_x)
-                        .child(StyledText::new(text).with_highlights(highlights)),
-                ),
-        )
-        .children(actions.map(|actions| {
-            div()
-                .flex_none()
-                .pr_2()
-                .font_family(theme.font_family.clone())
-                .text_size(theme.font_size)
-                .child(actions)
-        }))
-        .into_any_element()
-}
-
-/// The tint, the emphasis of the changed words, the sign and its color of a line of `kind`.
-fn kind_style(kind: LineKind, palette: &Palette) -> (Option<Hsla>, Hsla, &'static str, Hsla) {
-    match kind {
-        LineKind::Added => (
-            Some(palette.success.opacity(0.10)),
-            palette.success.opacity(0.28),
-            "+",
-            palette.success,
-        ),
-        LineKind::Removed => (
-            Some(palette.danger.opacity(0.10)),
-            palette.danger.opacity(0.28),
-            "\u{2212}",
-            palette.danger,
-        ),
-        LineKind::Context => (None, palette.hover, " ", palette.fg_subtle),
     }
 }
 
@@ -1671,6 +1288,7 @@ impl DiffView {
             });
             let _ = view.update(cx, |view, cx| {
                 view.checks = Some(checks);
+                view.push_checks(cx);
                 cx.notify();
             });
         });

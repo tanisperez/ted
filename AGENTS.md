@@ -80,7 +80,7 @@ Expo/React Native conventions here.
   gpui-component builds), not with git, so they follow every keystroke. The comparer moved to
   telaio's `telaio-diff` in telaio 0.38.0, and the workspace switcher (#139) to its
   `WorkspaceSwitcher`, for Postino to share them: ted keeps only the glue (`views/git/diff_view.rs`,
-  `views/title_bar.rs`). The one column diff stays as it was.
+  `views/title_bar.rs`). The one column diff moved to `telaio-diff` too (`UnifiedView`, #167).
 - Go to definition (decided on 2026-12-15, #168): tree-sitter only, no language server and no
   Eclipse. telaio-syntax extracts declarations and references, `ted-symbols` indexes the open
   folder in memory and resolves by name with the imports and the package, nothing outside the
