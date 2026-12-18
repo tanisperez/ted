@@ -67,7 +67,9 @@ const FILE_HEIGHT: f32 = 26.0;
 const LOG_SHARE_MIN: f32 = 0.15;
 const LOG_SHARE_MAX: f32 = 0.85;
 /// Height of the toolbar.
-const TOOLBAR_HEIGHT: f32 = 44.0;
+const TOOLBAR_HEIGHT: f32 = 40.0;
+/// Height of the search box in the toolbar: lower than a form's field, as the title bar's search.
+const SEARCH_HEIGHT: f32 = 28.0;
 /// How many colors the graph cycles through.
 const GRAPH_COLORS: usize = 6;
 /// The least width of the message and the files, and the least the diff keeps beside them.
@@ -558,7 +560,11 @@ impl HistoryView {
             .items_center()
             .border_b_1()
             .border_color(palette.border)
-            .child(div().w(px(280.0)).child(text_field(&self.search, cx)))
+            .child(
+                div()
+                    .w(px(280.0))
+                    .child(text_field(&self.search, cx).h(px(SEARCH_HEIGHT))),
+            )
             .child(
                 div()
                     .text_size(px(12.0))
