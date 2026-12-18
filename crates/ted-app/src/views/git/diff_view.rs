@@ -362,15 +362,24 @@ impl DiffView {
 
     /// Shows the diff side by side or in one column, remembered in the settings.
     fn set_side_by_side(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let _ = self.app.update(cx, |app, cx| {
-            app.change(window, cx, |settings| settings.git_diff_side_by_side = on)
+        // After this update: applying the settings reads every document, this one too, and
+        // reading a view while it is being updated panics.
+        let app = self.app.clone();
+        let diff = cx.weak_entity();
+        window.defer(cx, move |window, cx| {
+            let _ = app.update(cx, |app, cx| {
+                app.change(window, cx, |settings| settings.git_diff_side_by_side = on)
+            });
+            let _ = diff.update(cx, |diff, cx| {
+                // The comparer is fed by the reads; one made while it was off brings it up to
+                // date.
+                if on {
+                    diff.reload(cx);
+                }
+                diff.scroll_pending = true;
+                cx.notify();
+            });
         });
-        // The comparer is fed by the reads; one made while it was off brings it up to date.
-        if on {
-            self.reload(cx);
-        }
-        self.scroll_pending = true;
-        cx.notify();
     }
 
     fn block_count(&self, cx: &App) -> usize {
