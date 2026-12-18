@@ -24,8 +24,8 @@ description: The Git panel of ted: see what changed in a folder, choose what to 
 
 <h2 id="diff">The changes of a file</h2>
 <div class="shot">
-    <img class="light" src="../img/git-light.webp" width="1800" height="1125" loading="lazy" alt="The Git panel with its changes and commit box next to the diff of a file, with Revert on each block.">
-    <img class="dark" src="../img/git-dark.webp" width="1800" height="1125" loading="lazy" alt="The Git panel with its changes and commit box next to the diff of a file, with Revert on each block.">
+    <img class="light" src="../img/git-light.webp" width="1800" height="1125" loading="lazy" alt="The Git panel with its changes and commit box next to the side by side diff of a file, with a revert arrow and a check on each block.">
+    <img class="dark" src="../img/git-dark.webp" width="1800" height="1125" loading="lazy" alt="The Git panel with its changes and commit box next to the side by side diff of a file, with a revert arrow and a check on each block.">
 </div>
 <p>Clicking a file in the Git panel opens its changes in a tab, <code>README.md (changes)</code>: the whole file against the last commit, in one column, with the line numbers of both versions. Removed lines are red and marked <code>−</code>, added lines are green and marked <code>+</code>, and inside a changed line the words that changed are highlighted. The code has the syntax colors of the editor, unless a version of the file is over 4 MB. The header sums up the lines added and removed, and says which change is the current one, <code>3 of 19 changes</code>, marked with a bar on its left edge.</p>
 <p>In a tab at least 900 pixels wide, two buttons in the header switch between <strong>In one column</strong> and <strong>Side by side</strong>. ted remembers the choice (<code>git_diff_side_by_side</code> in <code>settings.toml</code>); a narrower tab always shows one column.</p>
