@@ -44,7 +44,7 @@ const PALETTE_WIDTH: f32 = 560.0;
 /// Max height of the list under the search field.
 const PALETTE_LIST_HEIGHT: f32 = 440.0;
 /// Room between the list and the card's rounded bottom corners.
-const PALETTE_BOTTOM_PADDING: f32 = 8.0;
+pub(crate) const PALETTE_BOTTOM_PADDING: f32 = 8.0;
 /// Height of the search row: `Command`'s own field cannot be resized, so the palette draws one.
 const SEARCH_ROW_HEIGHT: f32 = 36.0;
 /// Right margin of a row's shortcut, so the list's scrollbar does not cover it.

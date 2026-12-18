@@ -27,7 +27,7 @@ use telaio_ui::components::MODAL_INNER_RADIUS;
 
 use super::definition::SharedIndex;
 use super::root::AppView;
-use super::search::{SearchResults, highlighted, render_search_row};
+use super::search::{PALETTE_BOTTOM_PADDING, SearchResults, highlighted, render_search_row};
 use crate::state::definitions::Location;
 use crate::state::palette::{self, Mode, SymbolHit, kind_letter};
 use crate::theme::{Palette, PaletteExt};
@@ -302,7 +302,10 @@ pub(crate) fn render_symbols(
         .bordered(false)
         .filterable(false)
         .searchable(false)
-        .rounded_t(px(MODAL_INNER_RADIUS))
+        // Rounded at the bottom too, with the room under the footer as the list's own padding, as
+        // Ctrl+K (#187): with only the top rounded the card's corners showed a square strip.
+        .rounded(px(MODAL_INNER_RADIUS))
+        .pb(px(PALETTE_BOTTOM_PADDING))
         .max_h(px(LIST_HEIGHT))
         .header(move |_, _, cx| render_search_row(&search_input, cx))
         .empty(move |_, _, _| {
@@ -379,12 +382,18 @@ fn render_footer(hints: &[(String, String)], palette: &Palette) -> AnyElement {
                 .gap(px(4.0))
                 .when(!key.is_empty(), |hint| {
                     hint.child(
-                        div()
+                        // A key of symbols (the arrows) shows each one apart: drawn together the
+                        // two arrows touched.
+                        h_flex()
                             .px(px(4.0))
+                            .gap(px(3.0))
                             .rounded(px(3.0))
                             .bg(palette.keycap)
                             .text_color(palette.fg_muted)
-                            .child(key.clone()),
+                            .map(|keycap| match key.chars().all(|c| !c.is_alphanumeric()) {
+                                true => keycap.children(key.chars().map(|c| c.to_string())),
+                                false => keycap.child(key.clone()),
+                            }),
                     )
                 })
                 .child(label.clone())
