@@ -1,5 +1,5 @@
-//! The app icon (`assets/ted.svg`, from `packaging/icons/ted.svg`): braces and a
-//! cursor on an indigo square, in the title bar and the empty state. An image, not a gpui `svg`,
+//! The app icon (`assets/ted.svg`, from `packaging/icons/ted.svg`): lines of code and a cursor
+//! on a black tile, in the title bar and the empty state. An image, not a gpui `svg`,
 //! because gpui paints an `svg` in one color and the icon has three.
 
 use std::sync::{Arc, LazyLock};

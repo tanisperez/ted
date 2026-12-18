@@ -17,8 +17,10 @@ adds only the syntax colors and the metrics of its own layout.
   `DEFAULT_DARK`. Do not copy the hex values into ted; add a token in telaio, not here.
 - Panels are flat (border only). Inputs and cards use `raised` plus a border. Menus, popovers and
   modals use `overlay` plus the shadow token. The explorer never has a shadow.
-- The app icon is the indigo square with braces and a cursor of the 0.5.0 design
-  (`packaging/icons/ted.svg` from the design's `ted icono app` page, copied without its metadata to `crates/ted-app/assets/ted.svg`). It is painted as an image
+- The app icon is K4 of the design's `ted temas` page (1.6.0, #201): a black tile (a gradient from
+  `#2b2c31` to `#0d0e11` with a faint white edge) with indented lines of code in Blue Moon's syntax
+  colors and a white cursor, black so it goes with every color theme
+  (`packaging/icons/ted.svg`, copied to `crates/ted-app/assets/ted.svg`). It is painted as an image
   (`views/logo.rs`), not a gpui `svg`, which would draw it in one color.
 - Icons are Lucide, through `gpui_kit::assets::IconName`. The app must keep
   `.with_assets(gpui_kit::assets::AllAssets)` or icons render empty.

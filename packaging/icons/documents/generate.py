@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generates the document icons of ted: one per file type, variant 2a of
 the `ted document icon` page of the design (a white page with the ted icon in the middle and the type below),
-with the app icon of packaging/icons/ted.svg.
+with the app icon of packaging/icons/ted.svg (K4 of the `ted temas` page since 1.6.0, #201).
 
 For every type it writes <name>.svg (the master), <name>.ico (Windows) and <name>.icns (macOS)
 next to this script. Below 40 px the label is left out, as the design does, so the small sizes
@@ -59,17 +59,23 @@ def svg(label):
     if label is not None:
         text = (
             '<text x="33" y="55" text-anchor="middle" font-family="Geist" font-weight="600" '
-            f'font-size="9" letter-spacing=".3" fill="#5b63e6">{label}</text>'
+            f'font-size="9" letter-spacing=".3" fill="#2b2c31">{label}</text>'
         )
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <path d="M15 5h25l15 15v35a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z" fill="#ffffff" stroke="#c3c7e8" stroke-width="1.2"/>
-  <path d="M40 5v11a4 4 0 0 0 4 4h11z" fill="#a3a9ff"/>
+  <path d="M15 5h25l15 15v35a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z" fill="#ffffff" stroke="#c9ccd4" stroke-width="1.2"/>
+  <path d="M40 5v11a4 4 0 0 0 4 4h11z" fill="#d5d7de"/>
   <g transform="translate(21 21) scale(.375)">
-    <rect x="4" y="4" width="56" height="56" rx="13" fill="#5b63e6"/>
-    <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
-      <path d="M24 17q-5 0-5 5v5q0 5-4.5 5q4.5 0 4.5 5v5q0 5 5 5" stroke="#c3c7ff"/>
-      <path d="M40 17q5 0 5 5v5q0 5 4.5 5q-4.5 0-4.5 5v5q0 5-5 5" stroke="#c3c7ff"/>
-      <path d="M32 24v16" stroke="#ffffff"/>
+    <defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2c31"/><stop offset="1" stop-color="#0d0e11"/></linearGradient></defs>
+    <rect x="4" y="4" width="56" height="56" rx="13" fill="url(#tile)"/>
+    <g fill="none" stroke-linecap="round">
+      <g stroke-width="4.5">
+        <path d="M18.5 18.5h8" stroke="#569cd6"/>
+        <path d="M31.5 18.5h10" stroke="#dcdcaa"/>
+        <path d="M25.5 27.5h13" stroke="#9cdcfe"/>
+        <path d="M25.5 36.5h20" stroke="#ce9178"/>
+        <path d="M18.5 45.5h10" stroke="#ffffff" stroke-opacity="0.75"/>
+      </g>
+      <path d="M44 22.5v10" stroke="#ffffff" stroke-width="3"/>
     </g>
   </g>
   {text}
