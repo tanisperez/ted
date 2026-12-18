@@ -2,7 +2,7 @@
 //! definition, Alt+Left and Alt+Right (Ctrl+- and Ctrl+Shift+- on macOS) go back and forward.
 //!
 //! The index of the open folder (`ted_symbols::SymbolIndex`) is built on the background executor
-//! when the folder opens and kept fresh with ted's own saves. Every editor gets a link provider
+//! when the folder opens and kept fresh with ted's own saves and a watcher of its folders (#192). Every editor gets a link provider
 //! ([`AppView::link_provider`]) that underlines the identifier under the pointer while Ctrl is
 //! held; a click sends `EditorEvent::FollowLink`. Resolving parses the editor's text in the
 //! background ([`telaio_syntax::reference_at`]) and asks the index; one definition opens at once,
@@ -21,7 +21,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
 use ted_symbols::{FileContext, SymbolIndex, Target};
-use ted_workspace::ExplorerFilter;
+use ted_workspace::{ExplorerFilter, FolderWatcher};
 use telaio_editor::EditorState;
 use telaio_editor::views::editor::EditorView;
 use telaio_syntax::{Language, file_symbols, reference_at};
@@ -56,6 +56,9 @@ pub(crate) struct Definitions {
     /// The folder being indexed, since when.
     building: Option<(PathBuf, Instant)>,
     build_task: Option<Task<()>>,
+    /// Watches the folders of the index and brings it up to date as they change (#192). Dropping
+    /// it ends the task.
+    watcher: Option<(FolderWatcher, Task<()>)>,
     /// Repaints once past [`SHOW_BUILDING_AFTER`], so the status bar shows the index being built.
     building_repaint: Option<Task<()>>,
     history: NavHistory,
@@ -90,6 +93,7 @@ impl AppView {
             *shared = resolutions;
         }
         self.definitions.build_task = None;
+        self.definitions.watcher = None;
         self.definitions.building = None;
         self.definitions.building_repaint = None;
         let Some(root) = root.filter(|_| !languages.is_empty()) else {
@@ -101,18 +105,21 @@ impl AppView {
         let build_root = root.clone();
         let build = cx.background_spawn(async move {
             let filter = ExplorerFilter::new(&build_root, &excludes);
-            SymbolIndex::build(&filter, &build_root, languages)
+            let index = SymbolIndex::build(&filter, &build_root, languages);
+            (index, Arc::new(filter))
         });
         self.definitions.building_repaint = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SHOW_BUILDING_AFTER).await;
             let _ = this.update(cx, |_, cx| cx.notify());
         }));
         self.definitions.build_task = Some(cx.spawn(async move |this, cx| {
-            let built = build.await;
+            let (mut built, filter) = build.await;
+            let folders = built.take_folders();
             if let Ok(mut index) = shared.write() {
                 *index = Some(built);
             }
             let _ = this.update(cx, |view, cx| {
+                view.watch_symbol_folders(folders, filter, cx);
                 if view
                     .definitions
                     .building
@@ -125,6 +132,61 @@ impl AppView {
                 cx.notify();
             });
         }));
+    }
+
+    /// Watches `folders`, the folders of the index, and brings it up to date with what changes in
+    /// them (#192): edits made outside ted, new, renamed and deleted files and folders. The disk
+    /// is read and parsed with the index shared for reading, so Ctrl+click never waits on it.
+    fn watch_symbol_folders(
+        &mut self,
+        folders: Vec<PathBuf>,
+        filter: Arc<ExplorerFilter>,
+        cx: &mut Context<Self>,
+    ) {
+        let (mut watcher, changes) = match FolderWatcher::new() {
+            Ok(started) => started,
+            Err(error) => {
+                log::warn!("symbols: {error}");
+                return;
+            }
+        };
+        for folder in &folders {
+            watcher.watch(folder);
+        }
+        let shared = Arc::clone(&self.definitions.index);
+        let task = cx.spawn(async move |this, cx| {
+            while let Ok(dirs) = changes.recv().await {
+                let shared = Arc::clone(&shared);
+                let filter = Arc::clone(&filter);
+                let added = cx
+                    .background_spawn(async move {
+                        let scanned = shared
+                            .read()
+                            .ok()
+                            .and_then(|index| Some(index.as_ref()?.scan(&filter, &dirs)))?;
+                        if scanned.is_empty() {
+                            return None;
+                        }
+                        let mut index = shared.write().ok()?;
+                        Some(index.as_mut()?.apply(scanned))
+                    })
+                    .await;
+                let Some(added) = added.filter(|added| !added.is_empty()) else {
+                    continue;
+                };
+                let watching = this.update(cx, |view, _| {
+                    if let Some((watcher, _)) = view.definitions.watcher.as_mut() {
+                        for folder in &added {
+                            watcher.watch(folder);
+                        }
+                    }
+                });
+                if watching.is_err() {
+                    break;
+                }
+            }
+        });
+        self.definitions.watcher = Some((watcher, task));
     }
 
     /// Parses a saved file again, so the index follows ted's own edits.

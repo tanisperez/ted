@@ -10,7 +10,10 @@
 //!    ([`telaio_syntax::has_symbols`]) their package and imports too. The others get their
 //!    definitions by name only ([`telaio_syntax::file_tags`]). spring-framework (9 302 Java files)
 //!    takes about one second on eight threads.
-//! 2. A file changes on disk: [`SymbolIndex::update`] parses it again (about 0.4 ms).
+//! 2. A file changes on disk: [`SymbolIndex::update`] parses it again (about 0.4 ms). The app
+//!    watches [`SymbolIndex::take_folders`], and for each folder the watcher reports,
+//!    [`SymbolIndex::scan`] reads what changed in it and [`SymbolIndex::apply`] puts it in the
+//!    index (#192).
 //! 3. Ctrl+click: [`telaio_syntax::reference_at`] tells what the identifier is, from the text of
 //!    the editor, and [`SymbolIndex::resolve`] returns its definitions, best first. In a language
 //!    resolved by name, [`SymbolIndex::resolve_by_name`] returns every definition of that name.
@@ -24,9 +27,9 @@ mod usages;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
-use ted_workspace::{ExplorerFilter, index_files};
+use ted_workspace::{EntryKind, ExplorerFilter, index_files, list_dir, modified_time};
 use telaio_syntax::{FileSymbols, Language, Symbol, file_symbols, file_tags, has_symbols};
 
 pub use config::{config_definition, is_config};
@@ -46,6 +49,8 @@ struct IndexedFile {
     path: PathBuf,
     package: Option<String>,
     symbols: Vec<Symbol>,
+    /// When the file was modified as it was parsed, `None` when unknown (parsed from a buffer).
+    modified: Option<SystemTime>,
 }
 
 /// The definitions of every file of a folder in the languages it indexes.
@@ -60,6 +65,51 @@ pub struct SymbolIndex {
     by_name: HashMap<Box<str>, Vec<(u32, u32)>>,
     /// The path aliases and package mains of the scripts of the folder.
     scripts: scripts::ScriptConfig,
+    /// The folders listed by the build, for the app to watch ([`Self::take_folders`]).
+    folders: Vec<PathBuf>,
+}
+
+/// What changed on disk in some folders of an index, read by [`SymbolIndex::scan`] without
+/// changing the index, for [`SymbolIndex::apply`] to put in it.
+#[derive(Debug, Default)]
+pub struct DiskChanges {
+    /// Files gone, or under a folder that is gone.
+    removed: Vec<PathBuf>,
+    /// Files new or modified, parsed (`None`: no longer parses, dropped).
+    parsed: Vec<(PathBuf, Option<FileSymbols>, Option<SystemTime>)>,
+    /// Configuration files of the scripts to read again.
+    scripts: Vec<PathBuf>,
+    /// The new folders, to watch from now on.
+    folders: Vec<PathBuf>,
+}
+
+impl DiskChanges {
+    /// Whether nothing changed for the index.
+    pub fn is_empty(&self) -> bool {
+        self.removed.is_empty()
+            && self.parsed.is_empty()
+            && self.scripts.is_empty()
+            && self.folders.is_empty()
+    }
+}
+
+/// Every folder between `root` (included) and the files of `paths`, sorted.
+fn folders_of<'a>(root: &Path, paths: impl Iterator<Item = &'a Path>) -> Vec<PathBuf> {
+    let mut folders: HashSet<PathBuf> = HashSet::new();
+    folders.insert(root.to_path_buf());
+    for path in paths {
+        let mut dir = path.parent();
+        while let Some(folder) = dir {
+            // A folder already in holds its parents too.
+            if !folder.starts_with(root) || !folders.insert(folder.to_path_buf()) {
+                break;
+            }
+            dir = folder.parent();
+        }
+    }
+    let mut folders: Vec<PathBuf> = folders.into_iter().collect();
+    folders.sort();
+    folders
 }
 
 /// The definitions of `text`, a file in `language`, in the order they appear: the outline of the
@@ -103,6 +153,10 @@ impl SymbolIndex {
             return index;
         }
         let listed = index_files(filter, root, MAX_FILES);
+        let all: Vec<PathBuf> = (0..listed.len())
+            .map(|index| listed.absolute(index))
+            .collect();
+        index.folders = folders_of(root, all.iter().map(PathBuf::as_path));
         if index.reads_script_config() {
             for path in (0..listed.len()).map(|index| listed.absolute(index)) {
                 if scripts::is_config(&path) {
@@ -115,9 +169,9 @@ impl SymbolIndex {
             .filter(|path| index.indexes(path))
             .collect();
         let parsed = parse_all(&paths);
-        for (path, symbols) in paths.into_iter().zip(parsed) {
-            if let Some(symbols) = symbols {
-                index.insert(path, symbols);
+        for (path, parsed) in paths.into_iter().zip(parsed) {
+            if let Some((symbols, modified)) = parsed {
+                index.insert(path, symbols, modified);
             }
         }
         log::info!(
@@ -127,6 +181,112 @@ impl SymbolIndex {
             started.elapsed()
         );
         index
+    }
+
+    /// The folders to watch for the index to follow the disk: those the build listed, given once.
+    pub fn take_folders(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.folders)
+    }
+
+    /// Reads what changed directly in each of `dirs` since the index last saw it: files whose
+    /// modification time is not the one parsed, new files and folders (a new folder whole),
+    /// files and folders gone. Changes nothing: [`Self::apply`] does. Blocking, it reads and
+    /// parses: call it with the index shared for reading only.
+    pub fn scan(&self, filter: &ExplorerFilter, dirs: &[PathBuf]) -> DiskChanges {
+        let mut changes = DiskChanges::default();
+        let mut to_parse: Vec<PathBuf> = Vec::new();
+        for dir in dirs.iter().filter(|dir| dir.starts_with(&self.root)) {
+            // A folder that is gone lists nothing: everything under it goes.
+            let entries = list_dir(filter, dir).unwrap_or_default();
+            let present: HashSet<&Path> =
+                entries.iter().map(|entry| entry.path.as_path()).collect();
+            for path in self.by_path.keys() {
+                let gone = path
+                    .strip_prefix(dir)
+                    .ok()
+                    .and_then(|rest| rest.components().next())
+                    .is_some_and(|first| !present.contains(dir.join(first).as_path()));
+                if gone {
+                    changes.removed.push(path.clone());
+                }
+            }
+            for entry in &entries {
+                match entry.kind {
+                    EntryKind::File => {
+                        if scripts::is_config(&entry.path) && self.reads_script_config() {
+                            changes.scripts.push(entry.path.clone());
+                        } else if self.indexes(&entry.path) {
+                            let known = self
+                                .by_path
+                                .get(&entry.path)
+                                .and_then(|id| self.files[*id].as_ref())
+                                .and_then(|file| file.modified);
+                            if known.is_none() || known != modified_time(&entry.path) {
+                                to_parse.push(entry.path.clone());
+                            }
+                        }
+                    }
+                    EntryKind::Dir => {
+                        if entry.is_symlink || entry.name == ".git" {
+                            continue;
+                        }
+                        // A folder with files in the index is watched already.
+                        if self
+                            .by_path
+                            .keys()
+                            .any(|path| path.starts_with(&entry.path))
+                        {
+                            continue;
+                        }
+                        let listed = index_files(filter, &entry.path, MAX_FILES);
+                        let all: Vec<PathBuf> = (0..listed.len())
+                            .map(|index| listed.absolute(index))
+                            .collect();
+                        changes
+                            .folders
+                            .extend(folders_of(&entry.path, all.iter().map(PathBuf::as_path)));
+                        for path in all {
+                            if scripts::is_config(&path) && self.reads_script_config() {
+                                changes.scripts.push(path);
+                            } else if self.indexes(&path) {
+                                to_parse.push(path);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let parsed = parse_all(&to_parse);
+        for (path, parsed) in to_parse.into_iter().zip(parsed) {
+            match parsed {
+                Some((symbols, modified)) => changes.parsed.push((path, Some(symbols), modified)),
+                None => changes.parsed.push((path, None, None)),
+            }
+        }
+        changes
+    }
+
+    /// Puts in the index what [`Self::scan`] read, and returns the new folders to watch.
+    pub fn apply(&mut self, changes: DiskChanges) -> Vec<PathBuf> {
+        let DiskChanges {
+            removed,
+            parsed,
+            scripts,
+            folders,
+        } = changes;
+        for path in &removed {
+            self.remove(path);
+        }
+        for (path, symbols, modified) in parsed {
+            self.remove(&path);
+            if let Some(symbols) = symbols {
+                self.insert(path, symbols, modified);
+            }
+        }
+        for path in &scripts {
+            self.scripts.reload(path);
+        }
+        folders
     }
 
     /// Whether `path` is a file the index parses, by its name.
@@ -185,7 +345,7 @@ impl SymbolIndex {
             return;
         }
         if let Some(symbols) = text.and_then(|text| parse_source(language, text)) {
-            self.insert(path.to_path_buf(), symbols);
+            self.insert(path.to_path_buf(), symbols, None);
         }
     }
 
@@ -199,11 +359,16 @@ impl SymbolIndex {
         if !self.indexes(path) {
             return;
         }
-        let text = read_source(path);
-        self.update(path, text.as_deref());
+        self.remove(path);
+        let language = Language::detect(path);
+        if let Some((text, modified)) = read_source(path)
+            && let Some(symbols) = parse_source(language, &text)
+        {
+            self.insert(path.to_path_buf(), symbols, modified);
+        }
     }
 
-    fn insert(&mut self, path: PathBuf, symbols: FileSymbols) {
+    fn insert(&mut self, path: PathBuf, symbols: FileSymbols, modified: Option<SystemTime>) {
         let id = self.files.len();
         for (index, symbol) in symbols.symbols.iter().enumerate() {
             self.by_name
@@ -216,6 +381,7 @@ impl SymbolIndex {
             path,
             package: symbols.package,
             symbols: symbols.symbols,
+            modified,
         }));
     }
 
@@ -250,49 +416,52 @@ impl SymbolIndex {
 }
 
 /// The text of a source file, `None` when it cannot be read, is too big or is not UTF-8.
-fn read_source(path: &Path) -> Option<String> {
-    let size = std::fs::metadata(path).ok()?.len();
-    if size > MAX_FILE_BYTES {
+/// The text of `path` and when it was modified, `None` when it is too big or unreadable.
+fn read_source(path: &Path) -> Option<(String, Option<SystemTime>)> {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > MAX_FILE_BYTES {
         return None;
     }
-    std::fs::read_to_string(path).ok()
+    let text = std::fs::read_to_string(path).ok()?;
+    Some((text, meta.modified().ok()))
 }
 
 /// Parses `paths` on up to [`MAX_THREADS`] threads, each taking the next file as it finishes one.
-fn parse_all(paths: &[PathBuf]) -> Vec<Option<FileSymbols>> {
+fn parse_all(paths: &[PathBuf]) -> Vec<Option<(FileSymbols, Option<SystemTime>)>> {
     let threads = std::thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(1)
         .clamp(1, MAX_THREADS)
         .min(paths.len().max(1));
     let next = AtomicUsize::new(0);
-    let mut results: Vec<Option<FileSymbols>> = vec![None; paths.len()];
-    let parsed: Vec<Vec<(usize, FileSymbols)>> = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut out = Vec::new();
-                    loop {
-                        let index = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(path) = paths.get(index) else {
-                            break;
-                        };
-                        let language = Language::detect(path);
-                        if let Some(symbols) =
-                            read_source(path).and_then(|text| parse_source(language, &text))
-                        {
-                            out.push((index, symbols));
+    let mut results: Vec<Option<(FileSymbols, Option<SystemTime>)>> = vec![None; paths.len()];
+    let parsed: Vec<Vec<(usize, (FileSymbols, Option<SystemTime>))>> =
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut out = Vec::new();
+                        loop {
+                            let index = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(path) = paths.get(index) else {
+                                break;
+                            };
+                            let language = Language::detect(path);
+                            if let Some((text, modified)) = read_source(path)
+                                && let Some(symbols) = parse_source(language, &text)
+                            {
+                                out.push((index, (symbols, modified)));
+                            }
                         }
-                    }
-                    out
+                        out
+                    })
                 })
-            })
-            .collect();
-        workers
-            .into_iter()
-            .map(|worker| worker.join().unwrap_or_default())
-            .collect()
-    });
+                .collect();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap_or_default())
+                .collect()
+        });
     for (index, symbols) in parsed.into_iter().flatten() {
         results[index] = Some(symbols);
     }
@@ -370,6 +539,55 @@ mod tests {
             .collect();
         places.sort();
         assert_eq!(places, ["Order", "Other"]);
+    }
+
+    #[test]
+    fn follows_the_disk_folder_by_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let filter = ExplorerFilter::new(&root, &[]);
+        let order = write(&root, "a/Order.java", "package a;\nclass Order {}\n");
+        let gone = write(&root, "a/Gone.java", "package a;\nclass Gone {}\n");
+        write(&root, "b/c/Deep.java", "package c;\nclass Deep {}\n");
+        let mut index = SymbolIndex::build(&filter, &root, java());
+        let folders = index.take_folders();
+        assert_eq!(
+            folders,
+            [
+                root.clone(),
+                root.join("a"),
+                root.join("b"),
+                root.join("b/c")
+            ]
+        );
+        let names = |index: &SymbolIndex| {
+            let mut names: Vec<String> = index.names().into_iter().map(String::from).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(&index), ["Deep", "Gone", "Order"]);
+
+        // Nothing changed: nothing to apply.
+        assert!(index.scan(&filter, &folders).is_empty());
+
+        // An edit (with another modification time), a new file, a deleted one, a new folder and
+        // a deleted folder.
+        std::fs::write(&order, "package a;\nclass Renamed {}\n").unwrap();
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&order)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        write(&root, "a/Added.java", "package a;\nclass Added {}\n");
+        std::fs::remove_file(&gone).unwrap();
+        write(&root, "d/e/Fresh.java", "package e;\nclass Fresh {}\n");
+        std::fs::remove_dir_all(root.join("b")).unwrap();
+        let changes = index.scan(&filter, &[root.clone(), root.join("a")]);
+        let new_folders = index.apply(changes);
+        assert_eq!(new_folders, [root.join("d"), root.join("d/e")]);
+        assert_eq!(names(&index), ["Added", "Fresh", "Renamed"]);
     }
 
     #[test]
