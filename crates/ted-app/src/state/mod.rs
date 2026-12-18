@@ -28,5 +28,6 @@ pub mod shortcuts;
 pub mod status;
 pub mod tabs;
 pub mod update;
+pub mod usage_kind;
 pub mod whats_new;
 pub mod window;

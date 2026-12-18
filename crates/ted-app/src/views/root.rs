@@ -239,6 +239,9 @@ pub struct AppView {
     pub(crate) update_env: crate::state::update::UpdateEnv,
     /// The context menu `Shift+F10` opened, while it is open.
     pub(crate) keyboard_menu: Option<super::keyboard_menu::KeyboardMenu>,
+    /// Alt+F7's floating window (#184): the uses, where it opened, and the editor it was asked
+    /// from.
+    pub(crate) usages_popup: Option<super::usages::UsagesPopup>,
     /// The language menu of the status bar.
     pub(crate) language_menu: Entity<super::language_menu::LanguageMenu>,
     /// The choice of the checkout dialog while it is open.
@@ -335,6 +338,7 @@ impl AppView {
             pending_line: None,
             tab_bounds: Rc::default(),
             keyboard_menu: None,
+            usages_popup: None,
             external_drag: None,
             update: Default::default(),
             update_env: crate::state::update::UpdateEnv::detect(),
@@ -1634,6 +1638,7 @@ impl Render for AppView {
             .child(content)
             .child(self.render_status_bar(window, cx))
             .children(self.render_keyboard_menu())
+            .children(self.render_usages_popup())
             .children(self.render_drop_overlay(cx))
             .when_some(
                 self.find_files

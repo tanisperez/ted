@@ -157,11 +157,11 @@ _version: 2
   en: "Find and replace"
   es: "Buscar y reemplazar"
 "shortcuts.action.find_next":
-  en: "Next match"
-  es: "Siguiente coincidencia"
+  en: "Next match, or next use when highlighted"
+  es: "Siguiente coincidencia, o siguiente uso si están resaltados"
 "shortcuts.action.find_previous":
-  en: "Previous match"
-  es: "Coincidencia anterior"
+  en: "Previous match, or previous use when highlighted"
+  es: "Coincidencia anterior, o uso anterior si están resaltados"
 "shortcuts.action.match_case":
   en: "Match case, in the find bar"
   es: "Distinguir mayúsculas, en la barra de búsqueda"

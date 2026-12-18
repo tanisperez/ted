@@ -9,6 +9,11 @@
 //! ones from their editors (unsaved changes included), and only parses those that contain the
 //! name. A click opens a use; Up and Down move, Enter and F4 open the selected one, Escape closes
 //! the tab.
+//!
+//! Since 1.6.0 (#184) Alt+F7 first shows the uses in a floating window under the cursor, one row
+//! each, those of the open file first, and highlights them in that file (writes and reads in two
+//! colors, F3 and Shift+F3 to step through them). Its pin, or Alt+F7 again, moves the list to the
+//! tab.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -21,7 +26,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
 use ted_symbols::{Target, Usage, UsageRules};
+use telaio_editor::Highlight;
 use telaio_editor::SyntaxColors;
+use telaio_editor::views::editor::EditorView;
 use telaio_syntax::Language;
 
 use super::definition::SharedIndex;
@@ -31,6 +38,7 @@ use crate::actions::FindUsages;
 use crate::state::features::Resolution;
 use crate::state::locale::plural;
 use crate::state::palette::kind_letter;
+use crate::state::usage_kind::is_write;
 use crate::theme::PaletteExt;
 use crate::theme::metrics::FIND_FILES_ROW_HEIGHT;
 use telaio_ui::components::EmptyState;
@@ -70,9 +78,23 @@ enum Row {
 
 /// What the tab asks of the app.
 pub(crate) enum UsagesEvent {
-    Open { path: PathBuf, offset: Range<usize> },
+    Open {
+        path: PathBuf,
+        offset: Range<usize>,
+    },
     Close,
+    /// The floating window's pin: the list goes to a tab.
+    Pin,
 }
+
+/// Rows of the floating window before it scrolls.
+const POPUP_ROWS: usize = 12;
+/// Height of a row of the floating window.
+const POPUP_ROW_HEIGHT: f32 = 26.0;
+/// Width of the floating window.
+const POPUP_WIDTH: f32 = 640.0;
+/// Width of the file and line column of the floating window.
+const POPUP_FILE_WIDTH: f32 = 190.0;
 
 impl EventEmitter<UsagesEvent> for UsagesView {}
 
@@ -93,6 +115,10 @@ pub(crate) struct UsagesView {
     scroll: UniformListScrollHandle,
     focus_handle: FocusHandle,
     _search: Option<Task<()>>,
+    /// Shown in the floating window (#184): a row per use, those of `current` first.
+    popup: bool,
+    /// The file it was asked from.
+    current: Option<PathBuf>,
 }
 
 impl UsagesView {
@@ -118,7 +144,17 @@ impl UsagesView {
             scroll: UniformListScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             _search: None,
+            popup: false,
+            current: None,
         }
+    }
+
+    /// Moves the list from the floating window to a tab: files, uses and the doubtful section.
+    pub(crate) fn to_tab(&mut self, cx: &mut Context<Self>) {
+        self.popup = false;
+        self.selected = None;
+        self.rebuild_rows();
+        cx.notify();
     }
 
     /// The tab's title: `Usages: save`.
@@ -151,6 +187,22 @@ impl UsagesView {
     }
 
     fn rebuild_rows(&mut self) {
+        if self.popup {
+            // One row per sure use, the file it was asked from first.
+            let current = self.current.as_ref();
+            let mut files: Vec<usize> = (0..self.sure.len()).collect();
+            files.sort_by_key(|&file| Some(&self.sure[file].path) != current);
+            self.rows = files
+                .into_iter()
+                .flat_map(|file| {
+                    (0..self.sure[file].uses.len()).map(move |at| Row::Use(false, file, at))
+                })
+                .collect();
+            if self.selected.is_none_or(|row| row >= self.rows.len()) {
+                self.selected = (!self.rows.is_empty()).then_some(0);
+            }
+            return;
+        }
         let mut rows = Vec::new();
         for (doubtful, list) in [(false, &self.sure), (true, &self.doubtful)] {
             if doubtful {
@@ -241,6 +293,12 @@ impl UsagesView {
                 }
             }
             "escape" => cx.emit(UsagesEvent::Close),
+            "pageup" | "pagedown" if self.popup => {
+                let forward = event.keystroke.key == "pagedown";
+                for _ in 0..POPUP_ROWS - 1 {
+                    self.step(forward, cx);
+                }
+            }
             _ => return,
         }
         cx.stop_propagation();
@@ -431,6 +489,197 @@ impl UsagesView {
     }
 }
 
+impl UsagesView {
+    /// A row of the floating window: the file and line, then the line of code.
+    fn render_popup_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let palette = cx.palette();
+        let Some((file, usage)) = self.use_at(index) else {
+            return div().into_any_element();
+        };
+        let selected = self.selected == Some(index);
+        let hover = palette.hover;
+        let (icon, color) =
+            super::explorer::file_icon(crate::state::file_icon::file_kind(file.name()), &palette);
+        h_flex()
+            .id(("usage-popup-row", index))
+            .w_full()
+            .h(px(POPUP_ROW_HEIGHT))
+            .px(px(12.0))
+            .gap(px(8.0))
+            .items_center()
+            .cursor_pointer()
+            .when(selected, |row| row.bg(palette.accent_subtle))
+            .when(!selected, |row| row.hover(move |style| style.bg(hover)))
+            .on_click(cx.listener(move |view, _, _, cx| view.open_row(index, cx)))
+            .child(
+                h_flex()
+                    .flex_none()
+                    .w(px(POPUP_FILE_WIDTH))
+                    .gap(px(6.0))
+                    .items_center()
+                    .overflow_hidden()
+                    .text_size(px(12.5))
+                    .child(Icon::new(icon).size(px(14.0)).text_color(color))
+                    .child(div().min_w_0().truncate().child(file.name().to_string()))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(palette.fg_subtle)
+                            .child(format!(":{}", usage.line + 1)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_size(px(11.5))
+                    .text_color(palette.fg_muted)
+                    .child(match_text(
+                        usage.text.trim_end(),
+                        &usage.range,
+                        true,
+                        &[],
+                        None,
+                        false,
+                        &SyntaxColors::new(&cx.theme().highlight_theme, &palette),
+                        &palette,
+                    )),
+            )
+            .into_any_element()
+    }
+
+    /// The floating window (#184): the definition and the count, the uses, and the keys.
+    fn render_popup(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let palette = cx.palette();
+        let (uses, files) = self.count();
+        let summary = format!(
+            "{} {}",
+            plural("usages.uses", uses),
+            plural("usages.in_files", files)
+        );
+        let header =
+            h_flex()
+                .flex_none()
+                .h(px(34.0))
+                .pl(px(12.0))
+                .pr(px(6.0))
+                .gap(px(8.0))
+                .items_center()
+                .border_b_1()
+                .border_color(palette.border)
+                .text_size(px(12.5))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(18.0))
+                        .rounded(px(4.0))
+                        .bg(palette.accent_subtle)
+                        .text_color(palette.accent_text)
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(kind_letter(self.target.kind).to_string()),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(self.target.signature.clone()),
+                )
+                .child(div().flex_none().text_color(palette.fg_subtle).child(
+                    match self.searching {
+                        true => t!("usages.searching").into_owned(),
+                        false => summary,
+                    },
+                ))
+                .child(div().flex_1())
+                .child(
+                    telaio_ui::components::IconButton::new("usages-pin", IconName::Pin)
+                        .box_size(24.0)
+                        .icon_size(14.0)
+                        .tooltip(t!("usages.pin"))
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(UsagesEvent::Pin))),
+                );
+        let shown = self.rows.len().clamp(1, POPUP_ROWS) as f32;
+        let body = if self.rows.is_empty() {
+            div()
+                .h(px(POPUP_ROW_HEIGHT * shown))
+                .px(px(12.0))
+                .flex()
+                .items_center()
+                .text_size(px(12.5))
+                .text_color(palette.fg_subtle)
+                .child(match self.searching {
+                    true => t!("usages.searching").into_owned(),
+                    false => t!("usages.none", name = self.name.as_str()).into_owned(),
+                })
+                .into_any_element()
+        } else {
+            uniform_list(
+                "usage-popup-rows",
+                self.rows.len(),
+                cx.processor(|view, range: Range<usize>, _window, cx| {
+                    range.map(|row| view.render_popup_row(row, cx)).collect()
+                }),
+            )
+            .track_scroll(&self.scroll)
+            .h(px(POPUP_ROW_HEIGHT * shown))
+            .into_any_element()
+        };
+        let key = |key: &str, label: String| {
+            h_flex()
+                .gap(px(4.0))
+                .items_center()
+                .child(
+                    div()
+                        .px(px(4.0))
+                        .rounded(px(3.0))
+                        .bg(palette.hover)
+                        .text_color(palette.fg_muted)
+                        .child(key.to_string()),
+                )
+                .child(label)
+        };
+        let hints = h_flex()
+            .flex_none()
+            .h(px(28.0))
+            .px(px(12.0))
+            .gap(px(12.0))
+            .items_center()
+            .border_t_1()
+            .border_color(palette.border)
+            .text_size(px(11.5))
+            .text_color(palette.fg_subtle)
+            .child(key("\u{2191}\u{2193}", t!("usages.hint_move").into_owned()))
+            .child(key("Enter", t!("usages.hint_open").into_owned()))
+            .child(key("Esc", t!("usages.hint_close").into_owned()))
+            .child(div().flex_1())
+            .child(key("Alt+F7", t!("usages.hint_tab").into_owned()));
+        v_flex()
+            .id("usages-popup")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| view.on_key(event, cx)))
+            .on_mouse_down_out(cx.listener(|_, _, _, cx| cx.emit(UsagesEvent::Close)))
+            .occlude()
+            .w(px(POPUP_WIDTH))
+            .rounded(px(8.0))
+            .border_1()
+            .border_color(palette.border_strong)
+            .bg(palette.raised)
+            .shadow(palette.shadow.clone())
+            .overflow_hidden()
+            .child(header)
+            .child(body)
+            .child(hints)
+            .into_any_element()
+    }
+}
+
 impl Focusable for UsagesView {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -439,6 +688,9 @@ impl Focusable for UsagesView {
 
 impl Render for UsagesView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.popup {
+            return self.render_popup(cx);
+        }
         let palette = cx.palette();
         let body = if self.rows.is_empty() && !self.searching {
             div()
@@ -469,6 +721,7 @@ impl Render for UsagesView {
             .bg(palette.bg)
             .child(self.render_header(cx))
             .child(body)
+            .into_any_element()
     }
 }
 
@@ -480,14 +733,28 @@ fn relative(path: &Path, root: Option<&Path>) -> String {
         .replace('\\', "/")
 }
 
+/// Alt+F7's floating window (#184).
+pub(crate) struct UsagesPopup {
+    view: Entity<UsagesView>,
+    position: Point<Pixels>,
+    editor: Entity<EditorView>,
+    _subscription: Subscription,
+}
+
 impl AppView {
-    /// `Alt+F7` and `Shift+F12`: the uses of the definition of the name at the cursor.
+    /// `Alt+F7` and `Shift+F12`: the uses of the definition of the name at the cursor, in the
+    /// floating window, highlighted in the file. Pressed again with the window open: the list
+    /// goes to a tab.
     pub(crate) fn on_find_usages(
         &mut self,
         _: &FindUsages,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.usages_popup.is_some() {
+            self.pin_usages(window, cx);
+            return;
+        }
         let Some(editor) = self.editor().cloned() else {
             return;
         };
@@ -508,13 +775,57 @@ impl AppView {
             return;
         };
         let shared = Arc::clone(&self.definitions.index);
-        let find = cx.background_spawn(async move {
-            super::definition::usage_target(&shared, resolution, language, &text, offset, path)
-        });
+        let find =
+            cx.background_spawn(async move {
+                let (name, targets) = super::definition::usage_target(
+                    &shared,
+                    resolution,
+                    language,
+                    &text,
+                    offset,
+                    path.clone(),
+                )?;
+                // The uses in this file, from the editor's text, and the declarations it holds:
+                // the highlight, writes apart (#184).
+                let rules = UsageRules {
+                    full: resolution.full,
+                    by_name: resolution.by_name,
+                };
+                let mut highlights: Vec<Highlight> = shared
+                    .read()
+                    .ok()
+                    .and_then(|index| {
+                        Some(
+                            index
+                                .as_ref()?
+                                .usages_in(&path, &text, &name, &targets, rules),
+                        )
+                    })
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|usage| usage.sure)
+                    .map(|usage| Highlight {
+                        write: is_write(&text, usage.offset.clone()),
+                        range: usage.offset,
+                    })
+                    .collect();
+                highlights.extend(targets.iter().filter(|target| target.path == path).map(
+                    |target| Highlight {
+                        range: target.name_range.clone(),
+                        write: true,
+                    },
+                ));
+                highlights.sort_by_key(|highlight| highlight.range.start);
+                highlights.dedup_by(|a, b| a.range.start < b.range.end);
+                Ok::<_, String>((name, targets, highlights, path))
+            });
         cx.spawn_in(window, async move |this, cx| {
             let found = find.await;
             let _ = this.update_in(cx, |view, window, cx| match found {
-                Ok((name, targets)) => view.open_usages(name, targets, resolution, window, cx),
+                Ok((name, targets, highlights, path)) => {
+                    editor.update(cx, |editor, cx| editor.set_highlights(highlights, cx));
+                    view.open_usages_popup(name, targets, resolution, editor, path, window, cx)
+                }
                 Err(name) => view.show_definition_notice(
                     t!("definition.none", name = name).into_owned().into(),
                     cx,
@@ -524,12 +835,16 @@ impl AppView {
         .detach();
     }
 
-    /// Opens the usages tab of `targets`, named `name`, and searches the folder for their uses.
-    fn open_usages(
+    /// Shows the floating window of the uses of `targets` under the cursor of `editor`, and
+    /// searches the folder for them.
+    #[allow(clippy::too_many_arguments)]
+    fn open_usages_popup(
         &mut self,
         name: String,
         targets: Vec<Target>,
         resolution: Resolution,
+        editor: Entity<EditorView>,
+        current: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -537,8 +852,89 @@ impl AppView {
             return;
         };
         let root = self.definitions_root();
-        let view =
-            cx.new(|cx| UsagesView::new(name.clone(), first, root.as_deref(), resolution.full, cx));
+        let view = cx.new(|cx| {
+            let mut view =
+                UsagesView::new(name.clone(), first, root.as_deref(), resolution.full, cx);
+            view.popup = true;
+            view.current = Some(current);
+            view
+        });
+        let subscription = cx.subscribe_in(
+            &view,
+            window,
+            |this, _, event: &UsagesEvent, window, cx| match event {
+                UsagesEvent::Open { path, offset } => {
+                    let (path, offset) = (path.clone(), offset.clone());
+                    this.close_usages_popup(false, window, cx);
+                    this.reveal(path, offset, window, cx);
+                }
+                UsagesEvent::Close => this.close_usages_popup(true, window, cx),
+                UsagesEvent::Pin => this.pin_usages(window, cx),
+            },
+        );
+        let position = editor
+            .read(cx)
+            .cursor_anchor()
+            .unwrap_or_else(|| window.mouse_position());
+        let focus = view.read(cx).focus_handle.clone();
+        self.usages_popup = Some(UsagesPopup {
+            view: view.clone(),
+            position,
+            editor,
+            _subscription: subscription,
+        });
+        focus.focus(window, cx);
+        self.search_usages(&view, name, targets, root, cx);
+        cx.notify();
+    }
+
+    /// Closes the floating window; with `refocus`, the focus goes back to its editor, which keeps
+    /// the highlight.
+    fn close_usages_popup(&mut self, refocus: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = self.usages_popup.take() else {
+            return;
+        };
+        if refocus {
+            let focus = popup.editor.read(cx).focus_handle().clone();
+            focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The pin, or Alt+F7 again: the floating window's list goes to a usages tab, with its
+    /// search going on.
+    fn pin_usages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = self.usages_popup.take() else {
+            return;
+        };
+        let view = popup.view;
+        view.update(cx, |view, cx| view.to_tab(cx));
+        self.show_usages_tab(view, window, cx);
+        cx.notify();
+    }
+
+    /// The floating window, under the cursor it was asked from, over everything.
+    pub(crate) fn render_usages_popup(&self) -> Option<AnyElement> {
+        let popup = self.usages_popup.as_ref()?;
+        Some(
+            deferred(
+                anchored()
+                    .position(popup.position)
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(div().mt(px(4.0)).child(popup.view.clone())),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
+    }
+
+    /// Shows `view` in a usages tab, focused.
+    fn show_usages_tab(
+        &mut self,
+        view: Entity<UsagesView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let subscription = cx.subscribe_in(
             &view,
             window,
@@ -555,6 +951,7 @@ impl AppView {
                         this.close_unchecked(id, window, cx);
                     }
                 }
+                UsagesEvent::Pin => {}
             },
         );
         let title = view.read(cx).title();
@@ -566,7 +963,6 @@ impl AppView {
         }
         let focus = view.read(cx).focus_handle.clone();
         focus.focus(window, cx);
-        self.search_usages(&view, name, targets, root, cx);
     }
 
     /// Reads the indexed files of the languages go to definition resolves, a batch at a time in
