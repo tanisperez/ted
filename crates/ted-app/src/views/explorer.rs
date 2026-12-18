@@ -940,6 +940,9 @@ pub(crate) fn file_icon(kind: FileKind, palette: &Palette) -> (IconName, Hsla) {
     match kind {
         FileKind::Code => (IconName::FileCode, palette.warning),
         FileKind::Web => (IconName::FileCode, palette.warning),
+        // As the 1.6.0 design: Lucide's coffee cup for Java and braces for Avro, no brand logos.
+        FileKind::Java => (IconName::Coffee, palette.warning),
+        FileKind::Avro => (IconName::FileBraces, palette.accent_text),
         // As the design: Lucide's package and workflow, no brand logos.
         FileKind::Maven => (IconName::Package, palette.danger),
         FileKind::GitLabCi => (IconName::Workflow, palette.success),

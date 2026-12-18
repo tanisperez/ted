@@ -7,6 +7,10 @@
 pub enum FileKind {
     /// Source code of a programming language.
     Code,
+    /// Java source (#193): its own icon, Lucide's coffee cup.
+    Java,
+    /// An Avro schema, `.avsc` (#183): JSON with braces for an icon.
+    Avro,
     /// HTML, CSS and their relatives.
     Web,
     /// Markdown, plain text, reStructuredText.
@@ -60,13 +64,15 @@ pub fn file_kind(name: &str) -> FileKind {
         return FileKind::Other;
     };
     match extension {
+        "java" => FileKind::Java,
+        "avsc" => FileKind::Avro,
         "rs" | "py" | "pyi" | "pyw" | "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "mts"
-        | "cts" | "go" | "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "java"
-        | "kt" | "kts" | "scala" | "swift" | "m" | "mm" | "cs" | "fs" | "vb" | "rb" | "php"
-        | "lua" | "dart" | "zig" | "nim" | "hs" | "ml" | "mli" | "ex" | "exs" | "erl" | "clj"
-        | "cljs" | "elm" | "jl" | "r" | "pl" | "pm" | "groovy" | "gradle" | "sql" | "proto"
-        | "graphql" | "gql" | "vue" | "svelte" | "astro" | "sol" | "v" | "d" | "pas" | "f90"
-        | "asm" | "s" | "wgsl" | "glsl" | "hlsl" => FileKind::Code,
+        | "cts" | "go" | "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "kt" | "kts"
+        | "scala" | "swift" | "m" | "mm" | "cs" | "fs" | "vb" | "rb" | "php" | "lua" | "dart"
+        | "zig" | "nim" | "hs" | "ml" | "mli" | "ex" | "exs" | "erl" | "clj" | "cljs" | "elm"
+        | "jl" | "r" | "pl" | "pm" | "groovy" | "gradle" | "sql" | "proto" | "graphql" | "gql"
+        | "vue" | "svelte" | "astro" | "sol" | "v" | "d" | "pas" | "f90" | "asm" | "s" | "wgsl"
+        | "glsl" | "hlsl" => FileKind::Code,
         "html" | "htm" | "xhtml" | "css" | "scss" | "sass" | "less" | "jsp" | "jspf" => {
             FileKind::Web
         }
@@ -96,6 +102,8 @@ mod tests {
     #[test]
     fn kinds_by_extension() {
         assert_eq!(file_kind("main.rs"), FileKind::Code);
+        assert_eq!(file_kind("OrderService.java"), FileKind::Java);
+        assert_eq!(file_kind("order.avsc"), FileKind::Avro);
         assert_eq!(file_kind("App.TSX"), FileKind::Code);
         assert_eq!(file_kind("index.html"), FileKind::Web);
         assert_eq!(file_kind("README.md"), FileKind::Text);
