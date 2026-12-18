@@ -138,13 +138,15 @@ fn serialize_color_theme<S: serde::Serializer>(
 }
 
 /// The color of the occurrences of the selected word (#133), chosen in Settings, "Editor": one
-/// of four presets, each with a light and a dark value that follow the theme, or a color of the
-/// user's (`#rrggbb`), the same in both modes. Stored in `settings.toml` as
-/// `occurrences_color = "indigo" | "amber" | "teal" | "pink" | "#rrggbb"`.
+/// of four presets, each with a light and a dark value that follow the theme mode, or a color of
+/// the user's (`#rrggbb`), the same in both modes. Stored in `settings.toml` as
+/// `occurrences_color = "theme" | "amber" | "teal" | "pink" | "#rrggbb"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OccurrencesColor {
+    /// The accent of the color theme (#200), so it always goes with the code. `indigo`, the
+    /// default before 1.6.0, reads as this one.
     #[default]
-    Indigo,
+    Theme,
     Amber,
     Teal,
     Pink,
@@ -155,7 +157,7 @@ pub enum OccurrencesColor {
 impl OccurrencesColor {
     /// The presets, in the order of the swatches.
     pub const PRESETS: [OccurrencesColor; 4] = [
-        OccurrencesColor::Indigo,
+        OccurrencesColor::Theme,
         OccurrencesColor::Amber,
         OccurrencesColor::Teal,
         OccurrencesColor::Pink,
@@ -165,7 +167,7 @@ impl OccurrencesColor {
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         match text.to_ascii_lowercase().as_str() {
-            "indigo" => return Some(OccurrencesColor::Indigo),
+            "theme" | "indigo" => return Some(OccurrencesColor::Theme),
             "amber" => return Some(OccurrencesColor::Amber),
             "teal" => return Some(OccurrencesColor::Teal),
             "pink" => return Some(OccurrencesColor::Pink),
@@ -183,7 +185,7 @@ impl OccurrencesColor {
     /// The name stored in the file: the preset's, or `#rrggbb`.
     pub fn name(self) -> String {
         match self {
-            OccurrencesColor::Indigo => "indigo".to_string(),
+            OccurrencesColor::Theme => "theme".to_string(),
             OccurrencesColor::Amber => "amber".to_string(),
             OccurrencesColor::Teal => "teal".to_string(),
             OccurrencesColor::Pink => "pink".to_string(),
@@ -191,11 +193,15 @@ impl OccurrencesColor {
         }
     }
 
-    /// The light and dark values, as `0xRRGGBB`: strong enough to stand out on `bg`, the light
-    /// one darker, the dark one lighter.
-    pub fn rgb(self) -> (u32, u32) {
+    /// The light and dark values, as `0xRRGGBB`, with `theme` the color theme: strong enough to
+    /// stand out on `bg`, the light one darker, the dark one lighter.
+    pub fn rgb(self, theme: ColorTheme) -> (u32, u32) {
+        let accent = |dark| {
+            let tokens = theme.tokens(dark);
+            u32::from_str_radix(tokens.accent_text.trim_start_matches('#'), 16).unwrap_or(0x808080)
+        };
         match self {
-            OccurrencesColor::Indigo => (0x4f46e5, 0x818cf8),
+            OccurrencesColor::Theme => (accent(false), accent(true)),
             OccurrencesColor::Amber => (0xb45309, 0xf59e0b),
             OccurrencesColor::Teal => (0x0f766e, 0x2dd4bf),
             OccurrencesColor::Pink => (0xbe185d, 0xf472b6),
@@ -847,12 +853,33 @@ mod tests {
         for bad in ["#12345", "#12345g", "purple", ""] {
             assert_eq!(
                 color(bad).occurrences_color,
-                OccurrencesColor::Indigo,
+                OccurrencesColor::Theme,
                 "{bad}"
             );
         }
         assert_eq!(OccurrencesColor::Custom(0x0a0b0c).name(), "#0a0b0c");
         assert!(parse_settings("").highlight_occurrences);
+    }
+
+    #[test]
+    fn the_theme_occurrences_color_is_the_theme_accent() {
+        let color = |text: &str| parse_settings(&format!("occurrences_color = \"{text}\""));
+        // The default of earlier versions follows the theme too.
+        assert_eq!(color("indigo").occurrences_color, OccurrencesColor::Theme);
+        assert_eq!(color("theme").occurrences_color, OccurrencesColor::Theme);
+        assert_eq!(OccurrencesColor::Theme.name(), "theme");
+        assert_eq!(
+            OccurrencesColor::Theme.rgb(ColorTheme::BlueMoon),
+            (0x005fb8, 0x4daafc)
+        );
+        assert_eq!(
+            OccurrencesColor::Theme.rgb(ColorTheme::Indigo),
+            (0x3f47c4, 0xa3a9ff)
+        );
+        assert_eq!(
+            OccurrencesColor::Amber.rgb(ColorTheme::BlueMoon),
+            OccurrencesColor::Amber.rgb(ColorTheme::Graphite)
+        );
     }
 
     #[test]

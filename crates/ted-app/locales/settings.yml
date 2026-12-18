@@ -102,9 +102,9 @@ _version: 2
 "settings.text.occurrences_color_description":
   en: "Follows the light and dark themes."
   es: "Se adapta al tema claro y al oscuro."
-"settings.text.color_indigo":
-  en: "Indigo"
-  es: "Índigo"
+"settings.text.color_theme":
+  en: "Theme color"
+  es: "Color del tema"
 "settings.text.color_amber":
   en: "Amber"
   es: "Ámbar"

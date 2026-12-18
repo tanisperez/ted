@@ -251,7 +251,7 @@ pub fn apply_editor_settings(settings: &Settings, cx: &mut App) {
         line_numbers: settings.line_numbers,
         current_line: settings.highlight_current_line,
         occurrences: settings.highlight_occurrences.then(|| {
-            let (light, dark) = settings.occurrences_color.rgb();
+            let (light, dark) = settings.occurrences_color.rgb(settings.color_theme);
             OccurrenceColor { light, dark }
         }),
         minimap: settings.features.enabled(Feature::Minimap),
@@ -1029,7 +1029,7 @@ fn occurrences_colors(
     let ring = palette.accent_text;
     let surface = palette.overlay;
     let swatches = OccurrencesColor::PRESETS.map(|color| {
-        let (light, dark_rgb) = color.rgb();
+        let (light, dark_rgb) = color.rgb(settings.color_theme);
         let fill: Hsla = rgb(if dark { dark_rgb } else { light }).into();
         let selected = color == current;
         let weak = weak.clone();
@@ -1088,7 +1088,7 @@ fn occurrences_colors(
 /// The name of a preset in its tooltip.
 fn occurrences_color_label(color: OccurrencesColor) -> String {
     match color {
-        OccurrencesColor::Indigo => t!("settings.text.color_indigo").into_owned(),
+        OccurrencesColor::Theme => t!("settings.text.color_theme").into_owned(),
         OccurrencesColor::Amber => t!("settings.text.color_amber").into_owned(),
         OccurrencesColor::Teal => t!("settings.text.color_teal").into_owned(),
         OccurrencesColor::Pink => t!("settings.text.color_pink").into_owned(),

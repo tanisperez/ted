@@ -63,7 +63,10 @@ impl AppView {
             .and_then(|editor| editor.read(cx).vim_status())
             .filter(|_| shows_cursor);
         let occurrence_dot: Hsla = {
-            let (light, dark) = self.settings.occurrences_color.rgb();
+            let (light, dark) = self
+                .settings
+                .occurrences_color
+                .rgb(self.settings.color_theme);
             rgb(if cx.theme().is_dark() { dark } else { light }).into()
         };
         // How many times the selected word appears, once counted (#133). A lone one is the

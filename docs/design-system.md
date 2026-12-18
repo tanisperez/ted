@@ -147,7 +147,8 @@ take `danger`, `warning`, `info` and `fg_muted` in every theme, since they mean 
 - Occurrences of the selected word (#132): a fill of the occurrences color (35 % alpha dark, 24 %
   light) with a 1 px border in the color, over the selection's `accent_subtle`; the selection gets
   the border only. Bands across the minimap and 3 px scrollbar marks in the color. Presets
-  (light / dark): indigo `#4f46e5` / `#818cf8` (default), amber `#b45309` / `#f59e0b`, teal
+  (light / dark): the theme's `accent_text` (default since 1.6.0, `theme`; `indigo`, the default
+  before, reads as it), amber `#b45309` / `#f59e0b`, teal
   `#0f766e` / `#2dd4bf`, pink `#be185d` / `#f472b6`, or the user's `#rrggbb` in both modes.
 - Dirty tab: an 8 px circle in `fg_subtle` in place of the close cross.
 
@@ -272,7 +273,7 @@ count and the measured advance of Geist Mono, not from the 0.62 constant.
 
 1. **Title bar** (`surface`, bottom border): logo, "ted", separator, workspace switcher (folder
    icon, folder name, chevron; opens the recents menu), a centered 360 px search trigger
-   ("Search files and actions", `Ctrl+K` hint; folder and file mode, not the empty state), the settings gear (`Ctrl+,`)
+   (`raised`, a 1 px `border_strong` border, a hover that only lightens it; "Search files and actions", `Ctrl+K` hint; folder and file mode, not the empty state), the settings gear (`Ctrl+,`)
    and the three window controls at the right (close turns `danger` on hover). The window uses client decorations on Linux.
 2. **Side panel** (`surface`, right border): Explorer or Git, one at a time, resizable.
 3. **Tab bar** (folder mode only).

@@ -30,7 +30,7 @@ description: Every setting of ted, its default, and the settings.toml file.
         <tr><td>Cursor shape</td><td>Bar</td><td>A bar, a block or an underline, as in terminals (<code>cursor_shape</code>: <code>bar</code>, <code>block</code>, <code>underline</code>). Also in Vim's insert mode; its normal mode keeps a block.</td></tr>
         <tr><td>Blinking cursor</td><td>Off</td><td>The cursor blinks, only in the focused window. It stays on while typing and stops, visible, after 10 seconds without a key, so an idle window paints nothing (<code>cursor_blink</code>).</td></tr>
         <tr><td>Highlight occurrences</td><td>On</td><td>Selecting a whole word marks its other <a href="editing.html#occurrences">occurrences</a> in the file, the minimap and the scrollbar.</td></tr>
-        <tr><td>Occurrences color</td><td>Indigo</td><td>Indigo, amber, teal or pink, each with a light and a dark version, or a color of your own typed as <code>#rrggbb</code> (applied with <kbd>Enter</kbd> or when you leave the field).</td></tr>
+        <tr><td>Occurrences color</td><td>Theme color</td><td>The color of the theme, amber, teal or pink, each with a light and a dark version, or a color of your own typed as <code>#rrggbb</code> (applied with <kbd>Enter</kbd> or when you leave the field).</td></tr>
         <tr><td>Indent guides</td><td>On</td><td>A thin vertical line at each indentation level, a bit stronger for the block of the cursor, and a border between the line numbers and the text.</td></tr>
         <tr><td>Right margin</td><td>Off</td><td>A thin vertical line at column 80, 100 or 120, to keep lines short. <code>ruler</code> in <code>settings.toml</code> takes any column.</td></tr>
         <tr><td>Word wrap</td><td>Off</td><td>Whether code wraps long lines; see <a href="editing.html#word-wrap">Word wrap</a>. Each language can change it in <a href="#languages">Languages</a>: Markdown and plain text wrap by default.</td></tr>
@@ -105,7 +105,7 @@ highlight_current_line = true
 cursor_shape = "bar"                  # block, underline
 cursor_blink = false
 highlight_occurrences = true
-occurrences_color = "indigo"          # amber, teal, pink, or "#rrggbb"
+occurrences_color = "theme"           # amber, teal, pink, or "#rrggbb"
 indent_guides = true
 ruler = 0                             # the right margin column, 0 for none
 word_wrap = false
