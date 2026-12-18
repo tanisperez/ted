@@ -291,10 +291,12 @@ impl AppView {
                         ))
                         .into_any_element();
                 }
+                // The file of the active diff tab, marked as the active tab is (#194).
+                let active = self.active_diff_path(cx);
                 let rows = uniform_list(
                     "git-panel-rows",
                     self.git.rows.len(),
-                    cx.processor(|view, range: std::ops::Range<usize>, _window, cx| {
+                    cx.processor(move |view, range: std::ops::Range<usize>, _window, cx| {
                         let palette = cx.palette();
                         let rows = view.git.rows.clone();
                         range
@@ -304,7 +306,13 @@ impl AppView {
                             .map(|(index, row)| {
                                 div()
                                     .w_full()
-                                    .child(render_change_row(index, row, &palette, cx))
+                                    .child(render_change_row(
+                                        index,
+                                        row,
+                                        active.as_deref(),
+                                        &palette,
+                                        cx,
+                                    ))
                                     .into_any_element()
                             })
                             .collect()
@@ -493,6 +501,7 @@ fn check_state(check: Check) -> CheckState {
 fn render_change_row(
     index: usize,
     row: &ChangeRow,
+    active: Option<&str>,
     palette: &Palette,
     cx: &mut Context<AppView>,
 ) -> AnyElement {
@@ -590,6 +599,7 @@ fn render_change_row(
                 .child(letter_element);
             let path = row.path.clone();
             let repo_path = row.repo_paths.first().cloned().unwrap_or_default();
+            let selected = active == Some(repo_path.as_str());
             let (letter, deleted) = (*letter, *deleted);
             // A flat list (depth 1) names the folder each file is in.
             let folder = (row.depth == 1)
@@ -602,6 +612,7 @@ fn render_change_row(
             TreeRow::new(("git-row", index), row.label.clone())
                 .depth(row.depth)
                 .when_some(folder, |row, folder| row.detail(folder))
+                .selected(selected)
                 .strikethrough(deleted)
                 .leading(leading)
                 .trailing(discard)

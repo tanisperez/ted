@@ -178,6 +178,15 @@ fn meets(a: &std::ops::Range<usize>, b: &std::ops::Range<usize>) -> bool {
     }
 }
 
+/// What the diff tells the view that holds it.
+pub(crate) enum DiffViewEvent {
+    /// F7 or Shift+F7 pressed again at the last or first change of a commit's file in the
+    /// history: the next or previous file of the commit (#194).
+    StepFile(bool),
+}
+
+impl EventEmitter<DiffViewEvent> for DiffView {}
+
 /// The view of the diff tab.
 pub(crate) struct DiffView {
     repo: Repo,
@@ -351,6 +360,24 @@ impl DiffView {
     }
 
     /// Whether the diff shows its two sides side by side now: the setting, in a wide enough tab.
+    /// The file of the work tree it shows, by its path in the repository: `None` for a commit's
+    /// file. The Git panel marks its row (#194).
+    pub(crate) fn working_repo_path(&self) -> Option<&str> {
+        self.commit.is_none().then_some(self.repo_path.as_str())
+    }
+
+    /// Its file's place among the changed files of the Git panel, and how many there are: the
+    /// "File 2 of 4" of the header (#194). `None` for a commit's file or one alone.
+    fn file_position(&self, cx: &App) -> Option<(usize, usize)> {
+        if self.commit.is_some() {
+            return None;
+        }
+        let app = self.app.upgrade()?;
+        let order = &app.read(cx).git.file_order;
+        let index = *order.get(&self.repo_path)?;
+        (order.len() > 1).then_some((index + 1, order.len()))
+    }
+
     fn side_active(&self, cx: &App) -> bool {
         self.commit.is_none()
             && self.area_width.get() >= SIDE_BY_SIDE_MIN_WIDTH
@@ -411,12 +438,17 @@ impl DiffView {
             cx.notify();
             return;
         }
-        // A commit's file has no neighbours in the Git panel.
-        if self.commit.is_some() {
+        // A commit's file in its tab has no neighbours; in the history, the commit's other files.
+        if self.commit.is_some() && !self.embedded {
             return;
         }
         if self.edge_hint == Some(forward) {
             self.edge_hint = None;
+            if self.commit.is_some() {
+                cx.emit(DiffViewEvent::StepFile(forward));
+                cx.notify();
+                return;
+            }
             let (app, repo_path) = (self.app.clone(), self.repo_path.clone());
             // Deferred: opening the file shows it in this same view.
             window.defer(cx, move |window, cx| {
@@ -905,6 +937,19 @@ impl DiffView {
             true,
             cx,
         );
+        // In which file of the panel's list it is, besides the change in the file (#194).
+        let file = self
+            .file_position(cx)
+            .filter(|_| full)
+            .map(|(current, total)| {
+                div()
+                    .text_size(px(12.0))
+                    .text_color(palette.fg_muted)
+                    .whitespace_nowrap()
+                    .child(
+                        t!("git.diff.file_position", current = current, total = total).into_owned(),
+                    )
+            });
         let (current, total) = (self.current + 1, blocks);
         let counter = if full && total == 1 {
             t!("git.diff.position_one", current = current, total = total)
@@ -944,6 +989,7 @@ impl DiffView {
             .flex_none()
             .items_center()
             .gap(px(8.0))
+            .children(file)
             .child(
                 div()
                     .text_size(px(12.0))

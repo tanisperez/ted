@@ -2,7 +2,7 @@
 //! the opened folder's repository and reading its status, always on the background executor. The
 //! results land in [`AppView::git`] (`state::git`), which render reads.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -321,7 +321,7 @@ impl AppView {
             self.git.selection = selection;
         }
         let selection = &self.git.selection;
-        let (rows, counts, marks) = match self.git.status() {
+        let (rows, order, counts, marks) = match self.git.status() {
             Some((repo, status)) => (
                 change_rows(
                     status,
@@ -330,12 +330,25 @@ impl AppView {
                     self.git.flat,
                     selection,
                 ),
+                file_order(&change_rows(
+                    status,
+                    repo.prefix(),
+                    &HashSet::new(),
+                    self.git.flat,
+                    selection,
+                )),
                 commit_counts(status, repo.prefix(), selection),
                 explorer_marks(status, repo.prefix()),
             ),
-            None => (Vec::new(), Default::default(), Default::default()),
+            None => (
+                Vec::new(),
+                Default::default(),
+                Default::default(),
+                Default::default(),
+            ),
         };
         self.git.rows = Arc::new(rows);
+        self.git.file_order = Arc::new(order);
         self.git.commit.counts = counts;
         let marks = Arc::new(marks);
         if *marks != *self.git.marks {
@@ -345,4 +358,14 @@ impl AppView {
             }
         }
     }
+}
+
+/// The place of each file of `rows` among the files, by its path in the repository.
+fn file_order(rows: &[crate::state::git::ChangeRow]) -> HashMap<String, usize> {
+    rows.iter()
+        .filter(|row| matches!(row.kind, crate::state::git::ChangeRowKind::File { .. }))
+        .filter_map(|row| row.repo_paths.first().cloned())
+        .enumerate()
+        .map(|(index, path)| (path, index))
+        .collect()
 }

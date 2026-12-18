@@ -29,7 +29,7 @@ use crate::theme::{Palette, PaletteExt};
 use crate::views::root::AppView;
 
 use super::super::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
-use super::diff_view::{DiffView, short_oid};
+use super::diff_view::{DiffView, DiffViewEvent, short_oid};
 use super::letter_color;
 
 /// How many commits one page of the log holds.
@@ -106,6 +106,8 @@ pub(crate) struct HistoryView {
     files_scroll: ScrollHandle,
     /// The selected file of the selected commit, an index in its files.
     selected_file: Option<usize>,
+    /// F7 of the diff stepping to the commit's next file.
+    diff_subscription: Option<Subscription>,
     /// The diff of the selected file, made with the first one.
     diff: Option<Entity<DiffView>>,
     app: WeakEntity<AppView>,
@@ -152,6 +154,7 @@ impl HistoryView {
             scroll: UniformListScrollHandle::new(),
             files_scroll: ScrollHandle::new(),
             selected_file: None,
+            diff_subscription: None,
             diff: None,
             app,
             log_share: LOG_SHARE,
@@ -303,11 +306,38 @@ impl HistoryView {
             Some(diff) => diff.update(cx, |diff, cx| diff.show_commit(repo, oid, path, letter, cx)),
             None => {
                 let app = self.app.clone();
-                self.diff =
-                    Some(cx.new(|cx| DiffView::for_commit(repo, oid, path, letter, app, true, cx)));
+                let diff =
+                    cx.new(|cx| DiffView::for_commit(repo, oid, path, letter, app, true, cx));
+                self.diff_subscription =
+                    Some(cx.subscribe(&diff, |view, _, event, cx| match event {
+                        DiffViewEvent::StepFile(forward) => view.step_file(*forward, cx),
+                    }));
+                self.diff = Some(diff);
             }
         }
         cx.notify();
+    }
+
+    /// F7 past the last change of a file, or Shift+F7 before the first: the next or previous file
+    /// of the commit, selected and scrolled into sight (#194). The diff lands on the last change
+    /// going back.
+    fn step_file(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let (Some(at), Some(Ok(detail))) = (self.selected_file, &self.detail) else {
+            return;
+        };
+        let count = detail.files.len();
+        let next = match forward {
+            true => (at + 1 < count).then_some(at + 1),
+            false => at.checked_sub(1),
+        };
+        let Some(next) = next else {
+            return;
+        };
+        if !forward && let Some(diff) = &self.diff {
+            diff.update(cx, |diff, _| diff.land_on_last());
+        }
+        self.select_file(next, cx);
+        self.files_scroll.scroll_to_item(next);
     }
 
     /// `Up` and `Down`: the previous or next commit of the log.

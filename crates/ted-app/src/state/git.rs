@@ -108,6 +108,9 @@ pub struct GitState {
     pub flat: bool,
     /// The panel's rows, rebuilt when the status, the tree or a folding changes, never in render.
     pub rows: Arc<Vec<ChangeRow>>,
+    /// Each changed file's place in the panel's order, folded folders included, by its path in
+    /// the repository: the diff's "File 2 of 4" (#194). Rebuilt with the rows.
+    pub file_order: Arc<HashMap<String, usize>>,
     /// The explorer's status letters, by path relative to the open folder ([`explorer_marks`]).
     pub marks: Arc<HashMap<String, char>>,
     /// The folders git ignores whole, as absolute paths: the explorer shows them and everything
@@ -142,6 +145,7 @@ impl Default for GitState {
             collapsed: HashSet::new(),
             flat: true,
             rows: Arc::default(),
+            file_order: Arc::default(),
             marks: Arc::default(),
             ignored_dirs: Arc::default(),
             selection: Default::default(),

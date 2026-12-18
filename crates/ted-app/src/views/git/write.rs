@@ -292,6 +292,26 @@ impl AppView {
         {
             diff.update(cx, |diff, _| diff.land_on_last());
         }
+        // The panel follows: its row is selected and brought into sight (#194), while the focus
+        // stays in the diff for F7 to go on.
+        if let Some(index) = self
+            .git
+            .rows
+            .iter()
+            .position(|row| row.repo_paths.first() == Some(&repo_path))
+        {
+            self.git_scroll
+                .scroll_to_item(index, ScrollStrategy::Nearest);
+        }
         self.open_git_diff(repo_path, path, letter, window, cx);
+    }
+
+    /// The file of the active tab when it is a diff of the work tree, by its path in the
+    /// repository.
+    pub(crate) fn active_diff_path(&self, cx: &App) -> Option<String> {
+        match &self.documents.active()?.view {
+            DocumentView::Diff(diff) => diff.read(cx).working_repo_path().map(str::to_string),
+            _ => None,
+        }
     }
 }
