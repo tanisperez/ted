@@ -365,6 +365,9 @@ pub struct Settings {
     /// What the explorer hides, in the gitignore syntax (`target`, `*.log`). `.gitignore` is
     /// honored too.
     pub explorer_exclude: Vec<String>,
+    /// Whether the explorer selects the file of the active tab each time the tab changes (#181).
+    /// Off by default: the explorer stays where it was.
+    pub explorer_follow_active: bool,
     /// How much is written to the log file.
     pub log_level: LogLevel,
     /// The git executable to use, `None` to search the `PATH`. Absent from the file when
@@ -428,6 +431,7 @@ impl Default for Settings {
             explorer_exclude: [".git", "target", "node_modules"]
                 .map(String::from)
                 .to_vec(),
+            explorer_follow_active: false,
             log_level: LogLevel::default(),
             git_executable: None,
             git_fetch_automatically: true,
@@ -566,6 +570,9 @@ fn parse_settings(content: &str) -> Settings {
     }
     if let Some(value) = flag("document_icons") {
         settings.document_icons = value;
+    }
+    if let Some(value) = flag("explorer_follow_active") {
+        settings.explorer_follow_active = value;
     }
     if let Some(patterns) = table
         .get("explorer_exclude")
@@ -770,6 +777,7 @@ mod tests {
             trim_trailing_whitespace: false,
             document_icons: true,
             explorer_exclude: vec!["dist".to_string(), "*.log".to_string()],
+            explorer_follow_active: true,
             log_level: LogLevel::Debug,
             git_executable: Some(PathBuf::from("/opt/git/bin/git")),
             git_fetch_automatically: false,

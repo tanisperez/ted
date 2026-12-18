@@ -15,7 +15,7 @@ use gpui_kit::WeakEntity;
 use gpui_kit::component::menu::PopupMenu;
 use telaio_ui::components::{PathItems, TabMenuTarget, path_items, tab_close_items};
 
-use crate::actions::{CloseTab, CopyPath, NewFile, RevealInFileManager};
+use crate::actions::{CloseTab, CopyPath, NewFile, RevealInExplorer, RevealInFileManager};
 use crate::state::file_icon::file_kind;
 use crate::state::launch::relative_path;
 use crate::state::launch::shorten_path;
@@ -147,16 +147,27 @@ pub(crate) fn tab_menu(
         let _ = close.update(cx, |view, cx| view.close_scope(id, scope, window, cx));
     });
     match path {
-        Some(path) => path_items(
-            menu.separator(),
-            PathItems {
-                path: path.to_path_buf(),
-                relative: root.and_then(|root| relative_path(root, path)),
-                folder: false,
-                copy_action: Some(Box::new(CopyPath)),
-                reveal_action: Some(Box::new(RevealInFileManager)),
-            },
-        ),
+        Some(path) => {
+            // In folder mode, Show in explorer (`Alt+F1`, #181) first.
+            let menu = match root {
+                Some(_) => menu.separator().menu_with_icon(
+                    t!("search.action.reveal_in_explorer"),
+                    IconName::LocateFixed,
+                    Box::new(RevealInExplorer),
+                ),
+                None => menu,
+            };
+            path_items(
+                menu.separator(),
+                PathItems {
+                    path: path.to_path_buf(),
+                    relative: root.and_then(|root| relative_path(root, path)),
+                    folder: false,
+                    copy_action: Some(Box::new(CopyPath)),
+                    reveal_action: Some(Box::new(RevealInFileManager)),
+                },
+            )
+        }
         None => menu,
     }
 }

@@ -64,6 +64,7 @@ pub fn groups() -> Vec<ShortcutGroup> {
                 row("shortcuts.action.previous_tab", &["Ctrl", "Shift", "Tab"]),
                 row("shortcuts.action.copy_path", &[modifier, ALT, "C"]),
                 row("shortcuts.action.reveal", &[modifier, ALT, "R"]),
+                row("shortcuts.action.reveal_in_explorer", &["Alt", "F1"]),
             ],
         },
         ShortcutGroup {

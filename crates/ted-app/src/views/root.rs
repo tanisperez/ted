@@ -593,7 +593,12 @@ impl AppView {
                 log::info!("opening a folder");
                 self.features_folder_opened(Some(&root), cx);
                 let excludes = self.settings.explorer_exclude.clone();
-                let explorer = cx.new(|cx| ExplorerView::new(root.clone(), &excludes, cx));
+                let follow = self.settings.explorer_follow_active;
+                let explorer = cx.new(|cx| {
+                    let mut explorer = ExplorerView::new(root.clone(), &excludes, cx);
+                    explorer.set_follow_active(follow, cx);
+                    explorer
+                });
                 let subscription = cx.subscribe_in(
                     &explorer,
                     window,
@@ -602,7 +607,7 @@ impl AppView {
                         ExplorerEvent::Move { from, to_dir } => {
                             this.move_entry(from.clone(), to_dir.clone(), window, cx)
                         }
-                        ExplorerEvent::RevealActive => this.reveal_active(window, cx),
+                        ExplorerEvent::ToggleFollow => this.toggle_follow_active(window, cx),
                         ExplorerEvent::Renamed { from, to } => {
                             this.retarget_documents(from, to, window, cx)
                         }
@@ -649,6 +654,37 @@ impl AppView {
 
     /// Creates a new untitled document (`Ctrl+N`) in a new tab, next to what is open. In file
     /// mode the tab bar shows from the second document on.
+    /// The explorer's crosshair (#181): follows the active tab from now on, or stops. Turning it
+    /// on selects the file shown at once.
+    fn toggle_follow_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let follow = !self.settings.explorer_follow_active;
+        self.change(window, cx, |settings| {
+            settings.explorer_follow_active = follow
+        });
+        if let Some((explorer, _)) = &self.explorer {
+            explorer.update(cx, |explorer, cx| explorer.set_follow_active(follow, cx));
+        }
+        if follow {
+            self.reveal_active(window, cx);
+        }
+    }
+
+    /// `Alt+F1`, Show in explorer (#181): selects the file shown in the explorer once.
+    fn reveal_in_explorer(
+        &mut self,
+        _: &crate::actions::RevealInExplorer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.explorer.is_none() {
+            return;
+        }
+        // The explorer shows, also when the Git panel had its place.
+        self.explorer_visible = true;
+        self.side_panel = SidePanel::Files;
+        self.reveal_active(window, cx);
+    }
+
     /// Shows the file of the active tab selected in the explorer, with the focus there (#121).
     fn reveal_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some((explorer, _)), Some(path)) = (
@@ -843,7 +879,10 @@ impl AppView {
                     let focus = diff.read(cx).focus_handle().clone();
                     focus.focus(window, cx);
                 }
-                if let (Some((explorer, _)), Some(path)) = (&self.explorer, &document.path) {
+                // Only while the explorer follows the active tab (#181), off by default.
+                if self.settings.explorer_follow_active
+                    && let (Some((explorer, _)), Some(path)) = (&self.explorer, &document.path)
+                {
                     let path = path.clone();
                     explorer.update(cx, |explorer, cx| explorer.reveal(&path, cx));
                 }
@@ -1558,6 +1597,7 @@ impl Render for AppView {
             .on_action(cx.listener(Self::on_open_context_menu))
             .on_action(cx.listener(Self::copy_current_path))
             .on_action(cx.listener(Self::reveal_current))
+            .on_action(cx.listener(Self::reveal_in_explorer))
             .on_action(cx.listener(Self::on_go_to_definition))
             .on_action(cx.listener(Self::on_find_usages))
             .on_action(cx.listener(Self::on_format_file))

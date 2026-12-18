@@ -98,8 +98,8 @@ pub enum ExplorerEvent {
     Open(PathBuf),
     /// A file or a folder was dragged onto a folder: move `from` into `to_dir` (#98).
     Move { from: PathBuf, to_dir: PathBuf },
-    /// The Select opened file button: reveal the file of the active tab (#121).
-    RevealActive,
+    /// The Follow the opened file toggle was pressed (#181).
+    ToggleFollow,
     /// An entry was renamed on disk: the tabs inside it follow (#153).
     Renamed { from: PathBuf, to: PathBuf },
     /// Delete on an entry: confirm, then move it to the trash (#153).
@@ -173,6 +173,8 @@ pub struct ExplorerView {
     ignored_dirs: Arc<HashSet<PathBuf>>,
     /// The name field of a new or renamed entry, while it is open.
     edit: Option<EntryEdit>,
+    /// Whether the header's crosshair is on: the explorer follows the active tab (#181).
+    follow_active: bool,
 }
 
 impl EventEmitter<ExplorerEvent> for ExplorerView {}
@@ -217,9 +219,16 @@ impl ExplorerView {
             git_marks: Arc::default(),
             ignored_dirs: Arc::default(),
             edit: None,
+            follow_active: false,
         };
         view.list(root, cx);
         view
+    }
+
+    /// Shows the Follow the opened file toggle on or off (#181).
+    pub fn set_follow_active(&mut self, follow: bool, cx: &mut Context<Self>) {
+        self.follow_active = follow;
+        cx.notify();
     }
 
     /// Shows the git status letters `marks` from now on.
@@ -823,12 +832,15 @@ impl Render for ExplorerView {
                         h_flex()
                             .gap(px(2.0))
                             .child(
-                                IconButton::new("reveal-active", IconName::LocateFixed)
+                                // A toggle since 1.6.0 (#181): on, the explorer follows the
+                                // active tab, and turning it on selects the file at once.
+                                IconButton::new("follow-active", IconName::LocateFixed)
                                     .icon_size(HEADER_ICON_SIZE)
                                     .box_size(HEADER_BUTTON_SIZE)
-                                    .tooltip(t!("explorer.reveal_active"))
+                                    .selected(self.follow_active)
+                                    .tooltip(t!("explorer.follow_active"))
                                     .on_click(cx.listener(|_, _, _, cx| {
-                                        cx.emit(ExplorerEvent::RevealActive)
+                                        cx.emit(ExplorerEvent::ToggleFollow)
                                     })),
                             )
                             .child(

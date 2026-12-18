@@ -56,6 +56,8 @@ actions!(
         CopyPath,
         /// Shows the file shown, or the open folder, in the system file manager (`Ctrl+Alt+R`).
         RevealInFileManager,
+        /// Selects the file shown in the explorer, once, with the focus there (`Alt+F1`, #181).
+        RevealInExplorer,
         /// Makes the editor font one point bigger (`Ctrl+=`).
         ZoomIn,
         /// Makes the editor font one point smaller (`Ctrl+-`).
@@ -144,6 +146,8 @@ pub fn bind_keys(cx: &mut App) {
         // The last binding of an action is the one shown as its shortcut: IntelliJ's.
         KeyBinding::new("shift-f12", FindUsages, None),
         KeyBinding::new("alt-f7", FindUsages, None),
+        // IntelliJ's Select In. Alt+F1 on macOS too: Option+F1 types nothing there.
+        KeyBinding::new("alt-f1", RevealInExplorer, None),
     ]);
     // Alt+Left and Alt+Right move by words on macOS and Cmd+[ is Outdent, so Back and Forward
     // are Ctrl+- and Ctrl+Shift+- there, as in Xcode and VS Code.

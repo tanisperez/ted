@@ -96,6 +96,9 @@ _version: 2
 "search.action.reveal":
   en: "Show in file manager"
   es: "Mostrar en el gestor de archivos"
+"search.action.reveal_in_explorer":
+  en: "Show in explorer"
+  es: "Mostrar en el explorador"
 "search.action.file_symbols":
   en: "Go to a symbol of the file"
   es: "Ir a un símbolo del archivo"

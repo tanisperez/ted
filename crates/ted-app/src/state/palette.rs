@@ -46,6 +46,8 @@ pub enum ActionId {
     ZoomReset,
     CopyPath,
     Reveal,
+    /// Show in explorer (`Alt+F1`, #181).
+    RevealInExplorer,
     OpenSwitcher,
     /// `@` in the search: the symbols of the open file (#174).
     FileSymbols,
@@ -102,6 +104,9 @@ impl ActionId {
         }
         if context.folder {
             actions.extend([FolderSymbols, ToggleExplorer]);
+            if context.document {
+                actions.push(RevealInExplorer);
+            }
             if context.git {
                 actions.push(ToggleGit);
             }
@@ -153,6 +158,7 @@ impl ActionId {
             ZoomReset => "search.action.zoom_reset",
             CopyPath => "search.action.copy_path",
             Reveal => "search.action.reveal",
+            RevealInExplorer => "search.action.reveal_in_explorer",
             OpenSwitcher => "search.action.switcher",
             FileSymbols => "search.action.file_symbols",
             FolderSymbols => "search.action.folder_symbols",
@@ -576,7 +582,7 @@ mod tests {
             git: true,
             format: true,
         });
-        assert_eq!(all.len(), 30);
+        assert_eq!(all.len(), 31);
     }
 
     #[test]
