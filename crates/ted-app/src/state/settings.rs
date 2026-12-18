@@ -236,6 +236,45 @@ impl Serialize for OccurrencesColor {
     }
 }
 
+/// The shape of the editor's cursor (#195), stored in `settings.toml` as
+/// `cursor_shape = "bar" | "block" | "underline"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CursorShapeChoice {
+    #[default]
+    Bar,
+    Block,
+    Underline,
+}
+
+impl CursorShapeChoice {
+    /// Every shape, in the order the Settings view lists them.
+    pub const ALL: [CursorShapeChoice; 3] = [
+        CursorShapeChoice::Bar,
+        CursorShapeChoice::Block,
+        CursorShapeChoice::Underline,
+    ];
+
+    fn parse(text: &str) -> Option<Self> {
+        match text.to_ascii_lowercase().as_str() {
+            "bar" => Some(CursorShapeChoice::Bar),
+            "block" => Some(CursorShapeChoice::Block),
+            "underline" => Some(CursorShapeChoice::Underline),
+            _ => None,
+        }
+    }
+
+    /// The label shown in the Settings view.
+    pub fn label(self) -> String {
+        match self {
+            CursorShapeChoice::Bar => t!("settings.text.cursor_bar"),
+            CursorShapeChoice::Block => t!("settings.text.cursor_block"),
+            CursorShapeChoice::Underline => t!("settings.text.cursor_underline"),
+        }
+        .into_owned()
+    }
+}
+
 /// What Ctrl+Enter does in the commit message, chosen in Settings, "Git". Stored in
 /// `settings.toml` as `git_commit_action = "commit" | "commit_and_push"`, as in Postino.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -327,6 +366,10 @@ pub struct Settings {
     pub highlight_current_line: bool,
     /// Whether selecting a word marks its other occurrences (#133).
     pub highlight_occurrences: bool,
+    /// The shape of the cursor (#195).
+    pub cursor_shape: CursorShapeChoice,
+    /// Whether the cursor blinks, off by default (#195).
+    pub cursor_blink: bool,
     /// The color of those occurrences.
     pub occurrences_color: OccurrencesColor,
     /// Whether code wraps long lines into rows. Markdown and plain text always do; Alt+Z changes
@@ -414,6 +457,8 @@ impl Default for Settings {
             line_numbers: true,
             highlight_current_line: true,
             highlight_occurrences: true,
+            cursor_shape: CursorShapeChoice::default(),
+            cursor_blink: false,
             occurrences_color: OccurrencesColor::default(),
             word_wrap: false,
             indent_guides: true,
@@ -549,6 +594,12 @@ fn parse_settings(content: &str) -> Settings {
     }
     if let Some(value) = table.get("ruler").and_then(toml::Value::as_integer) {
         settings.ruler = value.clamp(0, 400) as usize;
+    }
+    if let Some(value) = text("cursor_shape").and_then(CursorShapeChoice::parse) {
+        settings.cursor_shape = value;
+    }
+    if let Some(value) = flag("cursor_blink") {
+        settings.cursor_blink = value;
     }
     if let Some(value) = text("markdown_view").and_then(MarkdownView::parse) {
         settings.markdown_view = value;
@@ -764,6 +815,8 @@ mod tests {
             line_numbers: false,
             highlight_current_line: false,
             highlight_occurrences: false,
+            cursor_shape: CursorShapeChoice::Underline,
+            cursor_blink: true,
             occurrences_color: OccurrencesColor::Custom(0x12ab9f),
             features: {
                 let mut features = Features::default();

@@ -25,9 +25,9 @@ use crate::state::launch::shorten_path;
 use crate::state::locale::{self, LANGUAGES, LanguageChoice};
 use crate::state::markdown_view::MarkdownView;
 use crate::state::settings::{
-    self, MONO_FONT_SIZE_RANGE, MONO_FONT_SIZE_STEP, OccurrencesColor, RULERS, Settings,
-    SettingsCategory, Startup, SyntaxThemeChoice, TAB_SIZES, ThemeChoice, UI_FONT_SIZE_RANGE,
-    UI_FONT_SIZE_STEP, parse_excludes,
+    self, CursorShapeChoice, MONO_FONT_SIZE_RANGE, MONO_FONT_SIZE_STEP, OccurrencesColor, RULERS,
+    Settings, SettingsCategory, Startup, SyntaxThemeChoice, TAB_SIZES, ThemeChoice,
+    UI_FONT_SIZE_RANGE, UI_FONT_SIZE_STEP, parse_excludes,
 };
 use crate::theme::{self, Palette, PaletteExt};
 use telaio_editor::state::editor::set_indentation;
@@ -38,8 +38,8 @@ use super::logo::logo;
 use super::root::AppView;
 use super::settings_git::{git_sections, switch};
 use crate::state::features::Feature;
-use telaio_editor::OccurrenceColor;
 use telaio_editor::views::editor::EditorDisplay;
+use telaio_editor::{CursorShape, OccurrenceColor};
 
 /// Side of the app icon in the About header.
 const ABOUT_ICON_SIZE: f32 = 48.0;
@@ -258,6 +258,12 @@ pub fn apply_editor_settings(settings: &Settings, cx: &mut App) {
         indent_guides: settings.indent_guides,
         ruler: settings.ruler,
         vim: settings.features.enabled(Feature::Vim),
+        cursor_shape: match settings.cursor_shape {
+            CursorShapeChoice::Bar => CursorShape::Bar,
+            CursorShapeChoice::Block => CursorShape::Block,
+            CursorShapeChoice::Underline => CursorShape::Underline,
+        },
+        cursor_blink: settings.cursor_blink,
         ..EditorDisplay::default()
     });
 }
@@ -720,6 +726,26 @@ fn text_section(
         ))
         .child(
             LabeledRow::new(
+                t!("settings.text.cursor_shape"),
+                cursor_shapes(weak.clone(), settings.cursor_shape),
+            )
+            .description(t!("settings.text.cursor_shape_description")),
+        )
+        .child(
+            LabeledRow::new(
+                t!("settings.text.cursor_blink"),
+                toggle(
+                    "settings-cursor-blink",
+                    weak.clone(),
+                    palette,
+                    settings.cursor_blink,
+                    |settings, on| settings.cursor_blink = on,
+                ),
+            )
+            .description(t!("settings.text.cursor_blink_description")),
+        )
+        .child(
+            LabeledRow::new(
                 t!("settings.text.occurrences"),
                 toggle(
                     "settings-occurrences",
@@ -785,6 +811,24 @@ fn text_section(
             .description(t!("settings.text.word_wrap_description")),
         )
         .into_any_element()
+}
+
+/// The shapes of the cursor, as a segmented control (#195).
+fn cursor_shapes(weak: WeakEntity<AppView>, current: CursorShapeChoice) -> SegmentedControl {
+    let mut control = SegmentedControl::new("settings-cursor-shape");
+    for shape in CursorShapeChoice::ALL {
+        let weak = weak.clone();
+        control = control.item(
+            SegmentedItem::new(shape.label())
+                .selected(shape == current)
+                .on_click(move |window, cx| {
+                    let _ = weak.update(cx, |app, cx| {
+                        app.change(window, cx, |settings| settings.cursor_shape = shape)
+                    });
+                }),
+        );
+    }
+    control
 }
 
 /// The settings of the Markdown preview, under its card in Features (#170): the view a Markdown

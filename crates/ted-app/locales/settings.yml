@@ -72,6 +72,27 @@ _version: 2
 "settings.text.current_line":
   en: "Highlight current line"
   es: "Resaltar la línea actual"
+"settings.text.cursor_shape":
+  en: "Cursor shape"
+  es: "Forma del cursor"
+"settings.text.cursor_shape_description":
+  en: "Also in Vim's insert mode; its normal mode keeps a block."
+  es: "También en el modo inserción de Vim; en el normal sigue siendo un bloque."
+"settings.text.cursor_bar":
+  en: "Bar"
+  es: "Barra"
+"settings.text.cursor_block":
+  en: "Block"
+  es: "Bloque"
+"settings.text.cursor_underline":
+  en: "Underline"
+  es: "Subrayado"
+"settings.text.cursor_blink":
+  en: "Blinking cursor"
+  es: "Cursor parpadeante"
+"settings.text.cursor_blink_description":
+  en: "Only in the focused window. It stays on while typing, and stops after 10 seconds without a key."
+  es: "Solo con la ventana enfocada. No parpadea mientras se escribe, y se para tras 10 segundos sin teclear."
 "settings.text.occurrences":
   en: "Highlight occurrences"
   es: "Resaltar las ocurrencias"
