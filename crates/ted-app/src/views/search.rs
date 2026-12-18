@@ -33,8 +33,10 @@ use crate::state::launch::{Target, shorten_path};
 use crate::state::palette::{self, ActionId, MAX_FILE_RESULTS, Match, Mode, SymbolHit};
 use crate::theme::{Palette, PaletteExt};
 
+use super::explorer::file_icon;
 use super::root::AppView;
 use super::search_symbols::{Preview, SharedPreview, SymbolSource, render_symbols};
+use crate::state::file_icon::file_kind;
 use telaio_editor::views::editor::KEY_CONTEXT as EDITOR_CONTEXT;
 
 /// Width of the palette.
@@ -310,7 +312,6 @@ impl AppView {
                 window,
                 move |_window, cx| {
                     div()
-                        .pb(px(PALETTE_BOTTOM_PADDING))
                         .child(render_palette(
                             &weak,
                             &command_state,
@@ -590,7 +591,10 @@ fn render_palette(
         .bordered(false)
         .filterable(false)
         .searchable(false)
-        .rounded_t(px(MODAL_INNER_RADIUS))
+        // The list paints its own background: the room under it is its padding, not the card's,
+        // or a strip of the card's darker color showed along the bottom (#187).
+        .rounded(px(MODAL_INNER_RADIUS))
+        .pb(px(PALETTE_BOTTOM_PADDING))
         .max_h(px(PALETTE_LIST_HEIGHT))
         .header(move |_, _, cx| render_search_row(&search_input, cx))
         .empty(|_, _, _| {
@@ -686,6 +690,9 @@ pub(crate) fn render_search_row(search_input: &Entity<InputState>, cx: &App) -> 
         .into_any_element()
 }
 
+/// The side of a file's icon, as in the tabs.
+const FILE_ICON_SIZE: f32 = 15.0;
+
 /// A file row: the file icon, its name and, after it, its folder, the matched characters of both
 /// in `accent_text`.
 fn render_file_row(row: &FileRow, palette: &Palette) -> AnyElement {
@@ -703,11 +710,14 @@ fn render_file_row(row: &FileRow, palette: &Palette) -> AnyElement {
         .w_full()
         .items_center()
         .gap(px(8.0))
-        .child(
-            Icon::new(Lucide::File)
-                .small()
-                .text_color(palette.fg_subtle),
-        )
+        // The icon and color of the explorer and the tabs (#188), at the tabs' 15 px.
+        .child({
+            let (icon, color) = file_icon(file_kind(name), palette);
+            Icon::new(icon)
+                .flex_none()
+                .size(px(FILE_ICON_SIZE))
+                .text_color(color)
+        })
         .child(
             div()
                 .flex_none()

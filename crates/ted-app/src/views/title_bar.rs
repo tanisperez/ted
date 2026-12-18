@@ -277,9 +277,10 @@ fn render_search_trigger(
     mono_font: SharedString,
     cx: &mut Context<AppView>,
 ) -> impl IntoElement {
-    let accent = palette.accent;
-    let accent_text = palette.accent_text;
     let fg_muted = palette.fg_muted;
+    // As the 1.6.0 design (#198, option B): a 2 px border in the gray of the fields, and a hover
+    // that only lightens the background, with no accent.
+    let hover_bg = palette.raised.blend(palette.hover);
     h_flex()
         .id("title-bar-search")
         .group(SEARCH_TRIGGER_GROUP)
@@ -291,16 +292,10 @@ fn render_search_trigger(
         .cursor_pointer()
         .rounded(px(RADIUS_MD - 1.0))
         .bg(palette.raised)
-        .border_1()
-        .border_color(palette.border)
+        .border_2()
+        .border_color(palette.border_strong)
         .text_color(palette.fg_subtle)
-        // As the design: an accent border, a soft glow and a 3 px ring.
-        .hover(move |style| {
-            style.border_color(accent).text_color(fg_muted).shadow(vec![
-                BoxShadow::new(px(0.0), px(2.0), accent.opacity(0.22)).blur_radius(px(8.0)),
-                BoxShadow::new(px(0.0), px(0.0), accent.opacity(0.16)).spread_radius(px(3.0)),
-            ])
-        })
+        .hover(move |style| style.bg(hover_bg).text_color(fg_muted))
         // An `svg`, not an `Icon`: an `Icon` takes its color when built, so a hover never reaches it.
         .child(
             svg()
@@ -309,7 +304,7 @@ fn render_search_trigger(
                 .size_3p5()
                 .text_color(palette.fg_subtle)
                 .group_hover(SEARCH_TRIGGER_GROUP, move |style| {
-                    style.text_color(accent_text)
+                    style.text_color(fg_muted)
                 }),
         )
         .child(div().flex_1().truncate().child(t!("search.hint")))
@@ -318,10 +313,7 @@ fn render_search_trigger(
                 .font_family(mono_font)
                 .text_size(px(11.0))
                 .border_1()
-                .border_color(palette.border)
-                .group_hover(SEARCH_TRIGGER_GROUP, move |style| {
-                    style.border_color(accent).text_color(accent_text)
-                })
+                .border_color(palette.border_strong)
                 .rounded(px(4.0))
                 .px(px(4.0))
                 .child(hints::SEARCH),
