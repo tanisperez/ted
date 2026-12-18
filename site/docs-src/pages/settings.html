@@ -41,7 +41,7 @@ description: Every setting of ted, its default, and the settings.toml file.
 
 <h2 id="languages">Languages</h2>
 <p>Each language can change three values of Editor: the tab size, whether <kbd>Tab</kbd> inserts spaces and the word wrap. A table has a row per language, with its extensions; a value the row does not change comes from Editor and shows dimmed. Changing it fixes it for that language, the cross removes the row and the language takes everything from Editor again, and <strong>Add language</strong> adds a row.</p>
-<p>The table starts with the languages that behave differently: Markdown (tab size 2, wraps), JSON and YAML (tab size 2), Makefile (tabs) and plain text (wraps). For a file, the indentation detected in its text wins, then its language, then Editor. <kbd>Alt</kbd> <kbd>Z</kbd> still changes the wrap of the open file only. The width of a tab character is the tab size of Editor in every language.</p>
+<p>The table starts with the languages that behave differently: Markdown (tab size 2, wraps), JSON and YAML (tab size 2), Makefile (tabs) and plain text (wraps). For a file, an <a href="editing.html#editorconfig"><code>.editorconfig</code></a> wins, then the indentation detected in its text, then its language, then Editor. <kbd>Alt</kbd> <kbd>Z</kbd> still changes the wrap of the open file only. The width of a tab character is the tab size of Editor in every language.</p>
 
 <h2 id="files">Files</h2>
 <div class="table"><table>

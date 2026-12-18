@@ -4,6 +4,7 @@
 pub mod commit_message;
 pub mod config;
 pub mod definitions;
+pub mod editorconfig;
 pub mod explorer;
 pub mod features;
 pub mod file_icon;

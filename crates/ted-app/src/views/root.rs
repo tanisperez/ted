@@ -1150,15 +1150,31 @@ impl AppView {
     fn load(&mut self, id: u64, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+            let config_path = path.clone();
+            let config = cx
+                .background_spawn(async move { ted_workspace::editorconfig_for(&config_path) })
+                .await;
+            if !config.is_empty() {
+                log::debug!(
+                    "{} applies to {}",
+                    ted_workspace::EDITORCONFIG,
+                    path.display()
+                );
+            }
             if size >= HEAD_THRESHOLD {
                 let head_path = path.clone();
                 let head = cx
                     .background_spawn(async move { load_head(&head_path, HEAD_BYTES) })
                     .await;
-                let _ = this.update_in(cx, |view, window, cx| view.show(id, head, window, cx));
+                let config = config.clone();
+                let _ = this.update_in(cx, |view, window, cx| {
+                    view.show(id, head, &config, window, cx)
+                });
             }
             let loaded = cx.background_spawn(async move { load_file(&path) }).await;
-            let _ = this.update_in(cx, |view, window, cx| view.show(id, loaded, window, cx));
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.show(id, loaded, &config, window, cx)
+            });
         })
         .detach();
     }
@@ -1169,6 +1185,7 @@ impl AppView {
         &mut self,
         id: u64,
         loaded: Result<LoadedFile, ted_workspace::LoadError>,
+        config: &ted_workspace::EditorConfig,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1211,6 +1228,7 @@ impl AppView {
                     editor.state.expected_lines = None;
                     editor.state.read_only = lossy;
                     editor.state.disk_modified = modified;
+                    super::languages::apply_editorconfig(&mut editor.state, config);
                     cx.notify();
                 });
                 self.update_gutter(&editor, cx);
@@ -1238,6 +1256,7 @@ impl AppView {
                 state.syntax = Syntax::new(detect_language(&path, &state.buffer, jsp), max_bytes);
                 state.path = Some(path);
                 state.disk_modified = modified;
+                super::languages::apply_editorconfig(&mut state, config);
                 let links =
                     Self::link_provider(&self.definitions.index, &self.definitions.resolutions);
                 let editor = cx.new(|cx| {

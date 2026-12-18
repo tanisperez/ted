@@ -55,6 +55,28 @@ pub(crate) fn apply_language_defaults(state: &mut EditorState, cx: &App) {
     state.wrap_default = Some(defaults.languages.wraps(language, defaults.word_wrap));
 }
 
+/// Gives `state` what the `.editorconfig` files say of its file (#185): its indentation, over
+/// the detected one, its ruler, and for a file with no line break yet its line ending and byte
+/// order mark.
+pub(crate) fn apply_editorconfig(state: &mut EditorState, config: &ted_workspace::EditorConfig) {
+    use crate::state::editorconfig;
+    let tab_size = telaio_editor::state::editor::tab_size();
+    if let Some(indent) = editorconfig::indent(config, state.indent_style(), tab_size) {
+        state.set_indent_style(indent);
+    }
+    state.ruler_override = config.max_line_length;
+    if state.buffer.line_count() <= 1 {
+        if let Some(ending) = editorconfig::line_ending(config) {
+            state.buffer.set_line_ending(ending);
+        }
+        if state.buffer.is_empty()
+            && let Some(bom) = editorconfig::bom(config)
+        {
+            state.bom = bom;
+        }
+    }
+}
+
 impl AppView {
     /// After a change of the settings or of a document's language: every editor again.
     pub(crate) fn apply_languages_to_editors(&mut self, cx: &mut Context<Self>) {

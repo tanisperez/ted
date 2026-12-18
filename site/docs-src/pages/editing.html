@@ -79,6 +79,16 @@ description: Moving, selecting, the clipboard, undo, indentation and line ending
 <h2>Indentation</h2>
 <p><kbd>Tab</kbd> indents and <kbd>Shift</kbd> <kbd>Tab</kbd> outdents: the cursor to the next stop, or every selected line by one level. <kbd>Ctrl</kbd> <kbd>]</kbd> and <kbd>Ctrl</kbd> <kbd>[</kbd> indent and outdent the whole line wherever the cursor is. The level follows the file: a file indented with tabs gets tabs, a file indented with two spaces gets two spaces. In a new or flat file, the <a href="settings.html#editor">Tab size</a> and <a href="settings.html#editor">Insert spaces</a> settings decide. The status bar shows what the file uses.</p>
 
+<h2 id="editorconfig">EditorConfig</h2>
+<p>ted reads the <code>.editorconfig</code> files of a file's folder and the folders above it, up to the one marked <code>root = true</code>, as the <a href="https://editorconfig.org">EditorConfig</a> specification says: the nearer files win, and in each file the later sections. What they say wins over the settings and the <a href="settings.html#languages">language table</a>:</p>
+<ul>
+    <li><code>indent_style</code>, <code>indent_size</code> and <code>tab_width</code> give the indentation of the file, also over the one detected in its text. The width a tab character is drawn with stays the tab size of Editor.</li>
+    <li><code>max_line_length</code> moves the ruler to that column for the file; <code>off</code> hides it.</li>
+    <li><code>trim_trailing_whitespace</code> and <code>insert_final_newline</code> decide the cleanup when the file is saved.</li>
+    <li><code>end_of_line</code> (<code>lf</code> or <code>crlf</code>) and <code>charset</code> (<code>utf-8</code> or <code>utf-8-bom</code>) apply to a file with no line break yet. A file that already has its line endings keeps them; the status bar converts them. ted opens UTF-8 only, so another charset is ignored.</li>
+</ul>
+<p>The files are read when the file is opened and again when it is saved. The indentation menu of the status bar opens the <code>.editorconfig</code> that applies, or creates one at the folder's root.</p>
+
 <h2 id="vim">Vim key bindings</h2>
 <p>With <strong>Vim key bindings</strong> on in <a href="settings.html#features">Settings, Features</a>, every editor works as in Vim. The status bar shows the mode before the cursor position, <strong>NORMAL</strong>, <strong>INSERT</strong>, <strong>VISUAL</strong>, <strong>V-LINE</strong> or <strong>V-BLOCK</strong>, the keys of a command not finished yet, such as <code>2d</code>, and <strong>recording @a</strong> while a macro is recorded. The cursor is a block in normal and visual mode and a bar in insert mode.</p>
 <ul>

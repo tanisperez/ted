@@ -15,7 +15,10 @@ mod paths;
 mod save;
 mod watch;
 
-pub use editorconfig::{EDITORCONFIG, create_editorconfig, find_editorconfig};
+pub use editorconfig::{
+    EDITORCONFIG, EditorConfig, EndOfLine, IndentSize, IndentStyle, create_editorconfig,
+    editorconfig_for, find_editorconfig,
+};
 pub use entries::{EntryError, check_name, create_entry, move_to_trash, rename_entry};
 pub use find_files::{
     CONTEXT_LINES, FileMask, LineMatch, MAX_LINE_BYTES, MAX_SEARCHED_FILE, find_lines,

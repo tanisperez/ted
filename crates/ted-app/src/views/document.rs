@@ -136,6 +136,14 @@ impl AppView {
                 }
             }
 
+            // The cleanup an `.editorconfig` asks for, over the settings (#185).
+            let config_path = path.clone();
+            let config = cx
+                .background_spawn(async move { ted_workspace::editorconfig_for(&config_path) })
+                .await;
+            let (trim, final_newline) =
+                crate::state::editorconfig::cleanup(&config, trim, final_newline);
+
             // Format on save (#120), on the text as it is now.
             if let Some(command) = format {
                 AppView::format_before_save(this.clone(), editor.clone(), command, cx).await;
@@ -327,8 +335,11 @@ impl AppView {
             }
             log::info!("reloading a file changed on disk");
             let load_path = path.clone();
-            let loaded = cx
-                .background_spawn(async move { load_file(&load_path) })
+            let (loaded, config) = cx
+                .background_spawn(async move {
+                    let config = ted_workspace::editorconfig_for(&load_path);
+                    (load_file(&load_path), config)
+                })
                 .await;
             let Ok(loaded) = loaded else { return };
             let FileContent::Text { buffer, .. } = loaded.content else {
@@ -336,6 +347,7 @@ impl AppView {
             };
             editor.update(cx, |editor, cx| {
                 editor.state.reload(buffer, loaded.modified);
+                super::languages::apply_editorconfig(&mut editor.state, &config);
                 cx.notify();
             });
             let _ = this.update_in(cx, |this, window, cx| {
