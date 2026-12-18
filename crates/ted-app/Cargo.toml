@@ -31,6 +31,7 @@ ted-cli = { path = "../ted-cli" }
 ted-workspace = { path = "../ted-workspace" }
 ted-symbols = { path = "../ted-symbols" }
 similar = { workspace = true }
+chrono = { workspace = true }
 
 # The Windows resources, compiled when the target is Windows (build.rs), from any host.
 [build-dependencies]

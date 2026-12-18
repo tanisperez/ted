@@ -27,6 +27,39 @@ pub struct WindowState {
     /// Where Find in files was dragged and resized to (#186), `None` until it is first moved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub find_files: Option<FindFilesGeometry>,
+    /// How the history tab's panes and columns were left (#197), `None` until first changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<HistoryLayout>,
+}
+
+/// The history tab as it was left (#197), in logical pixels but for the log's share of the
+/// height.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HistoryLayout {
+    /// The share of the height the log takes, over the message, the files and the diff.
+    pub log_share: f32,
+    /// The width of the message and the files, left of the diff.
+    pub files_width: f32,
+    /// The height of the commit's message, over its files.
+    pub message_height: f32,
+    /// The widths of the log's Author, Date and Id columns.
+    pub author_width: f32,
+    pub date_width: f32,
+    pub id_width: f32,
+}
+
+impl Default for HistoryLayout {
+    fn default() -> Self {
+        HistoryLayout {
+            log_share: 0.45,
+            files_width: 320.0,
+            message_height: 150.0,
+            author_width: 150.0,
+            date_width: 110.0,
+            id_width: 76.0,
+        }
+    }
 }
 
 /// The Find in files window as it was left (#186), in logical pixels inside the app's window.
@@ -101,6 +134,22 @@ pub fn save_find_files(geometry: FindFilesGeometry) {
     }
 }
 
+/// Saves how the history tab was left (#197), when a drag of a pane or a column ends, as
+/// [`save_explorer_width`] does. Blocking I/O: call it off the main thread.
+pub fn save_history(layout: HistoryLayout) {
+    if let Some(base) = config_dir() {
+        write_history(&base, layout);
+    }
+}
+
+fn write_history(base: &Path, layout: HistoryLayout) {
+    // With no saved window yet, it is saved with the size when the window closes.
+    if let Some(mut state) = read(base) {
+        state.history = Some(layout);
+        write(base, &state);
+    }
+}
+
 fn write_find_files(base: &Path, geometry: FindFilesGeometry) {
     // With no saved window yet, it is saved with the size when the window closes.
     if let Some(mut state) = read(base) {
@@ -116,9 +165,11 @@ fn closing(base: &Path, state: &WindowState) -> WindowState {
     let saved = read(base);
     let saved_width = saved.and_then(|saved| saved.explorer_width);
     let saved_find = saved.and_then(|saved| saved.find_files);
+    let saved_history = saved.and_then(|saved| saved.history);
     WindowState {
         explorer_width: saved_width.or(state.explorer_width),
         find_files: saved_find.or(state.find_files),
+        history: saved_history.or(state.history),
         ..*state
     }
 }
@@ -165,6 +216,7 @@ mod tests {
             maximized: false,
             explorer_width: None,
             find_files: None,
+            history: None,
         }
     }
 
@@ -181,6 +233,10 @@ mod tests {
                 origin: Some([40.0, 60.5]),
                 size: Some([900.0, 520.0]),
                 preview_height: None,
+            }),
+            history: Some(HistoryLayout {
+                author_width: 200.0,
+                ..HistoryLayout::default()
             }),
         };
         write(dir.path(), &saved);
@@ -223,6 +279,28 @@ mod tests {
         write_find_files(dir.path(), moved);
         write(dir.path(), &closing(dir.path(), &state(1200.0, 800.0)));
         assert_eq!(read(dir.path()).unwrap().find_files, Some(moved));
+    }
+
+    #[test]
+    fn a_window_closing_keeps_the_history_layout_saved_by_a_drag() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &state(1100.0, 700.0));
+        let layout = HistoryLayout {
+            files_width: 410.0,
+            ..HistoryLayout::default()
+        };
+        write_history(dir.path(), layout);
+        write(dir.path(), &closing(dir.path(), &state(1200.0, 800.0)));
+        assert_eq!(read(dir.path()).unwrap().history, Some(layout));
+        // A field missing from the file takes its default.
+        fs::write(
+            dir.path().join(WINDOW_FILE),
+            "width = 900.0\nheight = 600.0\n[history]\nfiles_width = 280.0\n",
+        )
+        .unwrap();
+        let history = read(dir.path()).unwrap().history.unwrap();
+        assert_eq!(history.files_width, 280.0);
+        assert_eq!(history.log_share, HistoryLayout::default().log_share);
     }
 
     #[test]

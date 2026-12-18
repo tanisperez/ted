@@ -426,42 +426,44 @@ fn read_source(path: &Path) -> Option<(String, Option<SystemTime>)> {
     Some((text, meta.modified().ok()))
 }
 
+/// A file parsed, with the modified time it was read at.
+type Parsed = (FileSymbols, Option<SystemTime>);
+
 /// Parses `paths` on up to [`MAX_THREADS`] threads, each taking the next file as it finishes one.
-fn parse_all(paths: &[PathBuf]) -> Vec<Option<(FileSymbols, Option<SystemTime>)>> {
+fn parse_all(paths: &[PathBuf]) -> Vec<Option<Parsed>> {
     let threads = std::thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(1)
         .clamp(1, MAX_THREADS)
         .min(paths.len().max(1));
     let next = AtomicUsize::new(0);
-    let mut results: Vec<Option<(FileSymbols, Option<SystemTime>)>> = vec![None; paths.len()];
-    let parsed: Vec<Vec<(usize, (FileSymbols, Option<SystemTime>))>> =
-        std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut out = Vec::new();
-                        loop {
-                            let index = next.fetch_add(1, Ordering::Relaxed);
-                            let Some(path) = paths.get(index) else {
-                                break;
-                            };
-                            let language = Language::detect(path);
-                            if let Some((text, modified)) = read_source(path)
-                                && let Some(symbols) = parse_source(language, &text)
-                            {
-                                out.push((index, (symbols, modified)));
-                            }
+    let mut results: Vec<Option<Parsed>> = vec![None; paths.len()];
+    let parsed: Vec<Vec<(usize, Parsed)>> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut out = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(path) = paths.get(index) else {
+                            break;
+                        };
+                        let language = Language::detect(path);
+                        if let Some((text, modified)) = read_source(path)
+                            && let Some(symbols) = parse_source(language, &text)
+                        {
+                            out.push((index, (symbols, modified)));
                         }
-                        out
-                    })
+                    }
+                    out
                 })
-                .collect();
-            workers
-                .into_iter()
-                .map(|worker| worker.join().unwrap_or_default())
-                .collect()
-        });
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap_or_default())
+            .collect()
+    });
     for (index, symbols) in parsed.into_iter().flatten() {
         results[index] = Some(symbols);
     }

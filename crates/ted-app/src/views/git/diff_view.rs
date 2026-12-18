@@ -48,6 +48,8 @@ const DIFF_KEY_CONTEXT: &str = "GitDiff";
 const EDGE_HINT_TIME: Duration = Duration::from_secs(3);
 /// Below this width the diff stays in one column, even side by side (#126).
 const SIDE_BY_SIDE_MIN_WIDTH: f32 = 900.0;
+/// The same inside the history, whose diff is a pane of the tab (#197).
+const EMBEDDED_SIDE_BY_SIDE_MIN_WIDTH: f32 = 560.0;
 /// Above this many bytes on a side of the file the diff is shown without syntax colors, as a
 /// big response body in Postino.
 const HIGHLIGHT_MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -72,8 +74,8 @@ struct Loaded {
 impl Loaded {
     /// Reads `repo_path`'s patch from `HEAD` to the work tree with the whole file as context,
     /// parses it and matches its blocks with the comparer's, which the commit selection uses.
-    /// With `commit`, the file's change in that commit instead (#169): nothing to check nor to
-    /// compare side by side.
+    /// With `commit`, the file's change in that commit instead (#169): nothing to check, and side
+    /// by side the file before and after the commit, read only (#197).
     fn read(repo: &Repo, repo_path: &str, commit: Option<&str>) -> Result<Self, GitError> {
         let source = match commit {
             Some(oid) => DiffSource::Commit(oid.to_string()),
@@ -93,7 +95,10 @@ impl Loaded {
             telaio_syntax::Language::detect(Path::new(repo_path)),
             HIGHLIGHT_MAX_BYTES,
         );
-        let sides = (!diff.binary && commit.is_none()).then(|| read_sides(repo, repo_path));
+        let sides = (!diff.binary).then(|| match commit {
+            Some(oid) => commit_sides(repo, repo_path, oid),
+            None => read_sides(repo, repo_path),
+        });
         Ok(Loaded {
             sides,
             syntax: Arc::new(syntax),
@@ -132,6 +137,27 @@ fn read_sides(repo: &Repo, repo_path: &str) -> (String, Option<WorkSide>) {
         _ => None,
     };
     (head, work)
+}
+
+/// The file before commit `oid` and in it, for the comparer of a commit (#197): empty where it
+/// is not (added, deleted, the first commit), the right side read only.
+fn commit_sides(repo: &Repo, repo_path: &str, oid: &str) -> (String, Option<WorkSide>) {
+    let at = |version: String| {
+        repo.file_at(repo_path, &FileVersion::Commit(version))
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    };
+    let before = at(format!("{oid}^"));
+    let after = at(oid.to_string());
+    let work = WorkSide {
+        buffer: telaio_text::Buffer::from_text(&after),
+        bom: false,
+        read_only: true,
+        path: None,
+        modified: None,
+    };
+    (before, Some(work))
 }
 
 /// The keys of the blocks the commit selection knows for `repo_path` (`HEAD` against the file on
@@ -211,6 +237,9 @@ pub(crate) struct DiffView {
     current: usize,
     /// Scroll to [`Self::current`] on the next render, where the layout is known.
     scroll_pending: bool,
+    /// A new file read while the comparer computes its blocks in the background: where to land
+    /// once they come (`Shift+F7`'s last block, the line asked for), as a fresh read does.
+    land_on_blocks: Option<(bool, Option<usize>)>,
     /// Land on the last block of the next file read (`Shift+F7` past the first block).
     land_last: bool,
     /// Land on the block at this line (0 based, of the file on disk) of the next file read: the
@@ -271,6 +300,7 @@ impl DiffView {
             focus_pending: true,
             current: 0,
             scroll_pending: false,
+            land_on_blocks: None,
             land_last: false,
             land_line: None,
             edge_hint: None,
@@ -319,6 +349,8 @@ impl DiffView {
         if self.repo_path != repo_path || self.commit.as_deref() != Some(oid.as_str()) {
             self.loaded = None;
             self.lines = None;
+            // Its labels name the commit, and its grammar the file.
+            self.comparer = None;
         }
         self.commit = Some(oid);
         self.focus_pending = !self.embedded;
@@ -379,12 +411,20 @@ impl DiffView {
     }
 
     fn side_active(&self, cx: &App) -> bool {
-        self.commit.is_none()
-            && self.area_width.get() >= SIDE_BY_SIDE_MIN_WIDTH
+        self.area_width.get() >= self.side_min_width()
             && self
                 .app
                 .upgrade()
                 .is_some_and(|app| app.read(cx).settings.git_diff_side_by_side)
+    }
+
+    /// The least width that shows two sides.
+    fn side_min_width(&self) -> f32 {
+        if self.embedded {
+            EMBEDDED_SIDE_BY_SIDE_MIN_WIDTH
+        } else {
+            SIDE_BY_SIDE_MIN_WIDTH
+        }
     }
 
     /// Shows the diff side by side or in one column, remembered in the settings.
@@ -559,18 +599,27 @@ impl DiffView {
                 if fresh {
                     let last = std::mem::take(&mut view.land_last);
                     let line = view.land_line.take();
-                    view.current = match (last, line) {
-                        (true, _) => count.saturating_sub(1),
-                        (false, Some(line)) => view.block_at_line(line, cx).unwrap_or(0),
-                        (false, None) => 0,
-                    };
-                    view.scroll_pending = count > 0;
+                    view.land(last, line, count, cx);
+                    // Side by side, the blocks come later (#197).
+                    view.land_on_blocks =
+                        (view.comparer_shown(cx).is_some() && count == 0).then_some((last, line));
                 } else {
                     view.current = view.current.min(count.saturating_sub(1));
                 }
                 cx.notify();
             });
         }));
+    }
+
+    /// Makes the block a new file lands on the current one, scrolled to: the last with `last`,
+    /// the one at `line`, else the first.
+    fn land(&mut self, last: bool, line: Option<usize>, count: usize, cx: &App) {
+        self.current = match (last, line) {
+            (true, _) => count.saturating_sub(1),
+            (false, Some(line)) => self.block_at_line(line, cx).unwrap_or(0),
+            (false, None) => 0,
+        };
+        self.scroll_pending = count > 0;
     }
 
     /// The patch of change block `index`.
@@ -837,8 +886,7 @@ impl DiffView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if self.commit.is_some()
-            || self.area_width.get() < SIDE_BY_SIDE_MIN_WIDTH
+        if self.area_width.get() < self.side_min_width()
             || !matches!(&self.loaded, Some(Ok(loaded)) if !loaded.diff.lines.is_empty())
         {
             return None;
@@ -1184,7 +1232,7 @@ impl DiffView {
         let Some(Ok(loaded)) = &mut self.loaded else {
             return;
         };
-        if !wanted || loaded.diff.binary || self.commit.is_some() {
+        if !wanted || loaded.diff.binary {
             return;
         }
         let Some((index, work)) = loaded.sides.take() else {
@@ -1204,25 +1252,28 @@ impl DiffView {
                 .status()
                 .and_then(|(_, status)| status.head_oid.clone())
         });
-        let labels = CompareLabels {
-            left: SideLabel {
-                icon: IconName::Lock,
-                title: "HEAD".into(),
-                detail: match head {
-                    Some(hash) => t!("git.diff.head_detail", hash = hash),
-                    None => t!("git.diff.read_only_side"),
-                }
-                .into_owned()
-                .into(),
+        let labels = match &self.commit {
+            Some(oid) => commit_labels(oid),
+            None => CompareLabels {
+                left: SideLabel {
+                    icon: IconName::Lock,
+                    title: "HEAD".into(),
+                    detail: match head {
+                        Some(hash) => t!("git.diff.head_detail", hash = hash),
+                        None => t!("git.diff.read_only_side"),
+                    }
+                    .into_owned()
+                    .into(),
+                },
+                right: SideLabel {
+                    icon: IconName::Pencil,
+                    title: t!("git.diff.work_side").into_owned().into(),
+                    detail: t!("git.diff.editable").into_owned().into(),
+                },
+                right_unsaved: t!("git.diff.unsaved").into_owned().into(),
+                right_read_only: t!("git.diff.read_only").into_owned().into(),
+                revert: t!("git.diff.revert_block").into_owned().into(),
             },
-            right: SideLabel {
-                icon: IconName::Pencil,
-                title: t!("git.diff.work_side").into_owned().into(),
-                detail: t!("git.diff.editable").into_owned().into(),
-            },
-            right_unsaved: t!("git.diff.unsaved").into_owned().into(),
-            right_read_only: t!("git.diff.read_only").into_owned().into(),
-            revert: t!("git.diff.revert_block").into_owned().into(),
         };
         let comparer = cx.new(|cx| {
             CompareView::new(
@@ -1242,7 +1293,10 @@ impl DiffView {
             match event {
                 CompareEvent::BlocksChanged => {
                     let count = view.block_count(cx);
-                    view.current = view.current.min(count.saturating_sub(1));
+                    match view.land_on_blocks.take() {
+                        Some((last, line)) => view.land(last, line, count, cx),
+                        None => view.current = view.current.min(count.saturating_sub(1)),
+                    }
                     view.sync_checks(cx);
                 }
                 // A block chosen for the next commit, or not (#151).
@@ -1301,6 +1355,10 @@ impl DiffView {
     /// Git panel (#151).
     pub(crate) fn sync_checks(&mut self, cx: &mut Context<Self>) {
         self.sync_inline_checks(cx);
+        // A commit's change has nothing to check.
+        if self.commit.is_some() {
+            return;
+        }
         let (Some(comparer), Some(app)) = (self.comparer.clone(), self.app.upgrade()) else {
             return;
         };
@@ -1419,6 +1477,28 @@ impl DiffView {
 /// The short form of a commit id, as the log shows it.
 pub(crate) fn short_oid(oid: &str) -> &str {
     oid.get(..7).unwrap_or(oid)
+}
+
+/// The names of the sides of a commit's change (#197): the commit's parent and the commit, both
+/// read only.
+fn commit_labels(oid: &str) -> CompareLabels {
+    let short = short_oid(oid);
+    let after = t!("git.diff.commit_side").into_owned();
+    CompareLabels {
+        left: SideLabel {
+            icon: IconName::Lock,
+            title: format!("{short}^").into(),
+            detail: t!("git.diff.parent_side").into_owned().into(),
+        },
+        right: SideLabel {
+            icon: IconName::Lock,
+            title: short.to_string().into(),
+            detail: after.clone().into(),
+        },
+        right_unsaved: after.clone().into(),
+        right_read_only: after.into(),
+        revert: SharedString::default(),
+    }
 }
 
 #[cfg(test)]

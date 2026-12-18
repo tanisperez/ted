@@ -180,7 +180,8 @@ impl AppView {
             return;
         }
         let app = cx.weak_entity();
-        let history = cx.new(|cx| HistoryView::new(repo, head, app, window, cx));
+        let layout = self.history_layout;
+        let history = cx.new(|cx| HistoryView::new(repo, head, app, layout, window, cx));
         self.open_document_view(
             DocumentView::History(history),
             Some(HistoryView::title()),

@@ -27,6 +27,7 @@ pub fn is_write(text: &str, range: std::ops::Range<usize>) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
     use super::*;
 

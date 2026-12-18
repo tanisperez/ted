@@ -150,7 +150,7 @@ impl UsagesView {
     }
 
     /// Moves the list from the floating window to a tab: files, uses and the doubtful section.
-    pub(crate) fn to_tab(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn move_to_tab(&mut self, cx: &mut Context<Self>) {
         self.popup = false;
         self.selected = None;
         self.rebuild_rows();
@@ -908,7 +908,7 @@ impl AppView {
             return;
         };
         let view = popup.view;
-        view.update(cx, |view, cx| view.to_tab(cx));
+        view.update(cx, |view, cx| view.move_to_tab(cx));
         self.show_usages_tab(view, window, cx);
         cx.notify();
     }

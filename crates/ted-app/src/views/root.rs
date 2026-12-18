@@ -184,6 +184,8 @@ pub struct AppView {
     /// Where Find in files was left in an earlier session (#186), given to it when it is first
     /// opened.
     pub(crate) find_files_geometry: Option<crate::state::window::FindFilesGeometry>,
+    /// How the history tab's panes and columns were left (#197).
+    pub(crate) history_layout: crate::state::window::HistoryLayout,
     /// While the explorer's edge is dragged.
     resizing_explorer: bool,
     /// Touchpad travel with Ctrl held not yet turned into a zoom step (#111).
@@ -313,6 +315,7 @@ impl AppView {
             git_scroll: UniformListScrollHandle::new(),
             explorer_width: EXPLORER_WIDTH,
             find_files_geometry: None,
+            history_layout: Default::default(),
             resizing_explorer: false,
             zoom_scroll: 0.0,
             markdown_share: 0.5,
