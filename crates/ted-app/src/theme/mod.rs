@@ -1,13 +1,12 @@
-//! ted's visual foundations, on top of telaio: the palette (telaio's default tokens), layout
-//! metrics, the syntax colors and the "ted Light"/"ted Dark" theme family built from the
-//! settings' fonts.
+//! ted's visual foundations, on top of telaio: layout metrics and the "ted Light"/"ted Dark" theme
+//! family built from the settings' color theme (#200: the tokens and the syntax colors of
+//! telaio's Blue Moon, Indigo or Graphite) and fonts.
 //!
 //! [`install`] does the startup work through `telaio_ui::install`: register the bundled fonts, load
 //! the theme family into gpui-kit's `ThemeRegistry` and install the palettes `cx.palette()`
 //! reads.
 
 pub mod metrics;
-pub mod syntax;
 
 // Re-exported for views (`cx.palette()`).
 pub use telaio_ui::{Palette, PaletteExt};
@@ -42,11 +41,10 @@ pub fn apply_settings(cx: &mut App, settings: &Settings) {
     telaio_ui::apply(cx, &theme_family(settings));
 }
 
-/// The theme family: telaio's default tokens, the chosen [`syntax`] colors and the settings' fonts.
+/// The theme family: the chosen color theme and the settings' fonts.
 fn theme_family(settings: &Settings) -> telaio_ui::ThemeFamily {
-    let (light, dark) = syntax::themes(settings.syntax_theme);
     telaio_ui::ThemeFamily::new("ted")
-        .syntax(light, dark)
+        .color_theme(settings.color_theme)
         .fonts(telaio_ui::Fonts {
             ui_family: settings.ui_font.clone().into(),
             ui_size: settings.ui_font_size,
@@ -77,14 +75,23 @@ mod tests {
     }
 
     #[test]
-    fn family_json_colors_match_the_design_tokens() {
+    fn family_json_colors_are_those_of_the_chosen_theme() {
+        // Blue Moon by default (#200): telaio's neutrals with VS Code's blue.
         let json = theme_family(&Settings::default()).to_json();
 
         assert_eq!(json["themes"][0]["font.family"], "Geist");
         assert_eq!(json["themes"][0]["mono_font.family"], "Geist Mono");
         assert_eq!(json["themes"][0]["colors"]["background"], "#fcfcfd");
-        assert_eq!(json["themes"][0]["colors"]["primary.background"], "#4f57d8");
+        assert_eq!(json["themes"][0]["colors"]["primary.background"], "#005fb8");
         assert_eq!(json["themes"][1]["colors"]["background"], "#15161a");
-        assert_eq!(json["themes"][1]["colors"]["primary.background"], "#5b63e6");
+        assert_eq!(json["themes"][1]["colors"]["primary.background"], "#0078d4");
+
+        let graphite = Settings {
+            color_theme: telaio_ui::ColorTheme::Graphite,
+            ..Settings::default()
+        };
+        let json = theme_family(&graphite).to_json();
+        assert_eq!(json["themes"][1]["colors"]["background"], "#141414");
+        assert_eq!(json["themes"][1]["colors"]["primary.background"], "#ededed");
     }
 }

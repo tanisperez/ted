@@ -97,10 +97,15 @@ Expo/React Native conventions here.
   tables of `settings.toml`. Settings has a Features page (Características) with a card per
   feature. Off, a feature builds nothing and shows nothing: Markdown preview, minimap, Git (ted
   never runs `git`), go to definition and Vim (off by default).
+- Color themes (decided on 2026-12-18, #200): every color comes from telaio's color themes
+  (`ColorTheme`: Blue Moon, Indigo, Graphite), each with the UI tokens and the syntax colors of
+  both modes. The `color_theme` setting picks one with telaio's `ThemePicker` in Settings,
+  Appearance; Blue Moon is ted's default. ted keeps no syntax theme of its own. Each telaio app
+  picks its theme separately.
 - What's new (decided on 2026-11-08): as Postino, from `release-notes/X.Y.Z.md`, embedded by
   `crates/ted-app/build.rs`.
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
-  `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`). UI changes are designed there first; read its pages with
+  `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`, `ted colores`, `ted temas`). UI changes are designed there first; read its pages with
   the Artifact tool, never a local copy. There is no local `design_system/` folder any more
   (removed on 2026-11-07).
 

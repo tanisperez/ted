@@ -30,10 +30,20 @@ adds only the syntax colors and the metrics of its own layout.
 
 ## Palette
 
-### Tokens ted uses from telaio, unchanged
+### Color themes (#200)
 
-Every color token of the prototype has exactly the value of telaio's `Tokens::DEFAULT_LIGHT` and
-`DEFAULT_DARK` (compared one by one against `telaio-ui/src/palette.rs`). ted overrides none.
+Since 1.6.0 every color comes from one of telaio's color themes (`telaio-ui/src/themes.rs`), picked
+in Settings with the `color_theme` setting: **Blue Moon** (the default: VS Code's UI blue,
+`#0078d4` dark and `#005fb8` light, and VS Code's Dark+ and Light+ syntax as they are), **Indigo**
+(telaio's default tokens below and a syntax made to match them) and **Graphite** (Vano's
+monochrome). A theme sets the tokens and the syntax colors of both modes, so the code and the
+controls always go together; the background changes with the theme (#75). ted defines no colors
+of its own beyond the semantic ones below. The design is the page `ted temas` of the prototype.
+
+### Tokens of the Indigo theme
+
+The table is telaio's `Tokens::DEFAULT_LIGHT` and `DEFAULT_DARK`, the Indigo theme. Blue Moon
+changes only the four accent tokens; Graphite also changes the neutrals to pure grays.
 
 | CSS variable | telaio token | Light | Dark | Use in ted |
 | --- | --- | --- | --- | --- |
@@ -85,23 +95,8 @@ values of Postino's syntax theme, so ted and Postino look alike.
 | `--s-string` | `#1d7a4f` | `#86d7a5` | Strings, inline code, fenced code in markdown |
 | `--s-constant` | `#b03a78` | `#f3a2c6` | `true`, `null`, `None`, `Some`, XML entities, bold |
 
-Since 1.2.0 (#152) ted's own syntax theme is Visual Studio Code's (table below) with ted's indigo
-where VS Code uses its blue. The three tokens above are no longer used by the editor; they stay in
-the prototype's older pages. Colors per token class:
-
-| Class | Light | Dark | Examples |
-| --- | --- | --- | --- |
-| `comment` | `#008000` | `#6a9955` | `// ...`, `/* */`, `<!-- -->`, `#` in TOML |
-| `keyword`, `boolean`, `self` | `#4f57d8` | `#8f95f7` | `fn`, `let`, `true`, `self`, TOML tables |
-| control keyword | `#af00db` | `#c586c0` | `if`, `for`, `return`, `import` |
-| `function` | `#795e26` | `#dcdcaa` | `name(`, Rust macros `name!` |
-| `property`, variable | `#2a2f8a` | `#c5c8ff` | identifiers, JSON and TOML keys |
-| `attribute` | `#e50000` | `#c5c8ff` | `#[derive(..)]`, XML attributes |
-| `string` | `#a31515` | `#ce9178` | `"text"`, `'text'`, template literals |
-| `number` | `#098658` | `#b5cea8` | `200`, `1.5e3` |
-| `type` | `#267f99` | `#4ec9b0` | Capitalized identifiers |
-| `constant` | `#3f47c4` | `#a3a9ff` | `None`, `null`, `Ok`, `Err` |
-| `tag` | `#800000` | `#8f95f7` | XML and HTML tags |
+Until 1.6.0 the editor used ted's own syntax theme; the syntax colors now belong to the color
+theme (see above), and their tables are in telaio's `themes.rs`.
 
 Anything not listed (identifiers, operators, punctuation) is `fg`. In tree-sitter terms: `comment`,
 `keyword`, `function`, `property`, `attribute`, `string`, `number`, `type`, `constant`/`boolean`,
@@ -133,26 +128,7 @@ Notes:
   functions (`wildcard`, `shell`) as `function`, variables as `property`, automatic variables
   (`$@`) and special targets (`.PHONY`) as `constant`, and leaves the recipes plain.
 
-### Syntax themes
-
-The setting `syntax_theme` picks the colors above (`ted`, the default) or those of Visual Studio
-Code (`vscode`: Dark+ in dark mode, Light+ in light mode). Only the code changes: the window keeps
-ted's tokens, its background included. A theme has a light and a dark table in
-`theme/syntax.rs` and an entry in `SyntaxThemeChoice`.
-
-| Class | Dark+ | Light+ | Examples |
-| --- | --- | --- | --- |
-| `comment` | `#6a9955` | `#008000` | |
-| `keyword`, `boolean`, `self` | `#569cd6` | `#0000ff` | `fn`, `let`, `true`, `this` |
-| control keyword | `#c586c0` | `#af00db` | `if`, `for`, `return`, `import` |
-| `function` | `#dcdcaa` | `#795e26` | |
-| `property`, variable | `#9cdcfe` | `#001080` | identifiers, JSON keys |
-| `attribute` | `#9cdcfe` | `#e50000` | |
-| `string` | `#ce9178` | `#a31515` | |
-| `number` | `#b5cea8` | `#098658` | |
-| `type` | `#4ec9b0` | `#267f99` | |
-| `constant` | `#4fc1ff` | `#0070c1` | `None`, `null` |
-| `tag` | `#569cd6` | `#800000` | HTML and XML tags |
+### Syntax classes
 
 Control keywords and variables are classes of their own in both themes. An identifier never paints over a class that encloses it. Log classes
 take `danger`, `warning`, `info` and `fg_muted` in every theme, since they mean a severity.

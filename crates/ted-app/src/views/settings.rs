@@ -15,10 +15,11 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
+use telaio_ui::ColorTheme;
 use telaio_ui::components::{
     GhostButton, LabeledRow, NumberStepper, SecondaryButton, SectionHeading, SegmentedControl,
-    SegmentedItem, SettingsCategory as NavCategory, SettingsLayout, ThemeCard, settings_dialog,
-    switch_halo, text_field,
+    SegmentedItem, SettingsCategory as NavCategory, SettingsLayout, ThemeCard, ThemePicker,
+    settings_dialog, switch_halo, text_field,
 };
 
 use crate::state::launch::shorten_path;
@@ -26,8 +27,8 @@ use crate::state::locale::{self, LANGUAGES, LanguageChoice};
 use crate::state::markdown_view::MarkdownView;
 use crate::state::settings::{
     self, CursorShapeChoice, MONO_FONT_SIZE_RANGE, MONO_FONT_SIZE_STEP, OccurrencesColor, RULERS,
-    Settings, SettingsCategory, Startup, SyntaxThemeChoice, TAB_SIZES, ThemeChoice,
-    UI_FONT_SIZE_RANGE, UI_FONT_SIZE_STEP, parse_excludes,
+    Settings, SettingsCategory, Startup, TAB_SIZES, ThemeChoice, UI_FONT_SIZE_RANGE,
+    UI_FONT_SIZE_STEP, parse_excludes,
 };
 use crate::theme::{self, Palette, PaletteExt};
 use telaio_editor::state::editor::set_indentation;
@@ -324,8 +325,8 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
     let sections = match category {
         SettingsCategory::Appearance => vec![
             language_section(weak.clone(), settings.language),
+            color_theme_section(weak.clone(), settings.color_theme),
             theme_section(weak.clone(), settings.theme),
-            syntax_section(weak.clone(), settings.syntax_theme),
             interface_section(weak.clone(), &settings),
         ],
         SettingsCategory::Editor => vec![
@@ -605,7 +606,7 @@ fn language_section(weak: WeakEntity<AppView>, current: LanguageChoice) -> AnyEl
         .into_any_element()
 }
 
-/// "Theme": the three theme cards.
+/// "Mode": the three theme mode cards.
 fn theme_section(weak: WeakEntity<AppView>, current: ThemeChoice) -> AnyElement {
     let cards = [
         (ThemeChoice::System, "system"),
@@ -635,28 +636,21 @@ fn theme_section(weak: WeakEntity<AppView>, current: ThemeChoice) -> AnyElement 
         .into_any_element()
 }
 
-/// "Syntax colors": the syntax theme.
-fn syntax_section(weak: WeakEntity<AppView>, current: SyntaxThemeChoice) -> AnyElement {
-    let mut control = SegmentedControl::new("settings-syntax-theme");
-    for choice in SyntaxThemeChoice::ALL {
-        let weak = weak.clone();
-        control = control.item(
-            SegmentedItem::new(choice.label())
-                .selected(choice == current)
-                .on_click(move |window, cx| {
-                    let _ = weak.update(cx, |view, cx| {
-                        view.change(window, cx, |settings| settings.syntax_theme = choice)
-                    });
-                }),
-        );
-    }
+/// "Theme": telaio's theme picker, a card per color theme (#200).
+fn color_theme_section(weak: WeakEntity<AppView>, current: ColorTheme) -> AnyElement {
     v_flex()
-        .gap(px(14.0))
+        .gap(px(10.0))
         .child(
-            SectionHeading::new(t!("settings.syntax.title"))
-                .description(t!("settings.syntax.description")),
+            SectionHeading::new(t!("settings.color_theme.title"))
+                .description(t!("settings.color_theme.description")),
         )
-        .child(LabeledRow::new(t!("settings.syntax.label"), control))
+        .child(ThemePicker::new("settings-color-theme", current).on_select(
+            move |theme, window, cx| {
+                let _ = weak.update(cx, |view, cx| {
+                    view.change(window, cx, |settings| settings.color_theme = theme)
+                });
+            },
+        ))
         .into_any_element()
 }
 

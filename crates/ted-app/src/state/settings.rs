@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 use serde::Serialize;
+use telaio_ui::ColorTheme;
 
 use super::config::config_dir;
 use super::features::Features;
@@ -128,39 +129,12 @@ impl ThemeChoice {
     }
 }
 
-/// The colors of the highlighted text, chosen in Settings, "Appearance". Each theme has a light and
-/// a dark version, which follow the theme mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SyntaxThemeChoice {
-    /// ted's own colors, from the palette of the design.
-    #[default]
-    Ted,
-    /// The colors of Visual Studio Code: Dark+ in dark mode, Light+ in light mode.
-    VsCode,
-}
-
-impl SyntaxThemeChoice {
-    /// Every theme, in the order of the selector.
-    pub const ALL: [SyntaxThemeChoice; 2] = [SyntaxThemeChoice::Ted, SyntaxThemeChoice::VsCode];
-
-    /// Parses a name as read from the settings file, case-insensitive. Returns `None` for anything
-    /// else, so the caller can fall back to the default.
-    fn parse(text: &str) -> Option<Self> {
-        match text.to_ascii_lowercase().as_str() {
-            "ted" => Some(SyntaxThemeChoice::Ted),
-            "vscode" => Some(SyntaxThemeChoice::VsCode),
-            _ => None,
-        }
-    }
-
-    /// The name in the selector. A proper name, the same in every language.
-    pub fn label(self) -> &'static str {
-        match self {
-            SyntaxThemeChoice::Ted => "ted",
-            SyntaxThemeChoice::VsCode => "VS Code",
-        }
-    }
+/// Writes a color theme as its key (`blue_moon`, `indigo`, `graphite`).
+fn serialize_color_theme<S: serde::Serializer>(
+    theme: &ColorTheme,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(theme.key())
 }
 
 /// The color of the occurrences of the selected word (#133), chosen in Settings, "Editor": one
@@ -350,8 +324,10 @@ pub struct Settings {
     pub language: LanguageChoice,
     /// The theme mode: system, light or dark.
     pub theme: ThemeChoice,
-    /// The colors of the highlighted text.
-    pub syntax_theme: SyntaxThemeChoice,
+    /// The color theme (#200): the colors of the window and of the code, from telaio. The
+    /// `syntax_theme` key of earlier versions is ignored.
+    #[serde(serialize_with = "serialize_color_theme")]
+    pub color_theme: ColorTheme,
     /// The UI font family name.
     pub ui_font: String,
     /// The UI font size, in points, clamped to [`UI_FONT_SIZE_RANGE`].
@@ -449,7 +425,7 @@ impl Default for Settings {
         Settings {
             language: LanguageChoice::default(),
             theme: ThemeChoice::default(),
-            syntax_theme: SyntaxThemeChoice::default(),
+            color_theme: ColorTheme::BlueMoon,
             ui_font: "Geist".to_string(),
             ui_font_size: 13.0,
             mono_font: "Geist Mono".to_string(),
@@ -557,8 +533,8 @@ fn parse_settings(content: &str) -> Settings {
     if let Some(value) = text("theme").and_then(ThemeChoice::parse) {
         settings.theme = value;
     }
-    if let Some(value) = text("syntax_theme").and_then(SyntaxThemeChoice::parse) {
-        settings.syntax_theme = value;
+    if let Some(value) = text("color_theme").and_then(ColorTheme::parse) {
+        settings.color_theme = value;
     }
     if let Some(value) = text("ui_font").filter(|name| !name.trim().is_empty()) {
         settings.ui_font = value.to_string();
@@ -702,15 +678,14 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     #[test]
-    fn the_syntax_theme_is_read_and_falls_back_to_the_default() {
-        let parsed = |text| parse_settings(text).syntax_theme;
-        assert_eq!(parsed(""), SyntaxThemeChoice::Ted);
-        assert_eq!(
-            parsed("syntax_theme = \"VSCode\""),
-            SyntaxThemeChoice::VsCode
-        );
-        assert_eq!(parsed("syntax_theme = \"ted\""), SyntaxThemeChoice::Ted);
-        assert_eq!(parsed("syntax_theme = \"neon\""), SyntaxThemeChoice::Ted);
+    fn the_color_theme_is_read_and_falls_back_to_blue_moon() {
+        let parsed = |text| parse_settings(text).color_theme;
+        assert_eq!(parsed(""), ColorTheme::BlueMoon);
+        assert_eq!(parsed("color_theme = \"graphite\""), ColorTheme::Graphite);
+        assert_eq!(parsed("color_theme = \"Indigo\""), ColorTheme::Indigo);
+        assert_eq!(parsed("color_theme = \"neon\""), ColorTheme::BlueMoon);
+        // The syntax theme of earlier versions no longer chooses anything.
+        assert_eq!(parsed("syntax_theme = \"ted\""), ColorTheme::BlueMoon);
     }
 
     #[test]
