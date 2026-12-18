@@ -278,8 +278,8 @@ fn render_search_trigger(
     cx: &mut Context<AppView>,
 ) -> impl IntoElement {
     let fg_muted = palette.fg_muted;
-    // As the 1.6.0 design (#198, option B): a 2 px border in the gray of the fields, and a hover
-    // that only lightens the background, with no accent.
+    // As the 1.6.0 design (#198, option B), with a 1 px border in the gray of the fields instead of
+    // its 2 px, and a hover that only lightens the background, with no accent.
     let hover_bg = palette.raised.blend(palette.hover);
     h_flex()
         .id("title-bar-search")
@@ -292,7 +292,7 @@ fn render_search_trigger(
         .cursor_pointer()
         .rounded(px(RADIUS_MD - 1.0))
         .bg(palette.raised)
-        .border_2()
+        .border_1()
         .border_color(palette.border_strong)
         .text_color(palette.fg_subtle)
         .hover(move |style| style.bg(hover_bg).text_color(fg_muted))
