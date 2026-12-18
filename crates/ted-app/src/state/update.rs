@@ -17,8 +17,8 @@ use std::sync::OnceLock;
 use telaio_update::{Platform, UpdateError, UpdaterConfig, flow};
 
 pub use telaio_update::flow::{
-    CheckOutcome, InstallOutcome, ReadyUpdate, STARTUP_DELAY, UpdateState, should_check_at_startup,
-    start_install,
+    CheckOutcome, InstallOutcome, RECHECK_INTERVAL, ReadyUpdate, STARTUP_DELAY, UpdateState,
+    should_check_at_startup, start_install,
 };
 
 /// ted's updater: releases of `tanisperez/ted`, `TED_UPDATE_URL` to test an update between

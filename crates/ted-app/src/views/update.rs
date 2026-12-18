@@ -14,8 +14,8 @@ use telaio_ui::components::{ConfirmDialog, open_confirm_dialog};
 use telaio_update::Platform;
 
 use crate::state::update::{
-    self, CheckOutcome, INSTALL_COMMAND, InstallOutcome, ManualUpdate, ReadyUpdate, STARTUP_DELAY,
-    updater_enabled,
+    self, CheckOutcome, INSTALL_COMMAND, InstallOutcome, ManualUpdate, RECHECK_INTERVAL,
+    ReadyUpdate, STARTUP_DELAY, updater_enabled,
 };
 
 use super::root::AppView;
@@ -46,8 +46,9 @@ impl AppView {
         );
     }
 
-    /// Schedules the one automatic check, [`STARTUP_DELAY`] after startup. A no-op unless the
-    /// build has an updater and the setting is on. Failures are only logged.
+    /// Schedules the automatic checks: the first [`STARTUP_DELAY`] after startup, then one every
+    /// [`RECHECK_INTERVAL`] while the window stays open and no update was found (#190). A no-op
+    /// unless the build has an updater and the setting is on. Failures are only logged.
     pub(crate) fn schedule_startup_update_check(&mut self, cx: &mut Context<Self>) {
         if !update::should_check_at_startup(updater_enabled(), self.settings.check_updates) {
             return;
@@ -57,33 +58,44 @@ impl AppView {
         };
         let portable = self.update_env.portable;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(STARTUP_DELAY).await;
-            // The setting may have been turned off during the delay.
-            let start = this
-                .update(cx, |view, cx| {
-                    let start = view.settings.check_updates && view.update.begin_check();
+            let mut delay = STARTUP_DELAY;
+            loop {
+                cx.background_executor().timer(delay).await;
+                delay = RECHECK_INTERVAL;
+                // The setting may have been turned off meanwhile, or a manual check found one.
+                let start = this.update(cx, |view, cx| {
+                    let start = view.settings.check_updates
+                        && view.update.ready().is_none()
+                        && view.update.begin_check();
                     if start {
                         cx.notify();
                     }
                     start
-                })
-                .unwrap_or(false);
-            if !start {
-                return;
-            }
-            let result = cx
-                .background_spawn(async move { update::check_and_download(platform, portable) })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                match result {
-                    Ok(outcome) => view.update.finish_check(&outcome),
-                    Err(error) => {
-                        view.update.fail_check();
-                        log::warn!("update check failed: {error}");
-                    }
+                });
+                match start {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    // The window is gone.
+                    Err(_) => return,
                 }
-                cx.notify();
-            });
+                let result = cx
+                    .background_spawn(async move { update::check_and_download(platform, portable) })
+                    .await;
+                let found = this.update(cx, |view, cx| {
+                    match result {
+                        Ok(outcome) => view.update.finish_check(&outcome),
+                        Err(error) => {
+                            view.update.fail_check();
+                            log::warn!("update check failed: {error}");
+                        }
+                    }
+                    cx.notify();
+                    view.update.ready().is_some()
+                });
+                if found.unwrap_or(true) {
+                    return;
+                }
+            }
         })
         .detach();
     }
