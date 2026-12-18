@@ -49,7 +49,14 @@ impl AppView {
         let view = match &self.find_files {
             Some((view, _)) => view.clone(),
             None => {
-                let view = cx.new(|cx| FindFilesView::new(window, cx));
+                let geometry = self.find_files_geometry.take();
+                let view = cx.new(|cx| {
+                    let mut view = FindFilesView::new(window, cx);
+                    if let Some(geometry) = geometry {
+                        view.set_geometry(geometry);
+                    }
+                    view
+                });
                 let subscription = cx.subscribe_in(&view, window, Self::on_find_files_event);
                 self.find_files = Some((view.clone(), subscription));
                 view

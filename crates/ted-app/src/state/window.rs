@@ -24,6 +24,24 @@ pub struct WindowState {
     /// The width of the left panel (explorer, Git), `None` until it is first saved (#110).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explorer_width: Option<f32>,
+    /// Where Find in files was dragged and resized to (#186), `None` until it is first moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub find_files: Option<FindFilesGeometry>,
+}
+
+/// The Find in files window as it was left (#186), in logical pixels inside the app's window.
+/// `None` in a field is its own place or size, as after a double click on its header or edge.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct FindFilesGeometry {
+    /// Its top left corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<[f32; 2]>,
+    /// Its width and height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[f32; 2]>,
+    /// The height of its preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_height: Option<f32>,
 }
 
 /// Whether `width` x `height` is a size a window can have. A minimized window on Windows reports
@@ -75,12 +93,32 @@ fn write_explorer_width(base: &Path, width: f32) {
     }
 }
 
-/// What a closing window saves: its own size, and the panel width saved last by any window
-/// ([`save_explorer_width`]), its own only when none was saved yet.
+/// Saves where Find in files was left (#186), when a drag of it ends, as
+/// [`save_explorer_width`] does. Blocking I/O: call it off the main thread.
+pub fn save_find_files(geometry: FindFilesGeometry) {
+    if let Some(base) = config_dir() {
+        write_find_files(&base, geometry);
+    }
+}
+
+fn write_find_files(base: &Path, geometry: FindFilesGeometry) {
+    // With no saved window yet, it is saved with the size when the window closes.
+    if let Some(mut state) = read(base) {
+        state.find_files = Some(geometry);
+        write(base, &state);
+    }
+}
+
+/// What a closing window saves: its own size, and the panel width and the Find in files window
+/// saved last by any window ([`save_explorer_width`], [`save_find_files`]), its own only when
+/// none was saved yet.
 fn closing(base: &Path, state: &WindowState) -> WindowState {
-    let saved_width = read(base).and_then(|saved| saved.explorer_width);
+    let saved = read(base);
+    let saved_width = saved.and_then(|saved| saved.explorer_width);
+    let saved_find = saved.and_then(|saved| saved.find_files);
     WindowState {
         explorer_width: saved_width.or(state.explorer_width),
+        find_files: saved_find.or(state.find_files),
         ..*state
     }
 }
@@ -126,6 +164,7 @@ mod tests {
             height,
             maximized: false,
             explorer_width: None,
+            find_files: None,
         }
     }
 
@@ -138,6 +177,11 @@ mod tests {
             height: 700.0,
             maximized: true,
             explorer_width: Some(312.0),
+            find_files: Some(FindFilesGeometry {
+                origin: Some([40.0, 60.5]),
+                size: Some([900.0, 520.0]),
+                preview_height: None,
+            }),
         };
         write(dir.path(), &saved);
         assert_eq!(read(dir.path()), Some(saved));
@@ -165,6 +209,20 @@ mod tests {
         let saved = read(dir.path()).unwrap();
         assert_eq!(saved.explorer_width, Some(450.0));
         assert_eq!((saved.width, saved.height), (1300.0, 800.0));
+    }
+
+    #[test]
+    fn a_window_closing_keeps_the_find_in_files_window_saved_by_a_drag() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &state(1100.0, 700.0));
+        let moved = FindFilesGeometry {
+            origin: Some([10.0, 20.0]),
+            size: None,
+            preview_height: Some(180.0),
+        };
+        write_find_files(dir.path(), moved);
+        write(dir.path(), &closing(dir.path(), &state(1200.0, 800.0)));
+        assert_eq!(read(dir.path()).unwrap().find_files, Some(moved));
     }
 
     #[test]

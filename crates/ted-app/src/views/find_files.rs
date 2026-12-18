@@ -50,6 +50,7 @@ use crate::state::find_files::{
     Edges, FileResult, FindFiles, LineSpans, MAX_MATCHES, Part, Rect, Row, Scope, context_syntax,
     list_height, pieces, place, resize, split, window_width,
 };
+use crate::state::window::FindFilesGeometry;
 use crate::theme::PaletteExt;
 use crate::theme::metrics::{
     FIND_FILES_ROW_HEIGHT, FIND_FILES_TOP, FIND_FILES_WIDTH, RADIUS_DIALOG,
@@ -469,17 +470,45 @@ impl FindFilesView {
         });
     }
 
+    /// Where the window was left in an earlier session (#186). A place outside a smaller window is
+    /// pushed back in when it is drawn.
+    pub fn set_geometry(&mut self, geometry: FindFilesGeometry) {
+        self.origin = geometry.origin.map(|[x, y]| point(px(x), px(y)));
+        self.size = geometry.size.map(|[width, height]| (width, height));
+        if let Some(height) = geometry.preview_height {
+            self.preview_height = height.max(MIN_PREVIEW_HEIGHT);
+        }
+    }
+
+    /// Saves where the window is and its size for the next session, off the main thread (#186).
+    fn save_geometry(&self, cx: &mut Context<Self>) {
+        let geometry = FindFilesGeometry {
+            origin: self
+                .origin
+                .map(|origin| [f32::from(origin.x), f32::from(origin.y)]),
+            size: self.size.map(|(width, height)| [width, height]),
+            preview_height: (self.preview_height != DEFAULT_PREVIEW_HEIGHT)
+                .then_some(self.preview_height),
+        };
+        cx.background_spawn(async move { crate::state::window::save_find_files(geometry) })
+            .detach();
+    }
+
     /// Ends a drag of the window, of one of its edges or of its splitter.
     fn end_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Keeps where it was drawn, inside the window, not where the pointer went past the
         // edge. A click that did not move it changes nothing.
-        if let Some(Drag {
-            kind: DragKind::Move,
-            moved: true,
-            ..
-        }) = self.drag.take()
-        {
-            self.origin = Some(point(px(self.drawn.x), px(self.drawn.y)));
+        match self.drag.take() {
+            Some(Drag {
+                kind: DragKind::Move,
+                moved: true,
+                ..
+            }) => {
+                self.origin = Some(point(px(self.drawn.x), px(self.drawn.y)));
+                self.save_geometry(cx);
+            }
+            Some(Drag { moved: true, .. }) => self.save_geometry(cx),
+            _ => {}
         }
         // The keys (arrows, Enter, Escape) keep working after a drag.
         self.query_input
@@ -531,13 +560,14 @@ impl FindFilesView {
 
     /// A double click on what `kind` drags: the header puts the window back in its place, an
     /// edge gives it back its own size, the divider gives the preview its first height.
-    fn reset(&mut self, kind: DragKind) {
+    fn reset(&mut self, kind: DragKind, cx: &mut Context<Self>) {
         self.drag = None;
         match kind {
             DragKind::Move => self.origin = None,
             DragKind::Resize(_) => self.size = None,
             DragKind::Split => self.preview_height = DEFAULT_PREVIEW_HEIGHT,
         }
+        self.save_geometry(cx);
     }
 
     /// The edges and corners that resize the window: bands over its border, half outside it,
@@ -626,7 +656,7 @@ impl FindFilesView {
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
                             match event.click_count {
-                                2.. => this.reset(DragKind::Resize(which)),
+                                2.. => this.reset(DragKind::Resize(which), cx),
                                 _ => this.start_drag(DragKind::Resize(which), event.position),
                             }
                             cx.notify();
@@ -1298,7 +1328,7 @@ impl Render for FindFilesView {
                     .at(px(list_rows_height))
                     .on_press(cx.listener(|this, event: &MouseDownEvent, _, cx| {
                         match event.click_count {
-                            2.. => this.reset(DragKind::Split),
+                            2.. => this.reset(DragKind::Split, cx),
                             _ => this.start_drag(DragKind::Split, event.position),
                         }
                         cx.notify();
@@ -1494,7 +1524,7 @@ impl Render for FindFilesView {
                         if event.click_count >= 2
                             && let Some(drag) = this.drag
                         {
-                            this.reset(drag.kind);
+                            this.reset(drag.kind, cx);
                             cx.notify();
                         }
                     }),

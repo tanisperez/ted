@@ -181,6 +181,9 @@ pub struct AppView {
     pub(crate) git_scroll: UniformListScrollHandle,
     /// The explorer panel's width, changed by dragging its edge.
     explorer_width: f32,
+    /// Where Find in files was left in an earlier session (#186), given to it when it is first
+    /// opened.
+    pub(crate) find_files_geometry: Option<crate::state::window::FindFilesGeometry>,
     /// While the explorer's edge is dragged.
     resizing_explorer: bool,
     /// Touchpad travel with Ctrl held not yet turned into a zoom step (#111).
@@ -306,6 +309,7 @@ impl AppView {
             side_panel: SidePanel::default(),
             git_scroll: UniformListScrollHandle::new(),
             explorer_width: EXPLORER_WIDTH,
+            find_files_geometry: None,
             resizing_explorer: false,
             zoom_scroll: 0.0,
             markdown_share: 0.5,

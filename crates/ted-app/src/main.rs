@@ -221,9 +221,13 @@ fn remember_window_size(
         height: opened.height.into(),
         maximized: false,
         explorer_width: None,
+        find_files: None,
     })));
     if let Some(width) = saved.and_then(|saved| saved.explorer_width) {
         view.update(cx, |view, cx| view.set_explorer_width(width, cx));
+    }
+    if let Some(geometry) = saved.and_then(|saved| saved.find_files) {
+        view.update(cx, |view, _| view.find_files_geometry = Some(geometry));
     }
 
     let resized = last.clone();
