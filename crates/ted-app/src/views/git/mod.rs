@@ -33,7 +33,7 @@ pub(crate) use branches::CheckoutChoice;
 pub(crate) use diff_view::DiffView;
 pub(crate) use history_view::HistoryView;
 pub(crate) use host::git_config;
-pub(crate) use panel::letter_color;
+pub(crate) use panel::{GitHost, GitPanel, letter_color};
 
 /// The git work in flight. Replacing a task drops the previous one, so only the latest result is
 /// applied.
@@ -61,6 +61,8 @@ pub(crate) struct GitConfig {
     pub confirm_push: bool,
     /// Whether discarding changes asks first.
     pub confirm_discard: bool,
+    /// Whether Ctrl+Enter in the commit message commits and pushes, instead of only committing.
+    pub enter_pushes: bool,
     /// The start of the message of the stashes the app makes itself on "Stash and check out",
     /// followed by the branch name. Tells them apart from the user's own stashes.
     pub auto_stash_prefix: &'static str,
@@ -73,6 +75,7 @@ impl Default for GitConfig {
             fetch_automatically: false,
             confirm_push: true,
             confirm_discard: true,
+            enter_pushes: false,
             auto_stash_prefix: "auto:",
         }
     }

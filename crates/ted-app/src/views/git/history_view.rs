@@ -372,8 +372,9 @@ impl HistoryView {
             Some(diff) => diff.update(cx, |diff, cx| diff.show_commit(repo, oid, path, letter, cx)),
             None => {
                 let (app, git) = (self.app.clone(), self.git.clone());
-                let diff =
-                    cx.new(|cx| DiffView::for_commit(repo, oid, path, letter, app, git, true, cx));
+                let diff = cx.new(|cx| {
+                    DiffView::for_commit(repo, oid, path, letter, app, git, cx).embedded()
+                });
                 self.diff_subscription =
                     Some(cx.subscribe(&diff, |view, _, event, cx| match event {
                         DiffViewEvent::StepFile(forward) => view.step_file(*forward, cx),

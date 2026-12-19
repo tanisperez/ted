@@ -319,8 +319,7 @@ impl DiffView {
         }
     }
 
-    /// The change of `repo_path` in commit `oid`, read only (#169). `embedded` inside the history
-    /// tab.
+    /// The change of `repo_path` in commit `oid`, read only (#169).
     pub(crate) fn for_commit(
         repo: Repo,
         oid: String,
@@ -328,15 +327,19 @@ impl DiffView {
         letter: char,
         app: WeakEntity<AppView>,
         git: WeakEntity<GitModel>,
-        embedded: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = DiffView::blank(repo, repo_path.clone(), repo_path, letter, app, git, cx);
         view.commit = Some(oid);
-        view.embedded = embedded;
-        view.focus_pending = !embedded;
         view.reload(cx);
         view
+    }
+
+    /// The diff inside the history tab, which keeps the focus.
+    pub(crate) fn embedded(mut self) -> Self {
+        self.embedded = true;
+        self.focus_pending = false;
+        self
     }
 
     /// Whether it shows a commit's change, read only.

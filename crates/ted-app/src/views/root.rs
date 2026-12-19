@@ -177,7 +177,8 @@ pub struct AppView {
     /// Which panel the side panel shows.
     pub(crate) side_panel: SidePanel,
     /// The scroll of the Git panel's rows.
-    pub(crate) git_scroll: UniformListScrollHandle,
+    /// The Git panel, shown in place of the explorer.
+    pub(crate) git_panel: Entity<super::git::GitPanel>,
     /// The explorer panel's width, changed by dragging its edge.
     explorer_width: f32,
     /// Where Find in files was left in an earlier session (#186), given to it when it is first
@@ -275,7 +276,7 @@ impl AppView {
                     .update(cx, |git, cx| git.window_activated(window, cx));
             }
         });
-        let git = Self::new_git_model(super::git::git_config(&settings), window, cx);
+        let (git, git_panel) = Self::new_git_model(super::git::git_config(&settings), window, cx);
         let switcher = cx.new(|cx| WorkspaceSwitcherState::new(window, cx));
         cx.subscribe_in(&switcher, window, |view, _, event, window, cx| {
             view.switcher_event(event, window, cx)
@@ -296,7 +297,7 @@ impl AppView {
             explorer: None,
             explorer_visible: true,
             side_panel: SidePanel::default(),
-            git_scroll: UniformListScrollHandle::new(),
+            git_panel,
             explorer_width: EXPLORER_WIDTH,
             find_files_geometry: None,
             history_layout: Default::default(),
@@ -1466,7 +1467,7 @@ impl Render for AppView {
                 .when(self.explorer_visible, |row| {
                     let panel = match self.side_panel {
                         SidePanel::Files => explorer.into_any_element(),
-                        SidePanel::Git => self.render_git_panel(cx),
+                        SidePanel::Git => self.git_panel.clone().into_any_element(),
                     };
                     row.child(
                         div()

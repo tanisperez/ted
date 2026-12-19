@@ -164,8 +164,7 @@ impl AppView {
         }
         let app = cx.weak_entity();
         let git = self.git.downgrade();
-        let diff =
-            cx.new(|cx| DiffView::for_commit(repo, oid, repo_path, letter, app, git, false, cx));
+        let diff = cx.new(|cx| DiffView::for_commit(repo, oid, repo_path, letter, app, git, cx));
         let title = diff.read(cx).title();
         self.open_document_view(DocumentView::Diff(diff), Some(title), window, cx);
     }
@@ -317,8 +316,7 @@ impl AppView {
             .iter()
             .position(|row| row.repo_paths.first() == Some(&repo_path))
         {
-            self.git_scroll
-                .scroll_to_item(index, ScrollStrategy::Nearest);
+            self.git_panel.read(cx).scroll_to(index);
         }
         self.open_git_diff(repo_path, path, letter, window, cx);
     }

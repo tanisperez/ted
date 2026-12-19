@@ -3,6 +3,7 @@
 //! and the branch menu.
 
 use std::path::Path;
+use std::rc::Rc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -10,10 +11,10 @@ use telaio_git::Executable;
 
 use crate::state::features::Feature;
 use crate::state::launch::Target;
-use crate::state::settings::Settings;
+use crate::state::settings::{GitCommitAction, Settings, SettingsCategory};
 
 use super::super::root::{AppView, DocumentView, SidePanel};
-use super::{GitConfig, GitEvent, GitModel};
+use super::{GitConfig, GitEvent, GitHost, GitModel, GitPanel};
 
 /// The start of the message of the stashes ted makes itself on "Stash and check out".
 const AUTO_STASH_PREFIX: &str = "ted-auto:";
@@ -28,6 +29,7 @@ pub(crate) fn git_config(settings: &Settings) -> GitConfig {
         fetch_automatically: settings.git_fetch_automatically,
         confirm_push: settings.git_confirm_push,
         confirm_discard: settings.git_confirm_discard,
+        enter_pushes: settings.git_commit_action == GitCommitAction::CommitAndPush,
         auto_stash_prefix: AUTO_STASH_PREFIX,
     }
 }
@@ -37,19 +39,21 @@ impl AppView {
         git_config(&self.settings)
     }
 
-    /// The model of this window, following its events.
+    /// The model of this window, following its events, and its panel.
     pub(crate) fn new_git_model(
         config: GitConfig,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<GitModel> {
+    ) -> (Entity<GitModel>, Entity<GitPanel>) {
         let git = cx.new(|cx| GitModel::new(config, window, cx));
         cx.observe(&git, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&git, window, |view, _, event, window, cx| {
             view.git_event(*event, window, cx)
         })
         .detach();
-        git
+        let host: Rc<dyn GitHost> = Rc::new(TedGitHost(cx.weak_entity()));
+        let panel = cx.new(|cx| GitPanel::new(git.clone(), host, cx));
+        (git, panel)
     }
 
     fn git_event(&mut self, event: GitEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -136,5 +140,40 @@ impl AppView {
             self.close_document(id, window, cx);
         }
         cx.notify();
+    }
+}
+
+/// ted's answers to the Git views.
+struct TedGitHost(WeakEntity<AppView>);
+
+impl GitHost for TedGitHost {
+    fn open_diff(
+        &self,
+        repo_path: String,
+        path: String,
+        letter: char,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let _ = self.0.update(cx, |view, cx| {
+            view.open_git_diff(repo_path, path, letter, window, cx)
+        });
+    }
+
+    fn open_history(&self, window: &mut Window, cx: &mut App) {
+        let _ = self
+            .0
+            .update(cx, |view, cx| view.open_git_history(window, cx));
+    }
+
+    fn open_settings(&self, window: &mut Window, cx: &mut App) {
+        let _ = self.0.update(cx, |view, cx| {
+            view.settings_category = SettingsCategory::Git;
+            view.open_settings(window, cx);
+        });
+    }
+
+    fn active_diff_path(&self, cx: &App) -> Option<String> {
+        self.0.upgrade()?.read(cx).active_diff_path(cx)
     }
 }

@@ -1,7 +1,7 @@
 //! The Git panel, shown in place of the explorer, as IntelliJ's Commit window (#151): the
 //! folder's changed files as a tree with checkboxes that choose what the next commit takes (not
 //! the git index, see `telaio_git_ui::selection`), the commit box, and the empty states (git missing, not a repository, no changes). The rows come from
-//! `telaio_git_ui::state::change_rows`, rebuilt by [`AppView::rebuild_git_rows`] when the status changes,
+//! `telaio_git_ui::state::change_rows`, rebuilt by [`GitModel::rebuild_rows`] when the status changes,
 //! never in render. They are a `uniform_list`, so thousands of untracked files cost only the rows
 //! on screen.
 
@@ -19,12 +19,10 @@ use telaio_ui::components::{
 };
 
 use crate::actions::CommitFromMessage;
-use crate::state::settings::GitCommitAction;
 use telaio_git_ui::sync::{can_commit, can_write_message};
 
 use crate::state::file_icon::file_kind;
 use crate::state::locale::plural;
-use crate::state::settings::SettingsCategory;
 use crate::theme::metrics::{EXPLORER_HEADER_HEIGHT, EXPLORER_LIST_PADDING};
 use crate::theme::{Palette, PaletteExt};
 use telaio_git_ui::state::{
@@ -33,7 +31,6 @@ use telaio_git_ui::state::{
 
 use super::super::explorer::{HEADER_BUTTON_SIZE, HEADER_ICON_SIZE, ICON_SIZE, file_icon};
 use super::super::folder_icon::folder_icon;
-use super::super::root::AppView;
 use super::super::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
 use super::super::settings_git::INSTALL_GIT_URL;
 use super::{GitEvent, GitModel};
@@ -161,11 +158,55 @@ impl GitModel {
     }
 }
 
-impl AppView {
+/// What only the app knows, asked by the Git views: its tabs and its Settings.
+pub(crate) trait GitHost {
+    /// Shows the diff of a changed file (`repo_path` in the repository, `path` in the folder) in
+    /// the diff tab.
+    fn open_diff(
+        &self,
+        repo_path: String,
+        path: String,
+        letter: char,
+        window: &mut Window,
+        cx: &mut App,
+    );
+
+    /// Shows the history tab.
+    fn open_history(&self, window: &mut Window, cx: &mut App);
+
     /// Opens Settings on its Git category.
-    pub(crate) fn open_git_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings_category = SettingsCategory::Git;
-        self.open_settings(window, cx);
+    fn open_settings(&self, window: &mut Window, cx: &mut App);
+
+    /// The file of the active tab when it is a diff of the work tree, by its path in the
+    /// repository: the panel marks its row.
+    fn active_diff_path(&self, cx: &App) -> Option<String>;
+}
+
+/// The Git panel: the changed files with their checks, the toolbar, the empty states and the
+/// commit box, over a [`GitModel`].
+pub(crate) struct GitPanel {
+    git: Entity<GitModel>,
+    host: Rc<dyn GitHost>,
+    scroll: UniformListScrollHandle,
+}
+
+impl GitPanel {
+    pub(crate) fn new(
+        git: Entity<GitModel>,
+        host: Rc<dyn GitHost>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(&git, |_, _, cx| cx.notify()).detach();
+        Self {
+            git,
+            host,
+            scroll: UniformListScrollHandle::new(),
+        }
+    }
+
+    /// Brings the row at `index` into sight.
+    pub(crate) fn scroll_to(&self, index: usize) {
+        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
     }
 
     /// The header's buttons: refresh, discard every change, list or tree, and the history.
@@ -223,7 +264,7 @@ impl AppView {
                     .disabled(first_file.is_none())
                     .on_click(cx.listener(move |view, _, window, cx| {
                         if let Some((repo_path, path, letter)) = first_file.clone() {
-                            view.open_git_diff(repo_path, path, letter, window, cx);
+                            view.host.open_diff(repo_path, path, letter, window, cx);
                         }
                     })),
             )
@@ -232,7 +273,9 @@ impl AppView {
                     .icon_size(HEADER_ICON_SIZE)
                     .box_size(HEADER_BUTTON_SIZE)
                     .tooltip(t!("git.panel.history"))
-                    .on_click(cx.listener(|view, _, window, cx| view.open_git_history(window, cx))),
+                    .on_click(
+                        cx.listener(|view, _, window, cx| view.host.open_history(window, cx)),
+                    ),
             )
             .child(
                 IconButton::new("git-grouping", grouping_icon)
@@ -265,7 +308,7 @@ impl AppView {
     }
 
     /// Renders the Git panel.
-    pub(crate) fn render_git_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_git_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let palette = cx.palette();
         let header = h_flex()
             .h(px(EXPLORER_HEADER_HEIGHT))
@@ -361,7 +404,7 @@ impl AppView {
                         .into_any_element();
                 }
                 // The file of the active diff tab, marked as the active tab is (#194).
-                let active = self.active_diff_path(cx);
+                let active = self.host.active_diff_path(cx);
                 let rows = uniform_list(
                     "git-panel-rows",
                     rows.len(),
@@ -387,7 +430,7 @@ impl AppView {
                             .collect()
                     }),
                 )
-                .track_scroll(&self.git_scroll)
+                .track_scroll(&self.scroll)
                 .size_full()
                 .pl(px(EXPLORER_LIST_PADDING))
                 .pr(px(SCROLLBAR_GUTTER))
@@ -397,7 +440,7 @@ impl AppView {
                     .min_h_0()
                     .child(div().relative().flex_1().min_h_0().child(rows).child(
                         scrollbar_overlay(
-                            &self.git_scroll,
+                            &self.scroll,
                             ScrollbarAxis::Vertical,
                             "git-panel-scrollbar",
                             palette,
@@ -409,7 +452,7 @@ impl AppView {
     }
 }
 
-impl AppView {
+impl GitPanel {
     /// The commit box under the rows: the message, Amend, the summary line and the two commit
     /// buttons.
     fn render_commit_box(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -426,7 +469,7 @@ impl AppView {
         let message_box = div()
             .key_context("CommitMessage")
             .on_action(cx.listener(|view, _: &CommitFromMessage, window, cx| {
-                let push = view.settings.git_commit_action == GitCommitAction::CommitAndPush;
+                let push = view.git.read(cx).config().enter_pushes;
                 view.git.update(cx, |git, cx| git.commit(push, window, cx));
             }))
             .child(TextArea::new(&commit_input).disabled(!can_write_message(counts, amend)));
@@ -513,7 +556,7 @@ fn commit_button_slot() -> Div {
 }
 
 /// Git is not installed, too old or failed to run.
-fn render_git_missing(palette: &Palette, cx: &mut Context<AppView>) -> AnyElement {
+fn render_git_missing(palette: &Palette, cx: &mut Context<GitPanel>) -> AnyElement {
     panel_empty(
         EmptyState::new(t!("git.empty.missing"))
             .icon(Icon::new(IconName::CircleAlert))
@@ -526,7 +569,7 @@ fn render_git_missing(palette: &Palette, cx: &mut Context<AppView>) -> AnyElemen
                         SecondaryButton::new("git-open-settings", t!("git.empty.open_settings"))
                             .icon(Icon::new(IconName::Settings))
                             .on_click(cx.listener(|view, _, window, cx| {
-                                view.open_git_settings(window, cx)
+                                view.host.open_settings(window, cx)
                             })),
                     )
                     .child(
@@ -579,7 +622,7 @@ fn render_change_row(
     row: &ChangeRow,
     active: Option<&str>,
     palette: &Palette,
-    cx: &mut Context<AppView>,
+    cx: &mut Context<GitPanel>,
 ) -> AnyElement {
     let check = row.check;
     let paths = row.repo_paths.clone();
@@ -704,9 +747,16 @@ fn render_change_row(
                 .trailing(discard)
                 .suffix(suffix)
                 .on_click(cx.listener(move |view, _, window, cx| {
-                    view.open_git_diff(repo_path.clone(), path.clone(), letter, window, cx);
+                    view.host
+                        .open_diff(repo_path.clone(), path.clone(), letter, window, cx);
                 }))
                 .into_any_element()
         }
+    }
+}
+
+impl Render for GitPanel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.render_git_panel(cx)
     }
 }
