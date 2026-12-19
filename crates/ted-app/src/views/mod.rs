@@ -25,6 +25,7 @@ pub(crate) mod scrollbars;
 mod search;
 mod search_symbols;
 mod settings;
+mod settings_fonts;
 mod status_bar;
 mod tabs;
 mod title_bar;

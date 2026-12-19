@@ -23,7 +23,7 @@ use telaio_editor::views::editor::EditorView;
 use telaio_syntax::Symbol;
 use telaio_text::Selection;
 use telaio_ui::components::command_palette::highlighted_with;
-use telaio_ui::components::{PaletteHandles, palette_list};
+use telaio_ui::components::{PaletteHandles, PaletteHints, palette_list};
 
 use super::definition::SharedIndex;
 use super::root::AppView;
@@ -210,15 +210,10 @@ pub(crate) fn render_symbols(
     let state = results.read(cx);
     let source = &state.symbols;
     let typed = !palette::normalize_query(query).is_empty();
-    let (rows, heading, empty, footer) = match mode {
+    let (rows, heading, empty) = match mode {
         Mode::FileSymbols => match &source.file {
-            None => (
-                Vec::new(),
-                None,
-                t!("search.no_file").into_owned(),
-                file_hints(),
-            ),
-            Some((_, None)) => (Vec::new(), None, String::new(), file_hints()),
+            None => (Vec::new(), None, t!("search.no_file").into_owned()),
+            Some((_, None)) => (Vec::new(), None, String::new()),
             Some((name, Some(outline))) => {
                 let (rows, total) = file_rows(outline, query);
                 let count = match typed {
@@ -226,50 +221,27 @@ pub(crate) fn render_symbols(
                     false => total.to_string(),
                 };
                 let heading = format!("{} · {count}", t!("search.file_symbols", file = name));
-                (
-                    rows,
-                    Some(heading),
-                    t!("search.no_symbols").into_owned(),
-                    file_hints(),
-                )
+                (rows, Some(heading), t!("search.no_symbols").into_owned())
             }
         },
         _ => {
-            let indexed = source.indexed_files();
-            let footer = folder_hints(indexed);
             if !source.folder_open {
                 (
                     Vec::new(),
                     None,
                     t!("search.symbols_no_folder").into_owned(),
-                    footer,
                 )
             } else if !source.folder_on {
-                (
-                    Vec::new(),
-                    None,
-                    t!("search.symbols_off").into_owned(),
-                    footer,
-                )
+                (Vec::new(), None, t!("search.symbols_off").into_owned())
             } else if !typed {
-                (
-                    Vec::new(),
-                    None,
-                    t!("search.symbols_type").into_owned(),
-                    footer,
-                )
+                (Vec::new(), None, t!("search.symbols_type").into_owned())
             } else {
                 match state.folder_hits() {
-                    None => (
-                        Vec::new(),
-                        None,
-                        t!("search.symbols_indexing").into_owned(),
-                        footer,
-                    ),
+                    None => (Vec::new(), None, t!("search.symbols_indexing").into_owned()),
                     Some(hits) => {
                         let rows = folder_rows(hits, source.root().as_deref());
                         let heading = format!("{} · {}", t!("search.folder_symbols"), rows.len());
-                        (rows, Some(heading), t!("search.empty").into_owned(), footer)
+                        (rows, Some(heading), t!("search.empty").into_owned())
                     }
                 }
             }
@@ -285,7 +257,6 @@ pub(crate) fn render_symbols(
         let row_palette = palette.clone();
         group = group.item(CommandItem::new().child(move |_, _| render_row(&row, &row_palette)));
     }
-    let footer_palette = palette.clone();
     let targets: Vec<(Option<PathBuf>, Range<usize>)> = rows
         .iter()
         .map(|row| (row.path.clone(), row.range.clone()))
@@ -304,7 +275,6 @@ pub(crate) fn render_symbols(
                 .text_center()
                 .child(empty.clone())
         })
-        .footer(move |_, _, _| render_footer(&footer, &footer_palette))
         .group(group)
         .on_select(move |index_path, _window, cx| {
             // `@` shows each symbol as the selection moves; `#` waits for Enter.
@@ -331,61 +301,28 @@ pub(crate) fn render_symbols(
         .into_any_element()
 }
 
-/// The keys of `@`.
-fn file_hints() -> Vec<(String, String)> {
-    vec![
-        ("↑↓".into(), t!("search.hint_browse").into_owned()),
-        ("Enter".into(), t!("search.hint_go").into_owned()),
-        ("Esc".into(), t!("search.hint_back").into_owned()),
-        (String::new(), t!("search.hint_clear_at").into_owned()),
-    ]
-}
-
-/// The keys of `#`, and how many files the index holds.
-fn folder_hints(indexed: Option<usize>) -> Vec<(String, String)> {
-    let mut hints = vec![
-        ("↑↓".into(), t!("search.hint_move").into_owned()),
-        ("Enter".into(), t!("search.hint_open").into_owned()),
-    ];
-    if let Some(count) = indexed {
-        let count = telaio_app::number::format_integer(count as u64);
-        hints.push((
-            String::new(),
-            t!("search.indexed_files", count = count).into_owned(),
-        ));
+/// The hints bar of `@` and `#` (#207). `@` keeps its own words, since the arrows move the
+/// editor while browsing and Esc goes back to where it was; `#` has telaio's, plus how many files
+/// the index holds.
+pub(crate) fn symbol_hints(mode: Mode, results: &SearchResults) -> PaletteHints {
+    match mode {
+        Mode::FileSymbols => PaletteHints::new([
+            ("↑↓", t!("search.hint_browse")),
+            ("↵", t!("search.hint_go")),
+            ("Esc", t!("search.hint_back")),
+        ])
+        .note(t!("search.hint_clear_at")),
+        _ => {
+            let hints = PaletteHints::standard();
+            match results.symbols.indexed_files() {
+                Some(count) => {
+                    let count = telaio_app::number::format_integer(count as u64);
+                    hints.note(t!("search.indexed_files", count = count))
+                }
+                None => hints,
+            }
+        }
     }
-    hints
-}
-
-fn render_footer(hints: &[(String, String)], palette: &Palette) -> AnyElement {
-    h_flex()
-        .px_3()
-        .pt_2()
-        .gap(px(12.0))
-        .text_size(px(12.0))
-        .text_color(palette.fg_subtle)
-        .children(hints.iter().map(|(key, label)| {
-            h_flex()
-                .gap(px(4.0))
-                .when(!key.is_empty(), |hint| {
-                    hint.child(
-                        // A key of symbols (the arrows) shows each one apart: drawn together the
-                        // two arrows touched.
-                        h_flex()
-                            .px(px(4.0))
-                            .gap(px(3.0))
-                            .rounded(px(3.0))
-                            .bg(palette.keycap)
-                            .text_color(palette.fg_muted)
-                            .map(|keycap| match key.chars().all(|c| !c.is_alphanumeric()) {
-                                true => keycap.children(key.chars().map(|c| c.to_string())),
-                                false => keycap.child(key.clone()),
-                            }),
-                    )
-                })
-                .child(label.clone())
-        }))
-        .into_any_element()
 }
 
 /// A row: the kind's letter, the signature with the matched chars in `accent_text`, the type it

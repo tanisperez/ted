@@ -7,8 +7,8 @@ _version: 2
   en: "Check for updates automatically"
   es: "Buscar actualizaciones automáticamente"
 "update.setting.check_description":
-  en: "Once, a few seconds after launch. Never polls in the background."
-  es: "Una vez, unos segundos después de abrir. Nunca en segundo plano."
+  en: "A few seconds after launch, then once a day while ted stays open."
+  es: "Unos segundos tras arrancar y luego una vez al día mientras ted siga abierto."
 "update.setting.check_now":
   en: "Check now"
   es: "Buscar ahora"

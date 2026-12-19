@@ -46,13 +46,15 @@ pub enum SettingsCategory {
 }
 
 impl SettingsCategory {
+    /// In the order of the left column, the same rule as Postino's (#208): how it looks
+    /// (Appearance, Editor), what is ted's own (Files, Languages), Git, Features and About.
     pub const ALL: [SettingsCategory; 7] = [
         SettingsCategory::Appearance,
         SettingsCategory::Editor,
-        SettingsCategory::Languages,
         SettingsCategory::Files,
-        SettingsCategory::Features,
+        SettingsCategory::Languages,
         SettingsCategory::Git,
+        SettingsCategory::Features,
         SettingsCategory::About,
     ];
 
@@ -255,6 +257,45 @@ impl CursorShapeChoice {
     }
 }
 
+/// The height of a line of the editor (#208), stored in `settings.toml` as
+/// `line_height = "compact" | "normal" | "relaxed"`: telaio's `LineHeight`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineHeightChoice {
+    Compact,
+    #[default]
+    Normal,
+    Relaxed,
+}
+
+impl LineHeightChoice {
+    /// Every choice, in the order the Settings view lists them.
+    pub const ALL: [LineHeightChoice; 3] = [
+        LineHeightChoice::Compact,
+        LineHeightChoice::Normal,
+        LineHeightChoice::Relaxed,
+    ];
+
+    fn parse(text: &str) -> Option<Self> {
+        match text.to_ascii_lowercase().as_str() {
+            "compact" => Some(LineHeightChoice::Compact),
+            "normal" => Some(LineHeightChoice::Normal),
+            "relaxed" => Some(LineHeightChoice::Relaxed),
+            _ => None,
+        }
+    }
+
+    /// The label shown in the Settings view.
+    pub fn label(self) -> String {
+        match self {
+            LineHeightChoice::Compact => t!("settings.font.line_height_compact"),
+            LineHeightChoice::Normal => t!("settings.font.line_height_normal"),
+            LineHeightChoice::Relaxed => t!("settings.font.line_height_relaxed"),
+        }
+        .into_owned()
+    }
+}
+
 /// What Ctrl+Enter does in the commit message, chosen in Settings, "Git". Stored in
 /// `settings.toml` as `git_commit_action = "commit" | "commit_and_push"`, as in Postino.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -365,6 +406,8 @@ pub struct Settings {
     pub cursor_shape: CursorShapeChoice,
     /// Whether the cursor blinks, off by default (#195).
     pub cursor_blink: bool,
+    /// The height of a line of the editor (#208).
+    pub line_height: LineHeightChoice,
     /// The color of those occurrences.
     pub occurrences_color: OccurrencesColor,
     /// Whether code wraps long lines into rows. Markdown and plain text always do; Alt+Z changes
@@ -456,6 +499,7 @@ impl Default for Settings {
             highlight_occurrences: true,
             cursor_shape: CursorShapeChoice::default(),
             cursor_blink: false,
+            line_height: LineHeightChoice::Normal,
             occurrences_color: OccurrencesColor::default(),
             word_wrap: false,
             indent_guides: true,
@@ -599,6 +643,9 @@ fn parse_settings(content: &str) -> Settings {
     if let Some(value) = flag("cursor_blink") {
         settings.cursor_blink = value;
     }
+    if let Some(value) = text("line_height").and_then(LineHeightChoice::parse) {
+        settings.line_height = value;
+    }
     if let Some(value) = text("markdown_view").and_then(MarkdownView::parse) {
         settings.markdown_view = value;
     }
@@ -720,6 +767,19 @@ mod tests {
     }
 
     #[test]
+    fn line_height_defaults_to_normal_and_ignores_unknown_names() {
+        assert_eq!(parse_settings("").line_height, LineHeightChoice::Normal);
+        assert_eq!(
+            parse_settings("line_height = \"Compact\"").line_height,
+            LineHeightChoice::Compact
+        );
+        assert_eq!(
+            parse_settings("line_height = \"tall\"").line_height,
+            LineHeightChoice::Normal
+        );
+    }
+
+    #[test]
     fn show_whats_new_defaults_to_on() {
         assert!(parse_settings("").show_whats_new);
         assert!(!parse_settings("show_whats_new = false").show_whats_new);
@@ -817,6 +877,7 @@ mod tests {
             highlight_occurrences: false,
             cursor_shape: CursorShapeChoice::Underline,
             cursor_blink: true,
+            line_height: LineHeightChoice::Relaxed,
             occurrences_color: OccurrencesColor::Custom(0x12ab9f),
             features: {
                 let mut features = Features::default();

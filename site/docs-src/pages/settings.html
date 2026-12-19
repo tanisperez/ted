@@ -16,7 +16,8 @@ description: Every setting of ted, its default, and the settings.toml file.
         <tr><td>Interface language</td><td>Automatic</td><td>English or Spanish. Automatic follows your system, English when it is neither.</td></tr>
         <tr><td>Theme</td><td>Blue Moon</td><td>The colors of the window and of the code, together: <strong>Blue Moon</strong>, the blue of Visual Studio Code with its code colors as they are (Dark+ in dark mode, Light+ in light mode), <strong>Indigo</strong>, an indigo with code colors to match, or <strong>Graphite</strong>, grays with a touch of peach and mint in the code. Each card previews the theme in the current mode. In the file, <code>blue_moon</code>, <code>indigo</code> or <code>graphite</code>. Logs keep their severity colors with every theme.</td></tr>
         <tr><td>Mode</td><td>System</td><td>Light, Dark, or System, which follows the light or dark mode of your desktop. Every theme has both.</td></tr>
-        <tr><td>Font size (Interface)</td><td>13 px</td><td>The size of the interface text, 11 to 16.</td></tr>
+        <tr><td>Interface, Font</td><td>Geist</td><td>The font of the interface: Geist, bundled with ted so every platform looks the same, or any font installed on your system. Type in the list to search it.</td></tr>
+        <tr><td>Interface, Font size</td><td>13 px</td><td>The size of the interface text, 11 to 16.</td></tr>
     </tbody>
 </table></div>
 
@@ -24,13 +25,15 @@ description: Every setting of ted, its default, and the settings.toml file.
 <div class="table"><table>
     <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
     <tbody>
-        <tr><td>Font size (Text)</td><td>12.5 px</td><td>The size of the editor text, 10 to 18 in half steps. <kbd>Ctrl</kbd> <kbd>=</kbd>, <kbd>Ctrl</kbd> <kbd>-</kbd> and <kbd>Ctrl</kbd> <kbd>0</kbd> change it too, and so does the mouse wheel with <kbd>Ctrl</kbd> held over the editor.</td></tr>
+        <tr><td>Font, Monospace font</td><td>Geist Mono</td><td>The font of the editor: Geist Mono, bundled with ted, or any font installed on your system. A preview under the section shows it with the size and line height chosen.</td></tr>
+        <tr><td>Font, Font size</td><td>12.5 px</td><td>The size of the editor text, 10 to 18 in half steps. <kbd>Ctrl</kbd> <kbd>=</kbd>, <kbd>Ctrl</kbd> <kbd>-</kbd> and <kbd>Ctrl</kbd> <kbd>0</kbd> change it too, and so does the mouse wheel with <kbd>Ctrl</kbd> held over the editor.</td></tr>
+        <tr><td>Font, Line height</td><td>Normal</td><td>The height of each line: Compact (1.4 times the font size), Normal (1.6) or Relaxed (1.8). In the file, <code>line_height</code>: <code>compact</code>, <code>normal</code> or <code>relaxed</code>.</td></tr>
         <tr><td>Line numbers</td><td>On</td><td>Shows the line numbers at the left of the text.</td></tr>
         <tr><td>Highlight current line</td><td>On</td><td>Tints the line of the cursor.</td></tr>
         <tr><td>Cursor shape</td><td>Bar</td><td>A bar, a block or an underline, as in terminals (<code>cursor_shape</code>: <code>bar</code>, <code>block</code>, <code>underline</code>). Also in Vim's insert mode; its normal mode keeps a block.</td></tr>
         <tr><td>Blinking cursor</td><td>Off</td><td>The cursor blinks, only in the focused window. It stays on while typing and stops, visible, after 10 seconds without a key, so an idle window paints nothing (<code>cursor_blink</code>).</td></tr>
         <tr><td>Highlight occurrences</td><td>On</td><td>Selecting a whole word marks its other <a href="editing.html#occurrences">occurrences</a> in the file, the minimap and the scrollbar.</td></tr>
-        <tr><td>Occurrences color</td><td>Theme color</td><td>The color of the theme, amber, teal or pink, each with a light and a dark version, or a color of your own typed as <code>#rrggbb</code> (applied with <kbd>Enter</kbd> or when you leave the field).</td></tr>
+        <tr><td>Occurrences, Color</td><td>Theme color</td><td>The color of the theme, amber, teal or pink, each with a light and a dark version, or a color of your own typed as <code>#rrggbb</code> (applied with <kbd>Enter</kbd> or when you leave the field).</td></tr>
         <tr><td>Indent guides</td><td>On</td><td>A thin vertical line at each indentation level, a bit stronger for the block of the cursor, and a border between the line numbers and the text.</td></tr>
         <tr><td>Right margin</td><td>Off</td><td>A thin vertical line at column 80, 100 or 120, to keep lines short. <code>ruler</code> in <code>settings.toml</code> takes any column.</td></tr>
         <tr><td>Word wrap</td><td>Off</td><td>Whether code wraps long lines; see <a href="editing.html#word-wrap">Word wrap</a>. Each language can change it in <a href="#languages">Languages</a>: Markdown and plain text wrap by default.</td></tr>
@@ -39,20 +42,33 @@ description: Every setting of ted, its default, and the settings.toml file.
     </tbody>
 </table></div>
 
-<h2 id="languages">Languages</h2>
-<p>Each language can change three values of Editor: the tab size, whether <kbd>Tab</kbd> inserts spaces and the word wrap. A table has a row per language, with its extensions; a value the row does not change comes from Editor and shows dimmed. Changing it fixes it for that language, the cross removes the row and the language takes everything from Editor again, and <strong>Add language</strong> adds a row.</p>
-<p>The table starts with the languages that behave differently: Markdown (tab size 2, wraps), JSON and YAML (tab size 2), Makefile (tabs) and plain text (wraps). For a file, an <a href="editing.html#editorconfig"><code>.editorconfig</code></a> wins, then the indentation detected in its text, then its language, then Editor. <kbd>Alt</kbd> <kbd>Z</kbd> still changes the wrap of the open file only. The width of a tab character is the tab size of Editor in every language.</p>
-
 <h2 id="files">Files</h2>
 <div class="table"><table>
     <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
     <tbody>
         <tr><td>Startup, Show</td><td>Welcome screen</td><td>What ted shows when it starts without a file or folder: the welcome screen with the recent ones, or a new empty file ready to type.</td></tr>
-        <tr><td>Startup, What's new after an update</td><td>On</td><td>On opens the <a href="interface.html#whats-new">What's new</a> tab once, the first time a new version starts.</td></tr>
         <tr><td>Trim trailing whitespace</td><td>On</td><td>Saving removes the spaces and tabs at the end of every line.</td></tr>
         <tr><td>Insert final newline</td><td>On</td><td>Saving ends the file with a line break.</td></tr>
         <tr><td>Exclude</td><td><code>.git, target, node_modules</code></td><td>What the explorer hides, comma separated, in the <code>.gitignore</code> syntax (<code>*.log</code>, <code>/build</code>). Applied when you press <kbd>Enter</kbd> or leave the field. What <code>.gitignore</code> files list is not hidden but shown in orange.</td></tr>
         <tr><td>Show ted's icon on the files it opens by default</td><td>Off</td><td>Linux only. The file types whose default app is ted show its document icon in the file manager; see <a href="installation.html#default-app">ted as the default app</a>. ted writes the icons and a file type definition under <code>~/.local/share</code>, for your user only, and removes them when you turn it off.</td></tr>
+    </tbody>
+</table></div>
+
+<h2 id="languages">Languages</h2>
+<p>Each language can change three values of Editor: the tab size, whether <kbd>Tab</kbd> inserts spaces and the word wrap. A table has a row per language, with its extensions; a value the row does not change comes from Editor and shows dimmed. Changing it fixes it for that language, the cross removes the row and the language takes everything from Editor again, and <strong>Add language</strong> adds a row.</p>
+<p>The table starts with the languages that behave differently: Markdown (tab size 2, wraps), JSON and YAML (tab size 2), Makefile (tabs) and plain text (wraps). For a file, an <a href="editing.html#editorconfig"><code>.editorconfig</code></a> wins, then the indentation detected in its text, then its language, then Editor. <kbd>Alt</kbd> <kbd>Z</kbd> still changes the wrap of the open file only. The width of a tab character is the tab size of Editor in every language.</p>
+
+<h2 id="git">Git</h2>
+<div class="table"><table>
+    <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+    <tbody>
+        <tr><td>Git</td><td>System</td><td>The git executable the <a href="git.html">Git panel</a> runs: the one on the <code>PATH</code> (on Windows, for a folder inside WSL, the git of its distribution, see <a href="git.html#wsl">Projects inside WSL</a>), or one picked with <strong>Browse…</strong>. The line under it says which version was found, and the distribution for the git of WSL. <strong>Detect again</strong> looks for it again, after you install git for example.</td></tr>
+        <tr><td>Fetch automatically</td><td>On</td><td>Fetches when you come back to the window, at most every five minutes, so the status bar shows the commits to pull. It never merges.</td></tr>
+        <tr><td>Pull strategy</td><td>Follow git config</td><td>How Pull joins the remote commits with yours: as your git configuration says (<code>pull.rebase</code> and <code>pull.ff</code>, merging when they are not set), always merge, or always rebase.</td></tr>
+        <tr><td>Confirm before pushing</td><td>On</td><td>Whether Push and Commit and push list the commits about to leave and ask first.</td></tr>
+        <tr><td>Confirm before discarding changes</td><td>On</td><td>Whether discarding changes asks first.</td></tr>
+        <tr><td>Ctrl+Enter in the message</td><td>Commit</td><td>What <kbd>Ctrl</kbd> <kbd>Enter</kbd> does in the commit message: commit, or commit and push.</td></tr>
+        <tr><td>Commit author</td><td></td><td>Who the commits are made as, from git's <code>user.name</code> and <code>user.email</code>. Read only: change it in git.</td></tr>
     </tbody>
 </table></div>
 
@@ -71,27 +87,12 @@ description: Every setting of ted, its default, and the settings.toml file.
     </tbody>
 </table></div>
 
-<h2 id="git">Git</h2>
-<div class="table"><table>
-    <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
-    <tbody>
-        <tr><td>Git</td><td>System</td><td>The git executable the <a href="git.html">Git panel</a> runs: the one on the <code>PATH</code> (on Windows, for a folder inside WSL, the git of its distribution, see <a href="git.html#wsl">Projects inside WSL</a>), or one picked with <strong>Browse…</strong>. The line under it says which version was found, and the distribution for the git of WSL. <strong>Detect again</strong> looks for it again, after you install git for example.</td></tr>
-        <tr><td>Fetch automatically</td><td>On</td><td>Fetches when you come back to the window, at most every five minutes, so the status bar shows the commits to pull. It never merges.</td></tr>
-        <tr><td>Pull strategy</td><td>Follow git config</td><td>How Pull joins the remote commits with yours: as your git configuration says (<code>pull.rebase</code> and <code>pull.ff</code>, merging when they are not set), always merge, or always rebase.</td></tr>
-        <tr><td>Confirm before pushing</td><td>On</td><td>Whether Push and Commit and push list the commits about to leave and ask first.</td></tr>
-        <tr><td>Confirm before discarding changes</td><td>On</td><td>Whether discarding changes asks first.</td></tr>
-        <tr><td>Ctrl+Enter in the message</td><td>Commit</td><td>What <kbd>Ctrl</kbd> <kbd>Enter</kbd> does in the commit message: commit, or commit and push.</td></tr>
-        <tr><td>Commit author</td><td></td><td>Who the commits are made as, from git's <code>user.name</code> and <code>user.email</code>. Read only: change it in git.</td></tr>
-    </tbody>
-</table></div>
-
 <h2 id="about">About</h2>
-<p>The version of ted, its release notes and the What's new tab. A copy that updates itself (see <a href="installation.html#updates">Updates</a>) also has <strong>Check for updates automatically</strong>, on by default, which looks for a new version a few seconds after ted starts and once a day while it stays open, and <strong>Check now</strong>. The global search has the same <strong>Check for updates</strong>.</p>
+<p>The version of ted and <strong>Release notes</strong>, which opens the <a href="interface.html#whats-new">What's new</a> tab. Under it, Updates has <strong>What's new after an update</strong>, on by default, which opens that tab once, the first time a new version starts. A copy that updates itself (see <a href="installation.html#updates">Updates</a>) also has <strong>Check for updates automatically</strong>, on by default, which looks for a new version a few seconds after ted starts and then once a day while it stays open, and <strong>Check now</strong>. The global search has the same <strong>Check for updates</strong>.</p>
 
 <h2>settings.toml</h2>
 <p>The settings live in a plain text file: <code>~/.config/ted/settings.toml</code> on Linux, <code>~/Library/Application Support/ted/settings.toml</code> on macOS and <code>%APPDATA%\ted\settings.toml</code> on Windows. You can edit it by hand while ted is closed; a value ted does not understand falls back to its default, and the rest of the file still applies. These keys exist only in the file, or are written only when set:</p>
 <ul>
-    <li><code>ui_font</code> and <code>mono_font</code>, the font families, <code>Geist</code> and <code>Geist Mono</code> by default.</li>
     <li><code>highlight_max_size_mb</code>, 4 by default: files bigger than this many megabytes are not parsed for <a href="highlighting.html#big-files">highlighting</a>.</li>
     <li><code>log_level</code>, <code>info</code> by default: how much ted writes to its <a href="files-and-folders.html#log-file">log file</a>.</li>
     <li><code>git_executable</code>, absent by default: the path of the git executable, as picked in Settings.</li>
@@ -100,8 +101,11 @@ description: Every setting of ted, its default, and the settings.toml file.
 language = "auto"
 theme = "system"
 color_theme = "blue_moon"
+ui_font = "Geist"
 ui_font_size = 13.0
+mono_font = "Geist Mono"
 mono_font_size = 12.5
+line_height = "normal"                # compact, relaxed
 line_numbers = true
 highlight_current_line = true
 cursor_shape = "bar"                  # block, underline

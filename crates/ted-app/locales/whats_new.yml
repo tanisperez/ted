@@ -1,17 +1,11 @@
 # The What's new tab.
 _version: 2
-"whats_new.tab":
-  en: "What's new"
-  es: "Novedades"
 "whats_new.show":
   en: "Show what's new"
   es: "Mostrar novedades"
-"settings.startup.whats_new":
+"settings.about.show_whats_new":
   en: "What's new after an update"
   es: "Novedades tras actualizar"
-"settings.startup.whats_new_description":
-  en: "Opens the What's new tab once, the first time a new version starts."
-  es: "Abre la pestaña de novedades una vez, la primera vez que arranca una versión nueva."
-"settings.about.whats_new_description":
-  en: "The release notes of this version, in a tab."
-  es: "Las notas de esta versión, en una pestaña."
+"settings.about.show_whats_new_description":
+  en: "Opens a tab with the notes of the new version, once."
+  es: "Abre una pestaña con las notas de la nueva versión, una vez."
