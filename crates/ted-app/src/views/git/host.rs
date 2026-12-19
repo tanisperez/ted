@@ -84,7 +84,8 @@ impl AppView {
                     explorer.update(cx, |explorer, cx| explorer.set_ignored_dirs(ignored, cx));
                 }
             }
-            GitEvent::BranchesChanged => self.rebuild_branch_menu(cx),
+            // The branch menu follows the model by itself.
+            GitEvent::BranchesChanged => {}
             GitEvent::HeadMoved => self.check_disk(window, cx),
             GitEvent::FilesWritten => self.check_disk_all(window, cx),
             GitEvent::SelectionChanged => self.update_diff_checks(cx),

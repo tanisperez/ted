@@ -33,51 +33,6 @@ _version: 2
 "git.menu.tooltip":
   en: "Branches and history"
   es: "Ramas e historial"
-"git.menu.history":
-  en: "History"
-  es: "Historial"
-"git.menu.search":
-  en: "Search branches and actions"
-  es: "Buscar ramas y acciones"
-"git.menu.empty":
-  en: "No branch or action matches."
-  es: "Ninguna rama ni acción coincide."
-"git.menu.hint_checkout":
-  en: "Check out"
-  es: "Cambiar"
-"git.menu.hint_create":
-  en: "Create branch"
-  es: "Crear rama"
-"git.menu.checkout":
-  en: "Check out"
-  es: "Cambiar a esta rama"
-"git.menu.new_from":
-  en: "New branch from '%{name}'…"
-  es: "Nueva rama desde '%{name}'…"
-"git.menu.rename":
-  en: "Rename…"
-  es: "Renombrar…"
-"git.menu.create":
-  en: "Create branch %{name} from %{from}"
-  es: "Crear la rama %{name} desde %{from}"
-"git.menu.hint_more":
-  en: "More actions"
-  es: "Más acciones"
-"git.menu.to_push":
-  en: "%{count} to push"
-  es: "%{count} por subir"
-"git.menu.new_branch":
-  en: "New branch"
-  es: "Nueva rama"
-"git.menu.pull":
-  en: "Pull"
-  es: "Pull"
-"git.menu.push":
-  en: "Push"
-  es: "Push"
-"git.menu.fetch":
-  en: "Fetch"
-  es: "Fetch"
 "git.commit.modified.one":
   en: "%{count} modified"
   es: "%{count} modificado"

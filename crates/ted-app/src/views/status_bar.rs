@@ -148,7 +148,7 @@ impl AppView {
                     .child(Icon::new(IconName::ChevronUp).with_size(px(11.0)))
                     .children(count(IconName::ArrowUp, ahead))
                     .children(count(IconName::ArrowDown, behind));
-                SearchableMenu::new("status-branch-menu", &self.branch_menu).trigger(
+                SearchableMenu::new("status-branch-menu", self.branch_menu.read(cx).menu()).trigger(
                     Button::new("status-branch")
                         .neutral_ghost(cx, palette.accent_text)
                         .compact()

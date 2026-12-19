@@ -5,7 +5,6 @@
 //! folder (folder mode, with the explorer and one tab per open file). Files load in the
 //! background into their document; a load whose document was closed meanwhile is dropped.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -45,7 +44,7 @@ use super::choice::{Choice, ChoiceStyle, ask};
 use super::document_icons::DocumentIcons;
 use super::explorer::{ExplorerEvent, ExplorerView};
 use super::find_files::{OpenFindInFiles, OpenReplaceInFiles};
-use super::git::{GitModel, MenuContext, new_branch_menu};
+use super::git::GitModel;
 use telaio_editor::VimCommand;
 use telaio_editor::views::editor::{EditorEvent, EditorView};
 
@@ -217,9 +216,7 @@ pub struct AppView {
     pub(crate) git: Entity<GitModel>,
     /// The comparer's split (the left side's share of the width), remembered while ted runs
     /// The branch menu of the status bar.
-    pub(crate) branch_menu: Entity<telaio_ui::components::SearchableMenuState>,
-    /// What the branch menu's submenus and create row need to know, updated on every rebuild.
-    pub(crate) branch_menu_context: Rc<RefCell<MenuContext>>,
+    pub(crate) branch_menu: Entity<telaio_git_ui::BranchMenu>,
     /// The Find in files window, made the first time it opens, and whether it shows.
     pub(crate) find_files: Option<(Entity<super::find_files::FindFilesView>, Subscription)>,
     pub(crate) find_files_open: bool,
@@ -283,8 +280,15 @@ impl AppView {
             view.switcher_event(event, window, cx)
         })
         .detach();
-        let branch_menu_context = Rc::new(RefCell::new(MenuContext::default()));
-        let branch_menu = new_branch_menu(Rc::clone(&branch_menu_context), window, cx);
+        let branch_menu = {
+            let (git, host) = (git.clone(), git_host.clone());
+            let shortcuts = telaio_git_ui::BranchMenuShortcuts {
+                pull: Some(crate::actions::hints::PULL.into()),
+                push: Some(crate::actions::hints::PUSH.into()),
+                new_branch: Some(crate::actions::hints::NEW_BRANCH.into()),
+            };
+            cx.new(|cx| telaio_git_ui::BranchMenu::new(git, host, shortcuts, window, cx))
+        };
         let language_menu = super::language_menu::new_language_menu(window, cx);
         let mut view = Self {
             settings,
@@ -317,7 +321,6 @@ impl AppView {
             welcome_scroll: ScrollHandle::new(),
             git,
             branch_menu,
-            branch_menu_context,
             language_menu,
             find_files: None,
             find_files_open: false,
