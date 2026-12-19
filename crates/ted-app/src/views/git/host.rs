@@ -281,7 +281,8 @@ impl GitHost for TedGitHost {
     }
 
     /// The explorer's icon for the file's type (#142).
-    fn file_icon(&self, name: &str, cx: &App) -> AnyElement {
+    fn file_icon(&self, path: &str, cx: &App) -> AnyElement {
+        let name = path.rsplit('/').next().unwrap_or(path);
         let (icon, color) = file_icon(file_kind(name), &cx.palette());
         Icon::new(icon)
             .size(px(ICON_SIZE))
