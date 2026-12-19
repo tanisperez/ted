@@ -103,6 +103,33 @@ impl AppView {
         }
     }
 
+    /// Makes the Git page of the Settings modal, when it opens.
+    pub(crate) fn create_git_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let git = self.git.clone();
+        let page = cx.new(|cx| telaio_git_ui::GitSettings::new(git, "ted", window, cx));
+        cx.subscribe_in(&page, window, |view, _, event, window, cx| match event {
+            telaio_git_ui::GitSettingsEvent::Changed(config) => {
+                let settings = &mut view.settings;
+                settings.git_executable = match &config.executable {
+                    Executable::Auto => None,
+                    Executable::Path(path) => Some(path.clone()),
+                };
+                settings.git_fetch_automatically = config.fetch_automatically;
+                settings.git_confirm_push = config.confirm_push;
+                settings.git_confirm_discard = config.confirm_discard;
+                settings.git_commit_action = if config.enter_pushes {
+                    GitCommitAction::CommitAndPush
+                } else {
+                    GitCommitAction::Commit
+                };
+                view.apply_settings(window, cx);
+            }
+            telaio_git_ui::GitSettingsEvent::Detect => view.detect_git(cx),
+        })
+        .detach();
+        self.git_settings = Some(page);
+    }
+
     /// Detects git again (at startup, when Git is turned on and when its setting changes), then
     /// discovers the open folder's repository.
     pub(crate) fn detect_git(&mut self, cx: &mut Context<Self>) {

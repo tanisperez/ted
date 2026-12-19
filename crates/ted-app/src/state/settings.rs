@@ -268,24 +268,12 @@ pub enum GitCommitAction {
 }
 
 impl GitCommitAction {
-    /// Every choice, in the order the Settings view lists them.
-    pub const ALL: [GitCommitAction; 2] = [GitCommitAction::Commit, GitCommitAction::CommitAndPush];
-
     fn parse(text: &str) -> Option<Self> {
         match text.to_ascii_lowercase().as_str() {
             "commit" => Some(GitCommitAction::Commit),
             "commit_and_push" => Some(GitCommitAction::CommitAndPush),
             _ => None,
         }
-    }
-
-    /// The label shown in the Settings view.
-    pub fn label(self) -> String {
-        match self {
-            GitCommitAction::Commit => t!("settings.git.action_commit"),
-            GitCommitAction::CommitAndPush => t!("settings.git.action_commit_and_push"),
-        }
-        .into_owned()
     }
 }
 

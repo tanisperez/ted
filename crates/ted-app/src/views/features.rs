@@ -26,7 +26,7 @@ use rust_i18n::t;
 use telaio_ui::components::{CheckState, TriCheckbox, menu_choice_item, rich_menu_width};
 
 use super::root::AppView;
-use super::settings_git::switch;
+use super::settings::switch;
 use gpui_kit::component::input::InputState;
 
 use crate::state::features::{DefinitionLanguage, Feature, Features, Resolution};

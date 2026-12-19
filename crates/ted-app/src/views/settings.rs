@@ -37,7 +37,6 @@ use super::document_icons;
 use super::features::features_sections;
 use super::logo::logo;
 use super::root::AppView;
-use super::settings_git::{git_sections, switch};
 use crate::state::features::Feature;
 use telaio_editor::views::editor::EditorDisplay;
 use telaio_editor::{CursorShape, OccurrenceColor};
@@ -98,7 +97,7 @@ impl AppView {
         )
         .detach();
         self.occurrences_input = Some(input);
-        self.create_git_select(window, cx);
+        self.create_git_settings(window, cx);
         if self.feature_on(Feature::Format) {
             self.create_format_inputs(window, cx);
         }
@@ -214,25 +213,15 @@ impl AppView {
             highlight_max_size_mb: kept.1,
             ..defaults
         };
-        // Back to the system's git: detect it again.
-        if git_executable.is_some() {
-            if let Some((select, _)) = &self.git_select {
-                telaio_ui::components::set_options(
-                    select,
-                    vec![telaio_ui::components::SelectOption::new(
-                        "",
-                        t!("settings.git.auto"),
-                    )],
-                    false,
-                    window,
-                    cx,
-                );
-                telaio_ui::components::pick(select, "", window, cx);
-            }
-            self.detect_git(cx);
-        }
         apply_language(self.settings.language);
         self.apply_settings(window, cx);
+        if let Some(page) = &self.git_settings {
+            page.update(cx, |page, cx| page.refresh(window, cx));
+        }
+        // Back to the system's git: detect it again.
+        if git_executable.is_some() {
+            self.detect_git(cx);
+        }
         self.apply_feature_changes(&features, window, cx);
     }
 
@@ -388,13 +377,11 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             }
             sections
         }
-        SettingsCategory::Git => git_sections(
-            weak.clone(),
-            &palette,
-            &settings,
-            &view.git.read(cx).state.availability.clone(),
-            view.git_select.as_ref().map(|(select, _)| select),
-        ),
+        SettingsCategory::Git => view
+            .git_settings
+            .as_ref()
+            .map(|page| telaio_git_ui::GitSettings::sections(page, cx))
+            .unwrap_or_default(),
         SettingsCategory::About => {
             let mut rows = vec![
                 about_header(&palette, &mono_font),
@@ -1146,4 +1133,21 @@ fn format_size(value: f32) -> String {
     } else {
         format!("{number} px")
     }
+}
+
+/// A switch in its halo.
+pub(crate) fn switch(
+    id: &'static str,
+    checked: bool,
+    palette: &Palette,
+    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    switch_halo(
+        SharedString::from(format!("{id}-halo")),
+        Switch::new(id)
+            .checked(checked)
+            .on_click(move |checked, window, cx| on_change(*checked, window, cx)),
+        palette,
+    )
+    .into_any_element()
 }

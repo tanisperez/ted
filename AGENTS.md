@@ -160,8 +160,8 @@ ted-app ──> ted-workspace ──> telaio-text
   executor, through telaio-git-ui's `GitModel`, an entity with the state and every git command,
   which `AppView` gives the folder and the settings and follows by its `GitEvent`s
   (`views/git/host.rs`, with `TedGitHost`, ted's answers to the Git views). The commit panel,
-  the comparer, the history and the branch menu are telaio-git-ui's too (`GitPanel`,
-  `DiffView`, `HistoryView`, `BranchMenu`, telaio #78 and #79). The gutter marks live in
+  the comparer, the history, the branch menu and the Git settings page are telaio-git-ui's too (`GitPanel`,
+  `DiffView`, `HistoryView`, `BranchMenu`, `GitSettings`, telaio #78 to #80). The gutter marks live in
   `views/git/` and their plain state in telaio's `telaio-git-ui`
   (the panel's rows, the selection, sync, branches and gutter marks, moved there for Postino,
   telaio #77). UI state that can be
