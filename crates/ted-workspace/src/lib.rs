@@ -8,7 +8,6 @@ mod entries;
 mod find_files;
 mod index;
 mod list;
-mod load;
 mod mime_icons;
 mod moving;
 mod paths;
@@ -26,9 +25,9 @@ pub use find_files::{
 };
 pub use index::{FileIndex, index_files};
 pub use list::{DirEntry, EntryKind, ExplorerFilter, ListError, list_dir, natural_cmp};
-pub use load::{FileContent, LoadError, LoadedFile, load_file, load_head};
 pub use mime_icons::{MimeIconsSync, XdgDirs, sync_mime_icons};
 pub use moving::{MoveError, move_into, move_target, pointless_move};
 pub use paths::plain_path;
 pub use save::{SaveError, modified_time, save_file};
+pub use telaio_text::{FileContent, LoadError, LoadedFile, load_file, load_head};
 pub use watch::{FolderWatcher, WatchError};

@@ -67,15 +67,6 @@ actions!(
         CycleMarkdownView,
         /// Opens the preview of a Markdown document in a tab of its own.
         OpenMarkdownPreview,
-        /// Goes to the next block of changes of the diff tab (`F7`), or past the last one, pressed
-        /// twice, to the next changed file.
-        NextDiffChange,
-        /// Goes to the previous block of changes of the diff tab (`Shift+F7`).
-        PreviousDiffChange,
-        /// Opens the file of the diff tab at its current change (`F4`).
-        OpenDiffFile,
-        /// Checks or unchecks the current block of the diff tab for the next commit (`Space`).
-        ToggleDiffCheck,
         /// Opens the context menu of the active tab from the keyboard (`Shift+F10`, the menu key),
         /// as a right click would (Postino #232).
         OpenContextMenu,
@@ -130,12 +121,7 @@ pub mod hints {
 
 /// Registers the app wide key bindings. `None` as the context: anywhere in the window.
 pub fn bind_keys(cx: &mut App) {
-    // The diff tab's keys, only while it has the focus (Postino #224).
     cx.bind_keys([
-        KeyBinding::new("f7", NextDiffChange, Some("GitDiff")),
-        KeyBinding::new("shift-f7", PreviousDiffChange, Some("GitDiff")),
-        KeyBinding::new("f4", OpenDiffFile, Some("GitDiff")),
-        KeyBinding::new("space", ToggleDiffCheck, Some("GitDiff && !Editor")),
         // gpui names the menu key `menu` on Linux and Windows; Macs have none.
         KeyBinding::new("shift-f10", OpenContextMenu, None),
         KeyBinding::new("menu", OpenContextMenu, None),

@@ -5,8 +5,8 @@ use gpui_kit::*;
 
 use std::collections::HashSet;
 
-use crate::state::git_diff::neighbour;
 use crate::state::launch::Target;
+use telaio_git_ui::layout::neighbour;
 use telaio_git_ui::state::{ChangeRowKind, change_rows};
 
 use super::super::root::DocumentView;
@@ -52,9 +52,8 @@ impl AppView {
             });
             return;
         }
-        let app = cx.weak_entity();
-        let git = self.git.downgrade();
-        let diff = cx.new(|cx| DiffView::new(repo, repo_path, path, letter, app, git, cx));
+        let (host, git) = (self.git_host.clone(), self.git.downgrade());
+        let diff = cx.new(|cx| DiffView::new(repo, repo_path, path, letter, host, git, cx));
         let title = diff.read(cx).title();
         self.open_document_view(DocumentView::Diff(diff), Some(title), window, cx);
     }
@@ -96,9 +95,8 @@ impl AppView {
             });
             return;
         }
-        let app = cx.weak_entity();
-        let git = self.git.downgrade();
-        let diff = cx.new(|cx| DiffView::for_commit(repo, oid, repo_path, letter, app, git, cx));
+        let (host, git) = (self.git_host.clone(), self.git.downgrade());
+        let diff = cx.new(|cx| DiffView::for_commit(repo, oid, repo_path, letter, host, git, cx));
         let title = diff.read(cx).title();
         self.open_document_view(DocumentView::Diff(diff), Some(title), window, cx);
     }
@@ -122,10 +120,9 @@ impl AppView {
             cx.notify();
             return;
         }
-        let app = cx.weak_entity();
         let layout = self.history_layout;
-        let git = self.git.downgrade();
-        let history = cx.new(|cx| HistoryView::new(repo, head, app, git, layout, window, cx));
+        let (host, git) = (self.git_host.clone(), self.git.downgrade());
+        let history = cx.new(|cx| HistoryView::new(repo, head, host, git, layout, window, cx));
         self.open_document_view(
             DocumentView::History(history),
             Some(HistoryView::title()),

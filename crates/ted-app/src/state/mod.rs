@@ -1,7 +1,6 @@
 //! UI state and logic in plain Rust, outside the gpui views, so it is unit tested without a window
 //! or a GPU.
 
-pub mod commit_message;
 pub mod config;
 pub mod definitions;
 pub mod editorconfig;
@@ -10,7 +9,6 @@ pub mod features;
 pub mod file_icon;
 pub mod find_files;
 pub mod format;
-pub mod git_diff;
 pub mod language_picker;
 pub mod languages;
 pub mod launch;

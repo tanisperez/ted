@@ -8,7 +8,9 @@ use std::rc::Rc;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use telaio_editor::{EditorState, EditorView};
 use telaio_git::Executable;
+use telaio_git_ui::HistoryLayout;
 
 use crate::state::features::Feature;
 use crate::state::launch::Target;
@@ -35,6 +37,8 @@ pub(crate) fn git_config(settings: &Settings) -> GitConfig {
         confirm_push: settings.git_confirm_push,
         confirm_discard: settings.git_confirm_discard,
         enter_pushes: settings.git_commit_action == GitCommitAction::CommitAndPush,
+        diff_side_by_side: settings.git_diff_side_by_side,
+        highlight_max_bytes: settings.highlight_max_bytes(),
         auto_stash_prefix: AUTO_STASH_PREFIX,
     }
 }
@@ -49,7 +53,7 @@ impl AppView {
         config: GitConfig,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Entity<GitModel>, Entity<GitPanel>) {
+    ) -> (Entity<GitModel>, Entity<GitPanel>, Rc<dyn GitHost>) {
         let git = cx.new(|cx| GitModel::new(config, window, cx));
         cx.observe(&git, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&git, window, |view, _, event, window, cx| {
@@ -57,8 +61,8 @@ impl AppView {
         })
         .detach();
         let host: Rc<dyn GitHost> = Rc::new(TedGitHost(cx.weak_entity()));
-        let panel = cx.new(|cx| GitPanel::new(git.clone(), host, cx));
-        (git, panel)
+        let panel = cx.new(|cx| GitPanel::new(git.clone(), host.clone(), cx));
+        (git, panel, host)
     }
 
     fn git_event(&mut self, event: GitEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -169,6 +173,61 @@ impl GitHost for TedGitHost {
         let _ = self
             .0
             .update(cx, |view, cx| view.open_git_history(window, cx));
+    }
+
+    fn open_commit_diff(
+        &self,
+        oid: String,
+        repo_path: String,
+        letter: char,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let _ = self.0.update(cx, |view, cx| {
+            view.open_commit_diff(oid, repo_path, letter, window, cx)
+        });
+    }
+
+    fn open_neighbour_diff(
+        &self,
+        repo_path: &str,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let _ = self.0.update(cx, |view, cx| {
+            view.open_neighbour_diff(repo_path, forward, window, cx)
+        });
+    }
+
+    fn open_file_at(&self, path: &str, line: Option<usize>, window: &mut Window, cx: &mut App) {
+        let _ = self.0.update(cx, |view, cx| {
+            view.open_changed_file_at(path, line, window, cx)
+        });
+    }
+
+    fn set_diff_side_by_side(&self, on: bool, window: &mut Window, cx: &mut App) {
+        let _ = self.0.update(cx, |view, cx| {
+            view.change(window, cx, |settings| settings.git_diff_side_by_side = on)
+        });
+    }
+
+    fn save_editor(&self, editor: Entity<EditorView>, window: &mut Window, cx: &mut App) {
+        let _ = self.0.update(cx, |view, cx| {
+            view.save_editor(editor, window, cx).detach();
+        });
+    }
+
+    /// ted's editor: its menu and display settings.
+    fn new_editor(&self, state: EditorState, cx: &mut Context<EditorView>) -> EditorView {
+        super::super::root::new_editor(state, cx)
+    }
+
+    /// Kept for the next history tab and, off the main thread, for the next run.
+    fn history_layout_changed(&self, layout: HistoryLayout, cx: &mut App) {
+        let _ = self.0.update(cx, |view, _| view.history_layout = layout);
+        cx.background_spawn(async move { crate::state::window::save_history(layout) })
+            .detach();
     }
 
     fn open_settings(&self, window: &mut Window, cx: &mut App) {

@@ -143,7 +143,8 @@ ted-app ──> ted-workspace ──> telaio-text
   Go to line). ted gives every editor its menu (`views/root.rs`, `new_editor`), its display
   settings (`EditorDisplay` global) and the git gutter marks. A change to the editor goes to
   telaio, never to a local copy.
-- `ted-workspace`: filesystem access. Reads files in the background, lists one folder at a time
+- `ted-workspace`: filesystem access. Reads files in the background (with telaio-text's
+  `load_file`, re-exported), lists one folder at a time
   (lazily, honoring `.gitignore` and the exclude patterns), watches for changes, saves
   atomically (write a temporary file, then rename), and the disk side of Find in files (file
   masks, reading files as text, replacing on disk). No gpui.
@@ -158,9 +159,10 @@ ted-app ──> ted-workspace ──> telaio-text
   telaio's `telaio-git` (it runs the `git` executable, never a library), always on the background
   executor, through telaio-git-ui's `GitModel`, an entity with the state and every git command,
   which `AppView` gives the folder and the settings and follows by its `GitEvent`s
-  (`views/git/host.rs`, with `TedGitHost`, ted's answers to the panel). The commit panel is
-  telaio-git-ui's `GitPanel` too (telaio #79). The comparer, the history, the branch menu and the
-  gutter marks live in `views/git/` and their plain state in telaio's `telaio-git-ui`
+  (`views/git/host.rs`, with `TedGitHost`, ted's answers to the Git views). The commit panel,
+  the comparer and the history are telaio-git-ui's too (`GitPanel`, `DiffView`, `HistoryView`,
+  telaio #78 and #79). The branch menu and the gutter marks live in `views/git/` and their
+  plain state in telaio's `telaio-git-ui`
   (the panel's rows, the selection, sync, branches and gutter marks, moved there for Postino,
   telaio #77). UI state that can be
   tested without a window lives in plain Rust under `ted-app/src/state`, as in Postino.

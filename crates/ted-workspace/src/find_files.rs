@@ -13,8 +13,8 @@ use std::path::Path;
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use telaio_text::{Buffer, SearchQuery};
 
-use crate::load::{FileContent, load_file};
 use crate::save::{SaveError, save_file};
+use telaio_text::{FileContent, load_file};
 
 /// Files bigger than this are not searched.
 pub const MAX_SEARCHED_FILE: u64 = 50 * 1024 * 1024;

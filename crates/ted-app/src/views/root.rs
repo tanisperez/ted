@@ -179,6 +179,8 @@ pub struct AppView {
     /// The scroll of the Git panel's rows.
     /// The Git panel, shown in place of the explorer.
     pub(crate) git_panel: Entity<super::git::GitPanel>,
+    /// ted's answers to the Git views (`TedGitHost`).
+    pub(crate) git_host: std::rc::Rc<dyn super::git::GitHost>,
     /// The explorer panel's width, changed by dragging its edge.
     explorer_width: f32,
     /// Where Find in files was left in an earlier session (#186), given to it when it is first
@@ -214,8 +216,6 @@ pub struct AppView {
     /// commands in flight.
     pub(crate) git: Entity<GitModel>,
     /// The comparer's split (the left side's share of the width), remembered while ted runs
-    /// (#151).
-    pub(crate) diff_split: Option<f32>,
     /// The branch menu of the status bar.
     pub(crate) branch_menu: Entity<telaio_ui::components::SearchableMenuState>,
     /// What the branch menu's submenus and create row need to know, updated on every rebuild.
@@ -276,7 +276,8 @@ impl AppView {
                     .update(cx, |git, cx| git.window_activated(window, cx));
             }
         });
-        let (git, git_panel) = Self::new_git_model(super::git::git_config(&settings), window, cx);
+        let (git, git_panel, git_host) =
+            Self::new_git_model(super::git::git_config(&settings), window, cx);
         let switcher = cx.new(|cx| WorkspaceSwitcherState::new(window, cx));
         cx.subscribe_in(&switcher, window, |view, _, event, window, cx| {
             view.switcher_event(event, window, cx)
@@ -298,6 +299,7 @@ impl AppView {
             explorer_visible: true,
             side_panel: SidePanel::default(),
             git_panel,
+            git_host,
             explorer_width: EXPLORER_WIDTH,
             find_files_geometry: None,
             history_layout: Default::default(),
@@ -314,7 +316,6 @@ impl AppView {
             git_select: None,
             welcome_scroll: ScrollHandle::new(),
             git,
-            diff_split: None,
             branch_menu,
             branch_menu_context,
             language_menu,

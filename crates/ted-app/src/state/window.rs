@@ -32,35 +32,8 @@ pub struct WindowState {
     pub history: Option<HistoryLayout>,
 }
 
-/// The history tab as it was left (#197), in logical pixels but for the log's share of the
-/// height.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct HistoryLayout {
-    /// The share of the height the log takes, over the message, the files and the diff.
-    pub log_share: f32,
-    /// The width of the message and the files, left of the diff.
-    pub files_width: f32,
-    /// The height of the commit's message, over its files.
-    pub message_height: f32,
-    /// The widths of the log's Author, Date and Id columns.
-    pub author_width: f32,
-    pub date_width: f32,
-    pub id_width: f32,
-}
-
-impl Default for HistoryLayout {
-    fn default() -> Self {
-        HistoryLayout {
-            log_share: 0.45,
-            files_width: 320.0,
-            message_height: 150.0,
-            author_width: 150.0,
-            date_width: 110.0,
-            id_width: 76.0,
-        }
-    }
-}
+/// The history tab as it was left (#197), kept with the window.
+pub use telaio_git_ui::HistoryLayout;
 
 /// The Find in files window as it was left (#186), in logical pixels inside the app's window.
 /// `None` in a field is its own place or size, as after a double click on its header or edge.
