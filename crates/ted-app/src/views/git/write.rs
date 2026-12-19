@@ -1,6 +1,7 @@
-//! The git commands that change the repository (stage, unstage, discard, init). They run one at
-//! a time on the background executor, and the status is read again when each one ends. A failure
-//! shows git's own message in a notification.
+//! The git commands that change the repository (discard, revert a block, init) on [`GitModel`]:
+//! they run one at a time on the background executor, and the status is read again when each one
+//! ends. A failure shows git's own message in a notification. Then `AppView`'s side: opening the
+//! diff and history tabs.
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
@@ -16,69 +17,70 @@ use crate::state::launch::Target;
 use telaio_git_ui::state::{ChangeRowKind, RepoState, change_rows};
 
 use super::super::root::DocumentView;
-use super::{DiffView, HistoryView};
+use super::{DiffView, GitEvent, GitModel, HistoryView};
 
 use super::super::root::AppView;
 
-impl AppView {
+impl GitModel {
     /// Runs `write` on the background executor after the write in flight, if any, then reads the
-    /// status again.
-    pub(crate) fn run_git_write(
+    /// status again. A failure shows git's own message in a notification.
+    pub(crate) fn run_write(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
         write: impl FnOnce() -> Result<(), GitError> + Send + 'static,
     ) {
-        let previous = self.git_tasks.write.take();
-        self.git_tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
+        let previous = self.tasks.write.take();
+        self.tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
             if let Some(previous) = previous {
                 previous.await;
             }
             let result = cx.background_spawn(async move { write() }).await;
-            let _ = this.update_in(cx, |view, window, cx| {
+            let _ = this.update_in(cx, |model, window, cx| {
                 if let Err(error) = result {
-                    view.show_git_error(&error.to_string(), window, cx);
+                    show_error(&error.to_string(), window, cx);
                 }
-                view.refresh_git_status_after_write(cx);
+                model.refresh_status_after_write(cx);
                 // A discard or a revert rewrote files that may be open in other tabs.
-                view.check_disk_all(window, cx);
+                cx.emit(GitEvent::FilesWritten);
                 cx.notify();
             });
         }));
     }
 
-    /// Shows a failed git command: its own message, verbatim, in a notification.
-    pub(crate) fn show_git_error(&self, message: &str, window: &mut Window, cx: &mut App) {
-        log::warn!("git command failed: {message}");
-        window.push_notification(
-            Notification::error(message.to_string()).title(t!("git.error.title").into_owned()),
-            cx,
-        );
-    }
-
-    /// Runs `git init` in the open folder, then discovers the new repository.
-    pub(crate) fn init_git_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(git), Some(Target::Folder(root))) =
-            (self.git.availability.git().cloned(), self.target.clone())
+    /// Runs `git init` in the folder, then discovers the new repository.
+    pub(crate) fn init_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(git), Some(root)) = (self.state.availability.git().cloned(), self.folder.clone())
         else {
             return;
         };
-        if !matches!(self.git.repo, RepoState::NotARepo) {
+        if !matches!(self.state.repo, RepoState::NotARepo) {
             return;
         }
-        self.git_tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
+        self.tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
             let result = cx.background_spawn(async move { git.init(&root) }).await;
-            let _ = this.update_in(cx, |view, window, cx| {
+            let _ = this.update_in(cx, |model, window, cx| {
                 match result {
                     Ok(()) => log::info!("initialized a git repository in the folder"),
-                    Err(error) => view.show_git_error(&error.to_string(), window, cx),
+                    Err(error) => show_error(&error.to_string(), window, cx),
                 }
-                view.discover_git_repo(cx);
+                model.discover(cx);
                 cx.notify();
             });
         }));
     }
+}
 
+/// Shows a failed git command: its own message, verbatim, in a notification.
+pub(crate) fn show_error(message: &str, window: &mut Window, cx: &mut App) {
+    log::warn!("git command failed: {message}");
+    window.push_notification(
+        Notification::error(message.to_string()).title(t!("git.error.title").into_owned()),
+        cx,
+    );
+}
+
+impl AppView {
     /// Shows the diff of a changed file in the diff tab, opening it or reusing it.
     pub(crate) fn open_git_diff(
         &mut self,
@@ -88,7 +90,7 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.git.read(cx).state.repo().cloned() else {
             return;
         };
         if let Some(index) = self
@@ -117,7 +119,8 @@ impl AppView {
             return;
         }
         let app = cx.weak_entity();
-        let diff = cx.new(|cx| DiffView::new(repo, repo_path, path, letter, app, cx));
+        let git = self.git.downgrade();
+        let diff = cx.new(|cx| DiffView::new(repo, repo_path, path, letter, app, git, cx));
         let title = diff.read(cx).title();
         self.open_document_view(DocumentView::Diff(diff), Some(title), window, cx);
     }
@@ -132,7 +135,7 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.git.read(cx).state.repo().cloned() else {
             return;
         };
         if let Some(index) = self
@@ -160,17 +163,24 @@ impl AppView {
             return;
         }
         let app = cx.weak_entity();
-        let diff = cx.new(|cx| DiffView::for_commit(repo, oid, repo_path, letter, app, false, cx));
+        let git = self.git.downgrade();
+        let diff =
+            cx.new(|cx| DiffView::for_commit(repo, oid, repo_path, letter, app, git, false, cx));
         let title = diff.read(cx).title();
         self.open_document_view(DocumentView::Diff(diff), Some(title), window, cx);
     }
 
     /// Shows the history tab, opening it when needed.
     pub(crate) fn open_git_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((repo, status)) = self.git.status() else {
+        let Some((repo, head)) = self
+            .git
+            .read(cx)
+            .state
+            .status()
+            .map(|(repo, status)| (repo.clone(), status.head_oid.clone()))
+        else {
             return;
         };
-        let (repo, head) = (repo.clone(), status.head_oid.clone());
         if let Some(index) = self
             .documents
             .position(|document| matches!(document.view, DocumentView::History(_)))
@@ -181,7 +191,8 @@ impl AppView {
         }
         let app = cx.weak_entity();
         let layout = self.history_layout;
-        let history = cx.new(|cx| HistoryView::new(repo, head, app, layout, window, cx));
+        let git = self.git.downgrade();
+        let history = cx.new(|cx| HistoryView::new(repo, head, app, git, layout, window, cx));
         self.open_document_view(
             DocumentView::History(history),
             Some(HistoryView::title()),
@@ -194,6 +205,8 @@ impl AppView {
     pub(crate) fn update_git_history(&mut self, cx: &mut Context<Self>) {
         let head = self
             .git
+            .read(cx)
+            .state
             .status()
             .and_then(|(_, status)| status.head_oid.clone());
         for document in self.documents.items() {
@@ -256,15 +269,16 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((repo, status)) = self.git.status() else {
+        let git = &self.git.read(cx).state;
+        let Some((repo, status)) = git.status() else {
             return;
         };
         let files: Vec<(String, String, char)> = change_rows(
             status,
             repo.prefix(),
             &HashSet::new(),
-            self.git.flat,
-            &self.git.selection,
+            git.flat,
+            &git.selection,
         )
         .into_iter()
         .filter_map(|row| match row.kind {
@@ -297,6 +311,8 @@ impl AppView {
         // stays in the diff for F7 to go on.
         if let Some(index) = self
             .git
+            .read(cx)
+            .state
             .rows
             .iter()
             .position(|row| row.repo_paths.first() == Some(&repo_path))

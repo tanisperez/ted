@@ -169,7 +169,16 @@ fn create_row(context: &MenuContext, query: &str) -> Option<MenuRow> {
 impl AppView {
     /// Rebuilds the menu's rows and actions from the branches read last.
     pub(crate) fn rebuild_branch_menu(&mut self, cx: &mut Context<Self>) {
-        let Some(list) = self.git.branches.clone() else {
+        let (list, current, upstream_status) = {
+            let git = &self.git.read(cx).state;
+            (
+                git.branches.clone(),
+                git.branch_label(),
+                git.status()
+                    .map(|(_, status)| (status.upstream.clone(), status.ahead, status.behind)),
+            )
+        };
+        let Some(list) = list else {
             return;
         };
         let palette = cx.palette();
@@ -179,7 +188,7 @@ impl AppView {
         let groups = branch_groups(&list.branches, &list.recent, now);
         {
             let mut context = self.branch_menu_context.borrow_mut();
-            context.current = self.git.branch_label().unwrap_or_default();
+            context.current = current.clone().unwrap_or_default();
             context.locals = local_names(&list.branches)
                 .into_iter()
                 .map(str::to_string)
@@ -221,10 +230,9 @@ impl AppView {
             .iter()
             .map(|group| MenuGroup::new(group.kind.label(), group.rows.iter().map(row)))
             .collect();
-        let (ahead, behind) = self
-            .git
-            .status()
-            .map_or((0, 0), |(_, status)| (status.ahead, status.behind));
+        let (ahead, behind) = upstream_status
+            .as_ref()
+            .map_or((0, 0), |(_, ahead, behind)| (*ahead, *behind));
         let mut push =
             MenuAction::new("push", t!("git.menu.push"), IconName::ArrowUp).shortcut(hints::PUSH);
         if ahead > 0 {
@@ -250,11 +258,10 @@ impl AppView {
         ];
         // The current branch heads the menu: what there is to push and pull, its upstream and
         // its last commit.
-        let header = self.git.branch_label().map(|name| {
-            let upstream = self
-                .git
-                .status()
-                .and_then(|(_, status)| status.upstream.clone());
+        let header = current.map(|name| {
+            let upstream = upstream_status
+                .as_ref()
+                .and_then(|(upstream, _, _)| upstream.clone());
             let head = list.branches.iter().find(|branch| branch.is_head);
             let mut header = MenuHeader::new(IconName::GitBranch, name);
             if upstream.is_some() {
@@ -285,16 +292,20 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let current = self.git.read(cx).state.branch_label();
         match event {
             SearchableMenuEvent::Activate(id) if id.as_ref() == CREATE_ROW => {
                 let query = self.branch_menu.read(cx).query().trim().to_string();
-                self.create_branch(query, None, window, cx);
+                self.git
+                    .update(cx, |git, cx| git.create_branch(query, None, window, cx));
             }
             SearchableMenuEvent::Activate(id) => {
                 if let Some(name) = id.strip_prefix(ROW_PREFIX)
-                    && Some(name) != self.git.branch_label().as_deref()
+                    && Some(name) != current.as_deref()
                 {
-                    self.request_checkout(CheckoutTarget::Branch(name.to_string()), window, cx);
+                    self.git.update(cx, |git, cx| {
+                        git.request_checkout(CheckoutTarget::Branch(name.to_string()), window, cx)
+                    });
                 }
             }
             SearchableMenuEvent::Secondary(query) => {
@@ -302,19 +313,27 @@ impl AppView {
                 let exists = self.branch_menu_context.borrow().locals.contains(&name);
                 if exists {
                     // The branch is already there: go to it instead of failing to create it.
-                    if Some(name.as_str()) != self.git.branch_label().as_deref() {
-                        self.request_checkout(CheckoutTarget::Branch(name), window, cx);
+                    if Some(name.as_str()) != current.as_deref() {
+                        self.git.update(cx, |git, cx| {
+                            git.request_checkout(CheckoutTarget::Branch(name), window, cx)
+                        });
                     }
                 } else if !name.is_empty() {
-                    self.create_branch(name, None, window, cx);
+                    self.git
+                        .update(cx, |git, cx| git.create_branch(name, None, window, cx));
                 }
             }
             SearchableMenuEvent::Action(id) => match id.as_ref() {
                 "history" => self.open_git_history(window, cx),
-                "new" => self.new_branch_dialog(None, String::new(), window, cx),
-                "pull" => self.pull(false, window, cx),
-                "push" => self.start_push(self.settings.git_confirm_push, window, cx),
-                "fetch" => self.fetch(false, window, cx),
+                "new" => self.git.update(cx, |git, cx| {
+                    git.new_branch_dialog(None, String::new(), window, cx)
+                }),
+                "pull" => self.git.update(cx, |git, cx| git.pull(false, window, cx)),
+                "push" => self.git.update(cx, |git, cx| {
+                    let confirm = git.config().confirm_push;
+                    git.start_push(confirm, window, cx)
+                }),
+                "fetch" => self.git.update(cx, |git, cx| git.fetch(false, window, cx)),
                 _ => {}
             },
             SearchableMenuEvent::SubmenuItem(id, index) => {
@@ -325,13 +344,21 @@ impl AppView {
                 let name = name.to_string();
                 match action {
                     SubmenuAction::Checkout => {
-                        self.request_checkout(CheckoutTarget::Branch(name), window, cx);
+                        self.git.update(cx, |git, cx| {
+                            git.request_checkout(CheckoutTarget::Branch(name), window, cx)
+                        });
                     }
                     SubmenuAction::NewBranchFrom => {
-                        self.new_branch_dialog(Some(name), String::new(), window, cx);
+                        self.git.update(cx, |git, cx| {
+                            git.new_branch_dialog(Some(name), String::new(), window, cx)
+                        });
                     }
-                    SubmenuAction::Rename => self.rename_branch_dialog(name, window, cx),
-                    SubmenuAction::Delete => self.delete_branch_dialog(name, window, cx),
+                    SubmenuAction::Rename => self
+                        .git
+                        .update(cx, |git, cx| git.rename_branch_dialog(name, window, cx)),
+                    SubmenuAction::Delete => self
+                        .git
+                        .update(cx, |git, cx| git.delete_branch_dialog(name, window, cx)),
                 }
             }
             SearchableMenuEvent::Toggle(_) | SearchableMenuEvent::Dismiss => {}

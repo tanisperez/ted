@@ -23,16 +23,16 @@ use crate::theme::PaletteExt;
 use telaio_git_ui::selection::FileChoice;
 use telaio_git_ui::sync::{GitFailure, GitOp, auto_fetch_due, can_commit};
 
-use super::super::root::AppView;
+use super::GitModel;
 
 /// How many commits the "Commit and Push" confirmation lists before "and N more".
 const LISTED_COMMITS: usize = 10;
 
-impl AppView {
+impl GitModel {
     /// Runs `work` as `op` after the write in flight, with the op in the status bar, then reads
     /// the status again. `done` gets the result on success; a failure goes to
-    /// [`Self::show_git_failure`] unless `quiet` (an automatic fetch never nags).
-    pub(super) fn run_git_op<T: Send + 'static>(
+    /// [`Self::show_failure`] unless `quiet` (an automatic fetch never nags).
+    pub(super) fn run_op<T: Send + 'static>(
         &mut self,
         op: GitOp,
         quiet: bool,
@@ -41,22 +41,22 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let previous = self.git_tasks.write.take();
-        self.git_tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
+        let previous = self.tasks.write.take();
+        self.tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
             if let Some(previous) = previous {
                 previous.await;
             }
-            let _ = this.update(cx, |view, cx| {
-                view.git.sync.running = Some(op);
+            let _ = this.update(cx, |model, cx| {
+                model.state.sync.running = Some(op);
                 cx.notify();
             });
             let result = cx.background_spawn(async move { work() }).await;
-            let _ = this.update_in(cx, |view, window, cx| {
-                view.git.sync.running = None;
+            let _ = this.update_in(cx, |model, window, cx| {
+                model.state.sync.running = None;
                 match result {
                     Ok(value) => {
-                        view.git.sync.failure = None;
-                        done(view, value, window, cx);
+                        model.state.sync.failure = None;
+                        done(model, value, window, cx);
                     }
                     Err(error) => {
                         log::warn!("git {op:?} failed: {error}");
@@ -66,12 +66,12 @@ impl AppView {
                             output: error.output(),
                         };
                         if !quiet {
-                            view.show_git_failure(failure.clone(), window, cx);
+                            model.show_failure(failure.clone(), window, cx);
                         }
-                        view.git.sync.failure = Some(failure);
+                        model.state.sync.failure = Some(failure);
                     }
                 }
-                view.refresh_git_status(cx);
+                model.refresh_status(cx);
                 cx.notify();
             });
         }));
@@ -80,22 +80,17 @@ impl AppView {
     /// Commits what the panel has checked (#151) with the commit box's message, then pushes when
     /// `push` (the push asks first, listing the commits). Ctrl+Enter and the two buttons call
     /// this. The git index plays no part (see `telaio_git::Repo::commit_selection`).
-    pub(crate) fn commit_from_box(
-        &mut self,
-        push: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some((repo, status)) = self.git.status() else {
+    pub(crate) fn commit(&mut self, push: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((repo, status)) = self.state.status() else {
             return;
         };
         let message = self.commit_input.read(cx).value().to_string();
-        let amend = self.git.commit.amend;
+        let amend = self.state.commit.amend;
         if !can_commit(
             &message,
-            self.git.commit.counts,
+            self.state.commit.counts,
             amend,
-            self.git.sync.running.is_some(),
+            self.state.sync.running.is_some(),
         ) {
             return;
         }
@@ -103,13 +98,13 @@ impl AppView {
         let chosen: Vec<(String, FileChoice)> = entries
             .iter()
             .map(|entry| {
-                let choice = self.git.selection.choice(&entry.path, entry.untracked);
+                let choice = self.state.selection.choice(&entry.path, entry.untracked);
                 (entry.path.clone(), choice)
             })
             .filter(|(_, choice)| *choice != FileChoice::Nothing)
             .collect();
         let repo = repo.clone();
-        self.run_git_op(
+        self.run_op(
             GitOp::Commit,
             false,
             move || {
@@ -125,15 +120,16 @@ impl AppView {
                     .collect::<Result<Vec<_>, GitError>>()?;
                 repo.commit_selection(&parts, &message, amend)
             },
-            move |view, (), window, cx| {
+            move |model, (), window, cx| {
                 log::info!("committed{}", if amend { " (amend)" } else { "" });
-                view.git.selection.after_commit();
-                view.commit_input
+                model.state.selection.after_commit();
+                model
+                    .commit_input
                     .update(cx, |input, cx| input.set_value("", window, cx));
-                view.git.commit.amend = false;
+                model.state.commit.amend = false;
                 if push {
-                    let confirm = view.settings.git_confirm_push;
-                    view.start_push(confirm, window, cx);
+                    let confirm = model.config.confirm_push;
+                    model.start_push(confirm, window, cx);
                 }
             },
             window,
@@ -143,14 +139,14 @@ impl AppView {
 
     /// Ticks or clears Amend. Ticking it with an empty message brings back the last commit's.
     pub(crate) fn toggle_amend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.git.commit.amend = !self.git.commit.amend;
+        self.state.commit.amend = !self.state.commit.amend;
         cx.notify();
         let empty = self.commit_input.read(cx).value().trim().is_empty();
         let Some(repo) = self
-            .git
+            .state
             .repo()
             .cloned()
-            .filter(|_| self.git.commit.amend && empty)
+            .filter(|_| self.state.commit.amend && empty)
         else {
             return;
         };
@@ -158,11 +154,12 @@ impl AppView {
             let result = cx
                 .background_spawn(async move { repo.last_commit_message() })
                 .await;
-            let _ = this.update_in(cx, |view, window, cx| match result {
+            let _ = this.update_in(cx, |model, window, cx| match result {
                 Ok(Some(message)) => {
-                    let still_empty = view.commit_input.read(cx).value().trim().is_empty();
-                    if view.git.commit.amend && still_empty {
-                        view.commit_input
+                    let still_empty = model.commit_input.read(cx).value().trim().is_empty();
+                    if model.state.commit.amend && still_empty {
+                        model
+                            .commit_input
                             .update(cx, |input, cx| input.set_value(message, window, cx));
                     }
                 }
@@ -180,7 +177,7 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.state.repo().cloned() else {
             return;
         };
         cx.spawn_in(window, async move |this, cx| {
@@ -194,7 +191,7 @@ impl AppView {
                     Ok::<_, GitError>((target, commits))
                 })
                 .await;
-            let _ = this.update_in(cx, |view, window, cx| match result {
+            let _ = this.update_in(cx, |model, window, cx| match result {
                 Ok((None, _)) => {
                     window.push_notification(
                         Notification::warning(t!("git.sync.no_remote").into_owned()),
@@ -202,9 +199,9 @@ impl AppView {
                     );
                 }
                 Ok((Some(target), commits)) if confirm => {
-                    view.confirm_push(target, commits, window, cx);
+                    model.confirm_push(target, commits, window, cx);
                 }
-                Ok((Some(target), _)) => view.push(target, window, cx),
+                Ok((Some(target), _)) => model.push(target, window, cx),
                 Err(error) => {
                     log::warn!("finding the push target failed: {error}");
                     let failure = GitFailure {
@@ -212,7 +209,7 @@ impl AppView {
                         kind: error.kind(),
                         output: error.output(),
                     };
-                    view.show_git_failure(failure, window, cx);
+                    model.show_failure(failure, window, cx);
                 }
             });
         })
@@ -250,7 +247,7 @@ impl AppView {
                 icon: None,
                 on_confirm: Rc::new(move |window, cx| {
                     let target = target.clone();
-                    let _ = weak.update(cx, |view, cx| view.push(target, window, cx));
+                    let _ = weak.update(cx, |model, cx| model.push(target, window, cx));
                 }),
             },
         );
@@ -258,11 +255,11 @@ impl AppView {
 
     /// Pushes to `target`; the first push of a branch sets its upstream.
     fn push(&mut self, target: PushTarget, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.state.repo().cloned() else {
             return;
         };
         let destination = format!("{}/{}", target.remote, target.branch);
-        self.run_git_op(
+        self.run_op(
             GitOp::Push,
             false,
             move || repo.push(&target),
@@ -281,18 +278,18 @@ impl AppView {
     /// Pulls (as git config says: merge unless `pull.rebase` is set), and pushes afterwards when
     /// `then_push` ("Pull and push" after a rejected push).
     pub(crate) fn pull(&mut self, then_push: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.state.repo().cloned() else {
             return;
         };
-        self.run_git_op(
+        self.run_op(
             GitOp::Pull,
             false,
             move || repo.pull(PullMode::FollowConfig),
-            move |view, (), window, cx| {
+            move |model, (), window, cx| {
                 log::info!("pulled");
-                view.after_head_moved(window, cx);
+                model.after_head_moved(cx);
                 if then_push {
-                    view.start_push(false, window, cx);
+                    model.start_push(false, window, cx);
                 }
             },
             window,
@@ -302,11 +299,11 @@ impl AppView {
 
     /// Fetches from the remote. `auto` is the automatic fetch: silent when it fails.
     pub(crate) fn fetch(&mut self, auto: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.state.repo().cloned() else {
             return;
         };
-        self.git.sync.last_fetch = Some(std::time::Instant::now());
-        self.run_git_op(
+        self.state.sync.last_fetch = Some(std::time::Instant::now());
+        self.run_op(
             GitOp::Fetch,
             auto,
             move || repo.fetch(),
@@ -319,17 +316,17 @@ impl AppView {
     /// The window got the focus back: read the status (other programs may have changed files),
     /// and fetch when the setting asks for it and the last fetch is at least five minutes old.
     /// An event, never a timer.
-    pub(crate) fn git_window_activated(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, status)) = self.git.status() else {
+    pub(crate) fn window_activated(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, status)) = self.state.status() else {
             return;
         };
         let has_upstream = status.upstream.is_some();
-        self.refresh_git_status(cx);
+        self.refresh_status(cx);
         if auto_fetch_due(
-            self.settings.git_fetch_automatically,
+            self.config.fetch_automatically,
             has_upstream,
-            self.git.sync.running.is_some(),
-            self.git.sync.last_fetch,
+            self.state.sync.running.is_some(),
+            self.state.sync.last_fetch,
             std::time::Instant::now(),
         ) {
             self.fetch(true, window, cx);
@@ -338,14 +335,14 @@ impl AppView {
 
     /// A notification with the failure in plain language, "Pull and push" for a rejected push,
     /// and "Show git output".
-    pub(crate) fn show_git_failure(
+    pub(crate) fn show_failure(
         &mut self,
         failure: GitFailure,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let upstream = self
-            .git
+            .state
             .status()
             .and_then(|(_, status)| status.upstream.clone());
         let title = failure.title();
@@ -384,7 +381,8 @@ impl AppView {
                             .on_click(cx.listener(
                                 move |note, _, window, cx| {
                                     note.dismiss(window, cx);
-                                    let _ = weak.update(cx, |view, cx| view.pull(true, window, cx));
+                                    let _ =
+                                        weak.update(cx, |model, cx| model.pull(true, window, cx));
                                 },
                             )),
                         )

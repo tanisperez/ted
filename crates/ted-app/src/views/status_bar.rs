@@ -87,7 +87,16 @@ impl AppView {
             Some(Target::Folder(root)) => Some(root.clone()),
             _ => None,
         };
-        let git_badge = Some(self.git.change_count()).filter(|count| *count > 0);
+        let (git_badge, branch, ahead_behind, running) = {
+            let git = &self.git.read(cx).state;
+            (
+                Some(git.change_count()).filter(|count| *count > 0),
+                git.branch_label(),
+                git.status()
+                    .map_or((0, 0), |(_, status)| (status.ahead, status.behind)),
+                git.sync.running,
+            )
+        };
         h_flex()
             .flex_none()
             .h(px(STATUS_BAR_HEIGHT))
@@ -119,11 +128,8 @@ impl AppView {
                 )
                 .child(div().w(px(1.0)).h(px(14.0)).bg(palette.border))
             })
-            .children(self.git.branch_label().map(|branch| {
-                let (ahead, behind) = self
-                    .git
-                    .status()
-                    .map_or((0, 0), |(_, status)| (status.ahead, status.behind));
+            .children(branch.map(|branch| {
+                let (ahead, behind) = ahead_behind;
                 let count = |icon, count: u32| {
                     (count > 0).then(|| {
                         h_flex()
@@ -155,7 +161,7 @@ impl AppView {
                         .child(content),
                 )
             }))
-            .children(self.git.sync.running.map(|op| {
+            .children(running.map(|op| {
                 h_flex()
                     .items_center()
                     .gap(px(6.0))

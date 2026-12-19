@@ -1,0 +1,140 @@
+//! `AppView`'s side of the Git integration: what only ted knows. It gives [`GitModel`] the open
+//! folder and the settings, and follows its [`GitEvent`]s into the explorer, the tabs, the gutters
+//! and the branch menu.
+
+use std::path::Path;
+
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+use telaio_git::Executable;
+
+use crate::state::features::Feature;
+use crate::state::launch::Target;
+use crate::state::settings::Settings;
+
+use super::super::root::{AppView, DocumentView, SidePanel};
+use super::{GitConfig, GitEvent, GitModel};
+
+/// The start of the message of the stashes ted makes itself on "Stash and check out".
+const AUTO_STASH_PREFIX: &str = "ted-auto:";
+
+/// The model's settings, from ted's.
+pub(crate) fn git_config(settings: &Settings) -> GitConfig {
+    GitConfig {
+        executable: match &settings.git_executable {
+            Some(path) => Executable::Path(path.clone()),
+            None => Executable::Auto,
+        },
+        fetch_automatically: settings.git_fetch_automatically,
+        confirm_push: settings.git_confirm_push,
+        confirm_discard: settings.git_confirm_discard,
+        auto_stash_prefix: AUTO_STASH_PREFIX,
+    }
+}
+
+impl AppView {
+    fn git_config(&self) -> GitConfig {
+        git_config(&self.settings)
+    }
+
+    /// The model of this window, following its events.
+    pub(crate) fn new_git_model(
+        config: GitConfig,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<GitModel> {
+        let git = cx.new(|cx| GitModel::new(config, window, cx));
+        cx.observe(&git, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&git, window, |view, _, event, window, cx| {
+            view.git_event(*event, window, cx)
+        })
+        .detach();
+        git
+    }
+
+    fn git_event(&mut self, event: GitEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            GitEvent::StatusChanged => {
+                self.reload_git_diff(cx);
+                self.update_git_history(cx);
+                self.update_all_gutters(cx);
+            }
+            GitEvent::MarksChanged => {
+                let marks = self.git.read(cx).state.marks.clone();
+                if let Some((explorer, _)) = &self.explorer {
+                    explorer.update(cx, |explorer, cx| explorer.set_git_marks(marks, cx));
+                }
+            }
+            GitEvent::IgnoredDirsChanged => {
+                let ignored = self.git.read(cx).state.ignored_dirs.clone();
+                if let Some((explorer, _)) = &self.explorer {
+                    explorer.update(cx, |explorer, cx| explorer.set_ignored_dirs(ignored, cx));
+                }
+            }
+            GitEvent::BranchesChanged => self.rebuild_branch_menu(cx),
+            GitEvent::HeadMoved => self.check_disk(window, cx),
+            GitEvent::FilesWritten => self.check_disk_all(window, cx),
+            GitEvent::SelectionChanged => self.update_diff_checks(cx),
+        }
+    }
+
+    /// The folder open in the explorer, `None` in file mode and while Git is off (#170).
+    fn git_folder(&self) -> Option<&Path> {
+        if !self.feature_on(Feature::Git) {
+            return None;
+        }
+        match &self.target {
+            Some(Target::Folder(root)) if self.explorer.is_some() => Some(root),
+            _ => None,
+        }
+    }
+
+    /// Detects git again (at startup, when Git is turned on and when its setting changes), then
+    /// discovers the open folder's repository.
+    pub(crate) fn detect_git(&mut self, cx: &mut Context<Self>) {
+        if !self.feature_on(Feature::Git) {
+            return;
+        }
+        let (config, folder) = (self.git_config(), self.git_folder().map(Path::to_path_buf));
+        self.git.update(cx, |git, cx| {
+            git.set_config(config);
+            git.set_folder_quietly(folder);
+            git.detect(cx);
+        });
+    }
+
+    /// The open folder changed: shows its repository.
+    pub(crate) fn discover_git_repo(&mut self, cx: &mut Context<Self>) {
+        let (config, folder) = (self.git_config(), self.git_folder().map(Path::to_path_buf));
+        self.git.update(cx, |git, cx| {
+            git.set_config(config);
+            git.set_folder(folder, cx);
+        });
+    }
+
+    /// Git was turned off (#170): forgets the repository, closes the Git panel and the diff and
+    /// history tabs.
+    pub(crate) fn drop_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.git.update(cx, |git, cx| git.clear(cx));
+        if self.side_panel == SidePanel::Git {
+            self.side_panel = SidePanel::Files;
+        }
+        let ids: Vec<u64> = self
+            .documents
+            .items()
+            .iter()
+            .filter(|document| {
+                matches!(
+                    &document.view,
+                    DocumentView::Diff(_) | DocumentView::History(_)
+                )
+            })
+            .map(|document| document.id)
+            .collect();
+        // The diff's right side can have unsaved changes: closing it asks, as its cross does.
+        for id in ids {
+            self.close_document(id, window, cx);
+        }
+        cx.notify();
+    }
+}

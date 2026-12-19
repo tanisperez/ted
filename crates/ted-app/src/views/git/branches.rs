@@ -24,11 +24,7 @@ use crate::theme::{Palette, PaletteExt};
 use telaio_git_ui::state::BranchList;
 use telaio_git_ui::sync::{GitFailure, GitOp};
 
-use super::super::root::AppView;
-
-/// The start of the message of the stashes ted makes itself on "Stash and check out", followed by
-/// the branch name. Tells them apart from the user's own stashes.
-const AUTO_STASH_PREFIX: &str = "ted-auto:";
+use super::{GitEvent, GitModel};
 
 /// What a name dialog does with the trimmed, non-empty name once it is confirmed.
 type NameSubmit = Rc<dyn Fn(String, &mut App)>;
@@ -68,13 +64,13 @@ struct CheckoutOutcome {
     restored: bool,
 }
 
-impl AppView {
+impl GitModel {
     /// Reads the branches and the recent checkouts for the branch menu.
     pub(crate) fn load_branches(&mut self, cx: &mut Context<Self>) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.state.repo().cloned() else {
             return;
         };
-        self.git_tasks.branches = Some(cx.spawn(async move |this, cx| {
+        self.tasks.branches = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
                     let branches = repo.branches()?;
@@ -82,10 +78,10 @@ impl AppView {
                     Ok::<_, GitError>(BranchList { branches, recent })
                 })
                 .await;
-            let _ = this.update(cx, |view, cx| match result {
+            let _ = this.update(cx, |model, cx| match result {
                 Ok(list) => {
-                    view.git.branches = Some(Arc::new(list));
-                    view.rebuild_branch_menu(cx);
+                    model.state.branches = Some(Arc::new(list));
+                    cx.emit(GitEvent::BranchesChanged);
                     cx.notify();
                 }
                 Err(error) => log::warn!("reading the branches failed: {error}"),
@@ -100,7 +96,7 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((_, status)) = self.git.status() else {
+        let Some((_, status)) = self.state.status() else {
             return;
         };
         if status.entries.is_empty() {
@@ -108,7 +104,7 @@ impl AppView {
             return;
         }
         let changes = status.entries.len();
-        let current = self.git.branch_label().unwrap_or_default();
+        let current = self.state.branch_label().unwrap_or_default();
         self.checkout_choice = CheckoutChoice::default();
         let weak = cx.weak_entity();
         window.open_dialog(cx, move |dialog, window, _| {
@@ -124,15 +120,15 @@ impl AppView {
                 move |_, cx| {
                     let choice = weak
                         .upgrade()
-                        .map(|view| view.read(cx).checkout_choice)
+                        .map(|model| model.read(cx).checkout_choice)
                         .unwrap_or_default();
                     let palette = cx.palette();
                     let option = |id: &'static str, value: CheckoutChoice, title, text| {
                         let weak = weak.clone();
                         checkout_option(id, choice == value, title, text, &palette).on_click(
                             move |_, _, cx| {
-                                let _ = weak.update(cx, |view, cx| {
-                                    view.checkout_choice = value;
+                                let _ = weak.update(cx, |model, cx| {
+                                    model.checkout_choice = value;
                                     cx.notify();
                                 });
                             },
@@ -147,11 +143,11 @@ impl AppView {
                                 window.close_dialog(cx);
                                 let target = target.clone();
                                 let current = current.clone();
-                                let _ = weak.update(cx, |view, cx| {
-                                    let stash_from = (view.checkout_choice
+                                let _ = weak.update(cx, |model, cx| {
+                                    let stash_from = (model.checkout_choice
                                         == CheckoutChoice::Stash)
                                         .then_some(current);
-                                    view.checkout(target, stash_from, window, cx);
+                                    model.checkout(target, stash_from, window, cx);
                                 });
                             })
                     };
@@ -207,22 +203,23 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.state.repo().cloned() else {
             return;
         };
         let clean = stash_from.is_some()
             || self
-                .git
+                .state
                 .status()
                 .is_some_and(|(_, status)| status.entries.is_empty());
         let label = target.label().to_string();
-        self.run_git_op(
+        let prefix = self.config.auto_stash_prefix;
+        self.run_op(
             GitOp::Checkout,
             false,
-            move || checkout_with_stash(&repo, &target, stash_from.as_deref(), clean),
-            move |view, outcome, window, cx| {
+            move || checkout_with_stash(&repo, prefix, &target, stash_from.as_deref(), clean),
+            move |model, outcome, window, cx| {
                 log::info!("checked out a branch");
-                view.after_head_moved(window, cx);
+                model.after_head_moved(cx);
                 if outcome.restored {
                     window.push_notification(
                         Notification::info(t!("git.checkout.restored", name = label).into_owned()),
@@ -235,10 +232,10 @@ impl AppView {
         );
     }
 
-    /// After a checkout, a pull or a branch change: the open file may have changed on disk (the
-    /// explorer follows by itself, it watches the folder), and the branches moved.
-    pub(crate) fn after_head_moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.check_disk(window, cx);
+    /// After a checkout, a pull or a branch change: the open files may have changed on disk (the
+    /// app checks them on [`GitEvent::HeadMoved`]), and the branches moved.
+    pub(crate) fn after_head_moved(&mut self, cx: &mut Context<Self>) {
+        cx.emit(GitEvent::HeadMoved);
         self.load_branches(cx);
     }
 
@@ -262,7 +259,7 @@ impl AppView {
         let submit: NameSubmit = Rc::new(move |name, cx| {
             let start = start.clone();
             with_window(cx, |window, cx| {
-                let _ = weak.update(cx, |view, cx| view.create_branch(name, start, window, cx));
+                let _ = weak.update(cx, |model, cx| model.create_branch(name, start, window, cx));
             });
         });
         open_name_dialog(
@@ -283,10 +280,10 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.state.repo().cloned() else {
             return;
         };
-        self.run_git_branch_write(window, cx, move || {
+        self.run_branch_write(window, cx, move || {
             if !repo.check_branch_name(&name)? {
                 return Err(GitError::Failed {
                     command: "git check-ref-format --branch".to_string(),
@@ -313,13 +310,11 @@ impl AppView {
         let submit: NameSubmit = Rc::new(move |new_name, cx| {
             let old = name.clone();
             with_window(cx, |window, cx| {
-                let _ = weak.update(cx, |view, cx| {
-                    let Some(repo) = view.git.repo().cloned() else {
+                let _ = weak.update(cx, |model, cx| {
+                    let Some(repo) = model.state.repo().cloned() else {
                         return;
                     };
-                    view.run_git_branch_write(window, cx, move || {
-                        repo.rename_branch(&old, &new_name)
-                    });
+                    model.run_branch_write(window, cx, move || repo.rename_branch(&old, &new_name));
                 });
             });
         });
@@ -354,7 +349,8 @@ impl AppView {
                 icon: None,
                 on_confirm: Rc::new(move |window, cx| {
                     let name = name.clone();
-                    let _ = weak.update(cx, |view, cx| view.delete_branch(name, false, window, cx));
+                    let _ =
+                        weak.update(cx, |model, cx| model.delete_branch(name, false, window, cx));
                 }),
             },
         );
@@ -367,27 +363,27 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.state.repo().cloned() else {
             return;
         };
         let deleting = name.clone();
-        let previous = self.git_tasks.write.take();
-        self.git_tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
+        let previous = self.tasks.write.take();
+        self.tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
             if let Some(previous) = previous {
                 previous.await;
             }
             let result = cx
                 .background_spawn(async move { repo.delete_branch(&deleting, force) })
                 .await;
-            let _ = this.update_in(cx, |view, window, cx| {
+            let _ = this.update_in(cx, |model, window, cx| {
                 match result {
                     Ok(()) => log::info!("deleted a branch"),
                     Err(error) if error.kind() == FailureKind::NotMerged && !force => {
-                        view.confirm_force_delete(name, window, cx);
+                        model.confirm_force_delete(name, window, cx);
                     }
                     Err(error) => {
                         log::warn!("deleting a branch failed: {error}");
-                        view.show_git_failure(
+                        model.show_failure(
                             GitFailure {
                                 op: GitOp::Branch,
                                 kind: error.kind(),
@@ -398,7 +394,7 @@ impl AppView {
                         );
                     }
                 }
-                view.load_branches(cx);
+                model.load_branches(cx);
             });
         }));
     }
@@ -418,7 +414,8 @@ impl AppView {
                 icon: None,
                 on_confirm: Rc::new(move |window, cx| {
                     let name = name.clone();
-                    let _ = weak.update(cx, |view, cx| view.delete_branch(name, true, window, cx));
+                    let _ =
+                        weak.update(cx, |model, cx| model.delete_branch(name, true, window, cx));
                 }),
             },
         );
@@ -426,24 +423,24 @@ impl AppView {
 
     /// Runs a branch write (create, rename) in the queue, then reads the branches and the files
     /// again. A failure shows git's own message in a notification.
-    fn run_git_branch_write(
+    fn run_branch_write(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
         write: impl FnOnce() -> Result<(), GitError> + Send + 'static,
     ) {
-        let previous = self.git_tasks.write.take();
-        self.git_tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
+        let previous = self.tasks.write.take();
+        self.tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
             if let Some(previous) = previous {
                 previous.await;
             }
-            let _ = this.update(cx, |view, cx| {
-                view.git.sync.running = Some(GitOp::Branch);
+            let _ = this.update(cx, |model, cx| {
+                model.state.sync.running = Some(GitOp::Branch);
                 cx.notify();
             });
             let result = cx.background_spawn(async move { write() }).await;
-            let _ = this.update_in(cx, |view, window, cx| {
-                view.git.sync.running = None;
+            let _ = this.update_in(cx, |model, window, cx| {
+                model.state.sync.running = None;
                 if let Err(error) = result {
                     log::warn!("git branch command failed: {error}");
                     let failure = GitFailure {
@@ -451,10 +448,10 @@ impl AppView {
                         kind: error.kind(),
                         output: error.output(),
                     };
-                    view.show_git_failure(failure, window, cx);
+                    model.show_failure(failure, window, cx);
                 }
-                view.after_head_moved(window, cx);
-                view.refresh_git_status(cx);
+                model.after_head_moved(cx);
+                model.refresh_status(cx);
                 cx.notify();
             });
         }));
@@ -465,12 +462,13 @@ impl AppView {
 /// switch fails), then restore the target's own stash when the tree was left clean.
 fn checkout_with_stash(
     repo: &Repo,
+    prefix: &str,
     target: &CheckoutTarget,
     stash_from: Option<&str>,
     clean: bool,
 ) -> Result<CheckoutOutcome, GitError> {
     let stashed = match stash_from {
-        Some(branch) => repo.stash_push(&auto_stash_message(AUTO_STASH_PREFIX, branch))?,
+        Some(branch) => repo.stash_push(&auto_stash_message(prefix, branch))?,
         None => false,
     };
     let CheckoutTarget::Branch(name) = target;
@@ -478,9 +476,7 @@ fn checkout_with_stash(
     if let Err(error) = switched {
         if stashed {
             // Nothing moved: give the changes back where they were.
-            if let Some(index) =
-                repo.find_auto_stash(AUTO_STASH_PREFIX, stash_from.unwrap_or_default())?
-            {
+            if let Some(index) = repo.find_auto_stash(prefix, stash_from.unwrap_or_default())? {
                 repo.stash_pop(index)?;
             }
         }
@@ -490,7 +486,7 @@ fn checkout_with_stash(
     if clean {
         // A remote name checks out its local branch, whose stash is under the local name.
         let local = local_name(repo, name);
-        if let Some(index) = repo.find_auto_stash(AUTO_STASH_PREFIX, &local)? {
+        if let Some(index) = repo.find_auto_stash(prefix, &local)? {
             repo.stash_pop(index)?;
             restored = true;
         }

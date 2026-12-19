@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::*;
 use gpui_kit::prelude::*;
@@ -40,13 +40,12 @@ use crate::theme::PaletteExt;
 use crate::theme::metrics::{EXPLORER_WIDTH, EXPLORER_WIDTH_MAX, EXPLORER_WIDTH_MIN};
 use telaio_editor::state::editor::{EditorState, estimate_lines};
 use telaio_editor::state::syntax::Syntax;
-use telaio_git_ui::state::GitState;
 
 use super::choice::{Choice, ChoiceStyle, ask};
 use super::document_icons::DocumentIcons;
 use super::explorer::{ExplorerEvent, ExplorerView};
 use super::find_files::{OpenFindInFiles, OpenReplaceInFiles};
-use super::git::{CheckoutChoice, GitTasks, MenuContext, new_branch_menu};
+use super::git::{GitModel, MenuContext, new_branch_menu};
 use telaio_editor::VimCommand;
 use telaio_editor::views::editor::{EditorEvent, EditorView};
 
@@ -210,15 +209,12 @@ pub struct AppView {
     pub(crate) git_select: Option<(telaio_ui::components::SelectHandle, Subscription)>,
     /// The scroll of the empty state, for its scrollbar.
     pub(crate) welcome_scroll: ScrollHandle,
-    /// Git: availability, the folder's repository and its status, read by render.
-    pub(crate) git: GitState,
+    /// Git: availability, the folder's repository and its status, the commit box and the
+    /// commands in flight.
+    pub(crate) git: Entity<GitModel>,
     /// The comparer's split (the left side's share of the width), remembered while ted runs
     /// (#151).
     pub(crate) diff_split: Option<f32>,
-    /// The git work in flight.
-    pub(crate) git_tasks: GitTasks,
-    /// The Git panel's commit message.
-    pub(crate) commit_input: Entity<TextareaState>,
     /// The branch menu of the status bar.
     pub(crate) branch_menu: Entity<telaio_ui::components::SearchableMenuState>,
     /// What the branch menu's submenus and create row need to know, updated on every rebuild.
@@ -246,8 +242,6 @@ pub struct AppView {
     pub(crate) usages_popup: Option<super::usages::UsagesPopup>,
     /// The language menu of the status bar.
     pub(crate) language_menu: Entity<super::language_menu::LanguageMenu>,
-    /// The choice of the checkout dialog while it is open.
-    pub(crate) checkout_choice: CheckoutChoice,
     /// ted's icon on the files it opens by default (Linux).
     pub(crate) document_icons: DocumentIcons,
     /// The files of the open folder, for the global search: the last listing.
@@ -277,21 +271,11 @@ impl AppView {
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.check_disk(window, cx);
-                this.git_window_activated(window, cx);
+                this.git
+                    .update(cx, |git, cx| git.window_activated(window, cx));
             }
         });
-        let commit_input = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder(t!("git.commit.placeholder"))
-                .auto_grow(3, 10)
-        });
-        // The commit buttons are enabled by the message, so its edits repaint the panel.
-        cx.subscribe(&commit_input, |_, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        })
-        .detach();
+        let git = Self::new_git_model(super::git::git_config(&settings), window, cx);
         let switcher = cx.new(|cx| WorkspaceSwitcherState::new(window, cx));
         cx.subscribe_in(&switcher, window, |view, _, event, window, cx| {
             view.switcher_event(event, window, cx)
@@ -328,10 +312,8 @@ impl AppView {
             occurrences_input: None,
             git_select: None,
             welcome_scroll: ScrollHandle::new(),
-            git: GitState::default(),
+            git,
             diff_split: None,
-            git_tasks: GitTasks::default(),
-            commit_input,
             branch_menu,
             branch_menu_context,
             language_menu,
@@ -345,7 +327,6 @@ impl AppView {
             external_drag: None,
             update: Default::default(),
             update_env: crate::state::update::UpdateEnv::detect(),
-            checkout_choice: CheckoutChoice::default(),
             document_icons: DocumentIcons::default(),
             file_index: None,
             indexing: None,
@@ -406,7 +387,7 @@ impl AppView {
             self.explorer_visible = true;
             self.side_panel = panel;
             if panel == SidePanel::Git {
-                self.refresh_git_status(cx);
+                self.git.update(cx, |git, cx| git.refresh_status(cx));
             }
         }
         cx.notify();
@@ -1551,14 +1532,21 @@ impl Render for AppView {
                 this.cycle_markdown_view(window, cx)
             }))
             // The branch menu's actions (#159), with no effect outside a repository.
-            .on_action(cx.listener(|this, _: &GitPull, window, cx| this.pull(false, window, cx)))
+            .on_action(cx.listener(|this, _: &GitPull, window, cx| {
+                this.git.update(cx, |git, cx| git.pull(false, window, cx))
+            }))
             .on_action(cx.listener(|this, _: &GitPush, window, cx| {
-                this.start_push(this.settings.git_confirm_push, window, cx)
+                this.git.update(cx, |git, cx| {
+                    let confirm = git.config().confirm_push;
+                    git.start_push(confirm, window, cx)
+                })
             }))
             .on_action(cx.listener(|this, _: &NewBranch, window, cx| {
-                if this.git.repo().is_some() {
-                    this.new_branch_dialog(None, String::new(), window, cx);
-                }
+                this.git.update(cx, |git, cx| {
+                    if git.state.repo().is_some() {
+                        git.new_branch_dialog(None, String::new(), window, cx);
+                    }
+                });
             }))
             .on_action(cx.listener(|this, _: &OpenMarkdownPreview, window, cx| {
                 this.open_markdown_preview_tab(window, cx)

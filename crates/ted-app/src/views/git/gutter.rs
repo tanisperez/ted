@@ -48,12 +48,12 @@ impl AppView {
         let path = state.path.clone();
         let dirty = state.has_unsaved();
         let had_marks = state.git_marks.is_some();
-        let target = match (&path, self.repo_path_of(path.as_deref())) {
+        let target = match (&path, self.repo_path_of(path.as_deref(), cx)) {
             (Some(_), Some(repo_path)) if !dirty => Some(repo_path),
             _ => None,
         };
         let Some((repo, repo_path)) = target.and_then(|repo_path| {
-            let (repo, status) = self.git.status()?;
+            let (repo, status) = self.git.read(cx).state.status()?;
             let changed = status.entries.iter().any(|entry| {
                 entry.path == repo_path && !entry.untracked && entry.worktree != Change::Deleted
             });
@@ -105,18 +105,19 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         let path = editor.read(cx).state.path.clone();
-        let Some(repo_path) = self.repo_path_of(path.as_deref()) else {
+        let Some(repo_path) = self.repo_path_of(path.as_deref(), cx) else {
             return;
         };
-        let Some((repo, status)) = self.git.status() else {
+        let git = &self.git.read(cx).state;
+        let Some((repo, status)) = git.status() else {
             return;
         };
         let Some((path, letter)) = change_rows(
             status,
             repo.prefix(),
             &HashSet::new(),
-            self.git.flat,
-            &self.git.selection,
+            git.flat,
+            &git.selection,
         )
         .into_iter()
         .find_map(|row| match row.kind {
@@ -152,8 +153,9 @@ impl AppView {
 
     /// The path of `path` relative to the repository root, `/` separated, when it is inside the
     /// open folder's repository.
-    fn repo_path_of(&self, path: Option<&Path>) -> Option<String> {
-        let (repo, Some(Target::Folder(root))) = (self.git.repo()?, &self.target) else {
+    fn repo_path_of(&self, path: Option<&Path>, cx: &App) -> Option<String> {
+        let (repo, Some(Target::Folder(root))) = (self.git.read(cx).state.repo()?, &self.target)
+        else {
             return None;
         };
         let relative = path?.strip_prefix(root).ok()?;

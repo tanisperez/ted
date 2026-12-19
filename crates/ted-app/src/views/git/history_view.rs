@@ -40,6 +40,7 @@ use crate::views::root::AppView;
 use telaio_git_ui::branches::relative_time;
 
 use super::super::scrollbars::scrollbar_overlay;
+use super::GitModel;
 use super::diff_view::{DiffView, DiffViewEvent, short_oid};
 use super::letter_color;
 
@@ -141,6 +142,8 @@ pub(crate) struct HistoryView {
     /// The diff of the selected file, made with the first one.
     diff: Option<Entity<DiffView>>,
     app: WeakEntity<AppView>,
+    /// The window's Git model, for the embedded diff.
+    git: WeakEntity<GitModel>,
     /// The panes' sizes and the columns' widths, kept in `window.toml`.
     panes: HistoryLayout,
     /// The line being dragged.
@@ -159,6 +162,7 @@ impl HistoryView {
         repo: Repo,
         head: Option<String>,
         app: WeakEntity<AppView>,
+        git: WeakEntity<GitModel>,
         layout: HistoryLayout,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -204,6 +208,7 @@ impl HistoryView {
             diff_subscription: None,
             diff: None,
             app,
+            git,
             panes: layout,
             dragging: None,
             message_scroll: ScrollHandle::new(),
@@ -366,9 +371,9 @@ impl HistoryView {
         match &self.diff {
             Some(diff) => diff.update(cx, |diff, cx| diff.show_commit(repo, oid, path, letter, cx)),
             None => {
-                let app = self.app.clone();
+                let (app, git) = (self.app.clone(), self.git.clone());
                 let diff =
-                    cx.new(|cx| DiffView::for_commit(repo, oid, path, letter, app, true, cx));
+                    cx.new(|cx| DiffView::for_commit(repo, oid, path, letter, app, git, true, cx));
                 self.diff_subscription =
                     Some(cx.subscribe(&diff, |view, _, event, cx| match event {
                         DiffViewEvent::StepFile(forward) => view.step_file(*forward, cx),

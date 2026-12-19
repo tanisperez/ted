@@ -36,45 +36,87 @@ use super::super::folder_icon::folder_icon;
 use super::super::root::AppView;
 use super::super::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
 use super::super::settings_git::INSTALL_GIT_URL;
+use super::{GitEvent, GitModel};
 
 /// Least width of a commit button, enough for the longest "Commit and push…" label: below twice
 /// this, the two buttons wrap onto their own rows (Postino #238).
 const COMMIT_BUTTON_MIN_WIDTH: f32 = 140.0;
 
-impl AppView {
+impl GitModel {
     /// Folds or unfolds a group or folder of the panel.
-    fn toggle_git_row(&mut self, key: String, cx: &mut Context<Self>) {
-        if !self.git.collapsed.remove(&key) {
-            self.git.collapsed.insert(key);
+    pub(crate) fn toggle_row(&mut self, key: String, cx: &mut Context<Self>) {
+        if !self.state.collapsed.remove(&key) {
+            self.state.collapsed.insert(key);
         }
-        self.rebuild_git_rows(cx);
-        cx.notify();
+        self.rebuild_rows(cx);
     }
 
     /// Checks `paths` (repository relative) whole for the next commit, or unchecks them.
-    fn set_commit_checks(&mut self, paths: &[String], on: bool, cx: &mut Context<Self>) {
-        self.git.selection.set_whole(paths, on);
-        self.rebuild_git_rows(cx);
-        self.update_diff_checks(cx);
-        cx.notify();
+    pub(crate) fn set_commit_checks(&mut self, paths: &[String], on: bool, cx: &mut Context<Self>) {
+        self.state.selection.set_whole(paths, on);
+        self.rebuild_rows(cx);
+        cx.emit(GitEvent::SelectionChanged);
+    }
+
+    /// Checks or unchecks blocks `blocks` of `path`, whose blocks have `keys` (the comparer's
+    /// checks, #151).
+    pub(crate) fn set_blocks(
+        &mut self,
+        path: &str,
+        untracked: bool,
+        keys: &[u64],
+        blocks: &[usize],
+        on: bool,
+        cx: &mut Context<Self>,
+    ) {
+        for block in blocks {
+            self.state
+                .selection
+                .set_block(path, untracked, keys, *block, on);
+        }
+        self.rebuild_rows(cx);
+        cx.emit(GitEvent::SelectionChanged);
+    }
+
+    /// The check of each block of `path`, whose blocks have `keys` now, for the comparer. The
+    /// panel's "2 of 3" follows when the count changed.
+    pub(crate) fn block_checks(
+        &mut self,
+        path: &str,
+        untracked: bool,
+        keys: &[u64],
+        cx: &mut Context<Self>,
+    ) -> Vec<bool> {
+        let selection = &mut self.state.selection;
+        let before = selection.partial_counts(path);
+        let checks = selection.block_checks(path, untracked, keys);
+        if selection.partial_counts(path) != before {
+            self.rebuild_rows(cx);
+        }
+        checks
     }
 
     /// Unfolds every group and folder of the panel, or folds them all.
-    fn fold_all_git_rows(&mut self, fold: bool, cx: &mut Context<Self>) {
+    pub(crate) fn fold_all_rows(&mut self, fold: bool, cx: &mut Context<Self>) {
         if fold {
             let keys: Vec<String> = self
-                .git
+                .state
                 .rows
                 .iter()
                 .filter(|row| !matches!(row.kind, ChangeRowKind::File { .. }))
                 .map(|row| row.key.clone())
                 .collect();
-            self.git.collapsed.extend(keys);
+            self.state.collapsed.extend(keys);
         } else {
-            self.git.collapsed.clear();
+            self.state.collapsed.clear();
         }
-        self.rebuild_git_rows(cx);
-        cx.notify();
+        self.rebuild_rows(cx);
+    }
+
+    /// Lists the panel's files with or without their folders.
+    pub(crate) fn toggle_flat(&mut self, cx: &mut Context<Self>) {
+        self.state.flat = !self.state.flat;
+        self.rebuild_rows(cx);
     }
 
     /// Discards the changes of `paths`, after a confirmation when the setting asks for one.
@@ -85,15 +127,15 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(repo) = self.git.repo().cloned() else {
+        let Some(repo) = self.state.repo().cloned() else {
             return;
         };
         // An empty path would cover the whole repository.
         if paths.is_empty() || paths.iter().any(|path| path.is_empty()) {
             return;
         }
-        if !self.settings.git_confirm_discard {
-            self.run_git_write(window, cx, move || repo.discard(&paths));
+        if !self.config.confirm_discard {
+            self.run_write(window, cx, move || repo.discard(&paths));
             return;
         }
         let weak = cx.weak_entity();
@@ -110,14 +152,16 @@ impl AppView {
                 on_confirm: Rc::new(move |window, cx| {
                     let repo = repo.clone();
                     let paths = paths.clone();
-                    let _ = weak.update(cx, |view, cx| {
-                        view.run_git_write(window, cx, move || repo.discard(&paths));
+                    let _ = weak.update(cx, |model, cx| {
+                        model.run_write(window, cx, move || repo.discard(&paths));
                     });
                 }),
             },
         );
     }
+}
 
+impl AppView {
     /// Opens Settings on its Git category.
     pub(crate) fn open_git_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_category = SettingsCategory::Git;
@@ -126,21 +170,23 @@ impl AppView {
 
     /// The header's buttons: refresh, discard every change, list or tree, and the history.
     fn render_git_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let all_paths: Vec<String> = self
-            .git
-            .rows
+        let (rows, flat) = {
+            let git = &self.git.read(cx).state;
+            (git.rows.clone(), git.flat)
+        };
+        let all_paths: Vec<String> = rows
             .iter()
             .filter(|row| matches!(row.kind, ChangeRowKind::Group(_)))
             .flat_map(|row| row.repo_paths.iter().cloned())
             .collect();
         // The toolbar's diff opens the first changed file.
-        let first_file = self.git.rows.iter().find_map(|row| match row.kind {
+        let first_file = rows.iter().find_map(|row| match row.kind {
             ChangeRowKind::File { letter, .. } => {
                 Some((row.repo_paths.first()?.clone(), row.path.clone(), letter))
             }
             _ => None,
         });
-        let (grouping_icon, grouping_tooltip) = if self.git.flat {
+        let (grouping_icon, grouping_tooltip) = if flat {
             (IconName::ListTree, t!("git.panel.group_by_folder"))
         } else {
             (IconName::List, t!("git.panel.show_as_list"))
@@ -152,7 +198,9 @@ impl AppView {
                     .icon_size(HEADER_ICON_SIZE)
                     .box_size(HEADER_BUTTON_SIZE)
                     .tooltip(t!("git.panel.refresh"))
-                    .on_click(cx.listener(|view, _, _, cx| view.refresh_git_status(cx))),
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.git.update(cx, |git, cx| git.refresh_status(cx))
+                    })),
             )
             .child(
                 IconButton::new("git-discard-all", IconName::Undo2)
@@ -162,7 +210,9 @@ impl AppView {
                     .disabled(all_paths.is_empty())
                     .on_click(cx.listener(move |view, _, window, cx| {
                         let label = t!("git.panel.all_changes").into_owned();
-                        view.discard_paths(label, all_paths.clone(), window, cx);
+                        let paths = all_paths.clone();
+                        view.git
+                            .update(cx, |git, cx| git.discard_paths(label, paths, window, cx));
                     })),
             )
             .child(
@@ -190,9 +240,7 @@ impl AppView {
                     .box_size(HEADER_BUTTON_SIZE)
                     .tooltip(grouping_tooltip)
                     .on_click(cx.listener(|view, _, _, cx| {
-                        view.git.flat = !view.git.flat;
-                        view.rebuild_git_rows(cx);
-                        cx.notify();
+                        view.git.update(cx, |git, cx| git.toggle_flat(cx))
                     })),
             )
             .child(
@@ -200,14 +248,18 @@ impl AppView {
                     .icon_size(HEADER_ICON_SIZE)
                     .box_size(HEADER_BUTTON_SIZE)
                     .tooltip(t!("git.panel.expand_all"))
-                    .on_click(cx.listener(|view, _, _, cx| view.fold_all_git_rows(false, cx))),
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.git.update(cx, |git, cx| git.fold_all_rows(false, cx))
+                    })),
             )
             .child(
                 IconButton::new("git-collapse-all", IconName::ChevronsDownUp)
                     .icon_size(HEADER_ICON_SIZE)
                     .box_size(HEADER_BUTTON_SIZE)
                     .tooltip(t!("git.panel.collapse_all"))
-                    .on_click(cx.listener(|view, _, _, cx| view.fold_all_git_rows(true, cx))),
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.git.update(cx, |git, cx| git.fold_all_rows(true, cx))
+                    })),
             )
             .into_any_element()
     }
@@ -222,7 +274,14 @@ impl AppView {
             .items_center()
             .justify_between()
             .child(SectionLabel::new(t!("git.panel.title")))
-            .children(self.git.repo().map(|_| self.render_git_toolbar(cx)));
+            .children(
+                self.git
+                    .read(cx)
+                    .state
+                    .repo()
+                    .is_some()
+                    .then(|| self.render_git_toolbar(cx)),
+            );
         v_flex()
             .id("git-panel")
             .size_full()
@@ -234,12 +293,17 @@ impl AppView {
     }
 
     fn render_git_body(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        match &self.git.availability {
+        // Cheap clones (`Arc`s), so the model is not borrowed while the listeners are made.
+        let (availability, repo, rows) = {
+            let git = &self.git.read(cx).state;
+            (git.availability.clone(), git.repo.clone(), git.rows.clone())
+        };
+        match &availability {
             GitAvailability::Detecting => return div().flex_1().into_any_element(),
             GitAvailability::Missing(_) => return render_git_missing(palette, cx),
             GitAvailability::Ready(_) => {}
         }
-        match &self.git.repo {
+        match &repo {
             RepoState::Unknown | RepoState::Repo { status: None, .. } => {
                 div().flex_1().into_any_element()
             }
@@ -251,7 +315,8 @@ impl AppView {
                         PrimaryButton::new("git-init", t!("git.empty.init"))
                             .icon(Icon::new(IconName::Plus))
                             .on_click(cx.listener(|view, _, window, cx| {
-                                view.init_git_repository(window, cx)
+                                view.git
+                                    .update(cx, |git, cx| git.init_repository(window, cx))
                             })),
                     ),
             ),
@@ -265,7 +330,9 @@ impl AppView {
                     .action(
                         PrimaryButton::new("git-trust", t!("git.empty.trust"))
                             .icon(Icon::new(IconName::ShieldCheck))
-                            .on_click(cx.listener(|view, _, _, cx| view.trust_git_directory(cx))),
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.git.update(cx, |git, cx| git.trust_directory(cx))
+                            })),
                     ),
             ),
             RepoState::Error(message) => panel_empty(
@@ -277,7 +344,7 @@ impl AppView {
                 status: Some(status),
                 ..
             } => {
-                if self.git.rows.is_empty() {
+                if rows.is_empty() {
                     let description = if status.ahead > 0 {
                         plural("git.empty.ahead", status.ahead as usize)
                     } else {
@@ -297,10 +364,10 @@ impl AppView {
                 let active = self.active_diff_path(cx);
                 let rows = uniform_list(
                     "git-panel-rows",
-                    self.git.rows.len(),
+                    rows.len(),
                     cx.processor(move |view, range: std::ops::Range<usize>, _window, cx| {
                         let palette = cx.palette();
-                        let rows = view.git.rows.clone();
+                        let rows = view.git.read(cx).state.rows.clone();
                         range
                             .filter_map(|index| rows.get(index).map(|row| (index, row)))
                             // In a block, which takes the list's width: a row alone would only
@@ -346,20 +413,23 @@ impl AppView {
     /// The commit box under the rows: the message, Amend, the summary line and the two commit
     /// buttons.
     fn render_commit_box(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.git.status()?;
-        let running = self.git.sync.running.is_some();
-        let counts = self.git.commit.counts;
-        let amend = self.git.commit.amend;
-        let message = self.commit_input.read(cx).value();
+        let model = self.git.read(cx);
+        let git = &model.state;
+        git.status()?;
+        let running = git.sync.running.is_some();
+        let counts = git.commit.counts;
+        let amend = git.commit.amend;
+        let commit_input = model.commit_input.clone();
+        let message = commit_input.read(cx).value();
         let enabled = can_commit(&message, counts, amend, running);
 
         let message_box = div()
             .key_context("CommitMessage")
             .on_action(cx.listener(|view, _: &CommitFromMessage, window, cx| {
                 let push = view.settings.git_commit_action == GitCommitAction::CommitAndPush;
-                view.commit_from_box(push, window, cx);
+                view.git.update(cx, |git, cx| git.commit(push, window, cx));
             }))
-            .child(TextArea::new(&self.commit_input).disabled(!can_write_message(counts, amend)));
+            .child(TextArea::new(&commit_input).disabled(!can_write_message(counts, amend)));
         let amend_box = TriCheckbox::new(
             "git-amend",
             if amend {
@@ -370,7 +440,9 @@ impl AppView {
         )
         .label(t!("git.commit.amend"))
         .disabled(running)
-        .on_click(cx.listener(|view, _, window, cx| view.toggle_amend(window, cx)));
+        .on_click(cx.listener(|view, _, window, cx| {
+            view.git.update(cx, |git, cx| git.toggle_amend(window, cx))
+        }));
         // What goes in, as IntelliJ counts it: "1 modified, 1 new".
         let mut parts = Vec::new();
         if counts.modified > 0 {
@@ -387,15 +459,17 @@ impl AppView {
             .icon(Icon::new(IconName::GitCommitHorizontal))
             .full_width()
             .disabled(!enabled)
-            .on_click(cx.listener(|view, _, window, cx| view.commit_from_box(false, window, cx)));
+            .on_click(cx.listener(|view, _, window, cx| {
+                view.git.update(cx, |git, cx| git.commit(false, window, cx))
+            }));
         let commit_and_push =
             SecondaryButton::new("git-commit-push", t!("git.commit.commit_and_push"))
                 .icon(Icon::new(IconName::ArrowUp))
                 .full_width()
                 .disabled(!enabled)
-                .on_click(
-                    cx.listener(|view, _, window, cx| view.commit_from_box(true, window, cx)),
-                );
+                .on_click(cx.listener(|view, _, window, cx| {
+                    view.git.update(cx, |git, cx| git.commit(true, window, cx))
+                }));
         Some(
             v_flex()
                 .flex_none()
@@ -515,7 +589,9 @@ fn render_change_row(
         TriCheckbox::new(("git-check", index), check_state(check)).on_click(cx.listener(
             move |view, _, _, cx| {
                 cx.stop_propagation();
-                view.set_commit_checks(&paths, check != Check::On, cx);
+                view.git.update(cx, |git, cx| {
+                    git.set_commit_checks(&paths, check != Check::On, cx)
+                });
             },
         ))
     };
@@ -528,7 +604,9 @@ fn render_change_row(
         .tooltip(t!("git.panel.discard"))
         .on_click(cx.listener(move |view, _, window, cx| {
             cx.stop_propagation();
-            view.discard_paths(discard_label.clone(), paths.clone(), window, cx);
+            let (label, paths) = (discard_label.clone(), paths.clone());
+            view.git
+                .update(cx, |git, cx| git.discard_paths(label, paths, window, cx));
         }));
     let mono = cx.theme().mono_font_family.clone();
     let count = |count: usize| {
@@ -551,7 +629,10 @@ fn render_change_row(
                 .leading(checkbox)
                 .trailing(discard)
                 .suffix(count(row.count))
-                .on_click(cx.listener(move |view, _, _, cx| view.toggle_git_row(key.clone(), cx)))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    let key = key.clone();
+                    view.git.update(cx, |git, cx| git.toggle_row(key, cx))
+                }))
                 .into_any_element()
         }
         ChangeRowKind::Folder => {
@@ -568,7 +649,10 @@ fn render_change_row(
                 )
                 .trailing(discard)
                 .suffix(count(row.count))
-                .on_click(cx.listener(move |view, _, _, cx| view.toggle_git_row(key.clone(), cx)))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    let key = key.clone();
+                    view.git.update(cx, |git, cx| git.toggle_row(key, cx))
+                }))
                 .into_any_element()
         }
         ChangeRowKind::File { letter, deleted } => {

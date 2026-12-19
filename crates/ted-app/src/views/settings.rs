@@ -142,6 +142,10 @@ impl AppView {
         settings::save_settings(settings);
         self.follow_document_icons(cx);
         self.apply_markdown_settings(cx);
+        // Confirmations and the automatic fetch take effect at once; a new executable is
+        // detected by its own setter.
+        let config = super::git::git_config(&self.settings);
+        self.git.update(cx, |git, _| git.set_config(config));
         cx.refresh_windows();
         cx.notify();
     }
@@ -166,7 +170,8 @@ impl AppView {
         self.settings.language = choice;
         apply_language(choice);
         // The one placeholder kept in an input's state: set it again in the new language.
-        self.commit_input.update(cx, |input, cx| {
+        let commit_input = self.git.read(cx).commit_input.clone();
+        commit_input.update(cx, |input, cx| {
             input.set_placeholder(t!("git.commit.placeholder"), window, cx)
         });
         self.apply_settings(window, cx);
@@ -387,7 +392,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             weak.clone(),
             &palette,
             &settings,
-            &view.git.availability,
+            &view.git.read(cx).state.availability.clone(),
             view.git_select.as_ref().map(|(select, _)| select),
         ),
         SettingsCategory::About => {

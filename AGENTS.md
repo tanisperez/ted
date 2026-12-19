@@ -156,7 +156,9 @@ ted-app ──> ted-workspace ──> telaio-text
   `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`.
 - `ted-app`: the gpui binary (`ted`). Views and glue. Git goes through
   telaio's `telaio-git` (it runs the `git` executable, never a library), always on the background
-  executor; the Git views live in `views/git/` and their plain state in telaio's `telaio-git-ui`
+  executor, through `GitModel` (`views/git/mod.rs`), an entity with the state and every git
+  command, which `AppView` gives the folder and the settings and follows by its `GitEvent`s
+  (`views/git/host.rs`). The Git views live in `views/git/` and their plain state in telaio's `telaio-git-ui`
   (the panel's rows, the selection, sync, branches and gutter marks, moved there for Postino,
   telaio #77). UI state that can be
   tested without a window lives in plain Rust under `ted-app/src/state`, as in Postino.

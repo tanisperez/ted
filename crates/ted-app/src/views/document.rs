@@ -179,7 +179,8 @@ impl AppView {
                             cx.notify();
                         });
                         // Forced: the diff tab reads the file again even when its status stays.
-                        this.refresh_git_status_after_write(cx);
+                        this.git
+                            .update(cx, |git, cx| git.refresh_status_after_write(cx));
                         // The same file in another tab (a file tab and the diff's right side,
                         // #144) takes the saved text.
                         for other in this.editors(cx) {

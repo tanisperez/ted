@@ -38,6 +38,7 @@ use crate::state::locale::plural;
 use crate::theme::{Palette, PaletteExt};
 
 use super::super::root::AppView;
+use super::GitModel;
 use super::letter_color;
 
 /// Height of the header.
@@ -223,6 +224,8 @@ pub(crate) struct DiffView {
     /// Its status letter, as in the Git panel.
     letter: char,
     app: WeakEntity<AppView>,
+    /// The window's Git model: the selection, the status and the writes.
+    git: WeakEntity<GitModel>,
     /// The last read, `None` while the first one runs.
     loaded: Option<Result<Loaded, String>>,
     task: Option<Task<()>>,
@@ -271,9 +274,10 @@ impl DiffView {
         path: String,
         letter: char,
         app: WeakEntity<AppView>,
+        git: WeakEntity<GitModel>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut view = DiffView::blank(repo, repo_path, path, letter, app, cx);
+        let mut view = DiffView::blank(repo, repo_path, path, letter, app, git, cx);
         view.reload(cx);
         view
     }
@@ -284,6 +288,7 @@ impl DiffView {
         path: String,
         letter: char,
         app: WeakEntity<AppView>,
+        git: WeakEntity<GitModel>,
         cx: &mut Context<Self>,
     ) -> Self {
         DiffView {
@@ -292,6 +297,7 @@ impl DiffView {
             path,
             letter,
             app,
+            git,
             loaded: None,
             task: None,
             lines: None,
@@ -321,10 +327,11 @@ impl DiffView {
         repo_path: String,
         letter: char,
         app: WeakEntity<AppView>,
+        git: WeakEntity<GitModel>,
         embedded: bool,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut view = DiffView::blank(repo, repo_path.clone(), repo_path, letter, app, cx);
+        let mut view = DiffView::blank(repo, repo_path.clone(), repo_path, letter, app, git, cx);
         view.commit = Some(oid);
         view.embedded = embedded;
         view.focus_pending = !embedded;
@@ -404,8 +411,8 @@ impl DiffView {
         if self.commit.is_some() {
             return None;
         }
-        let app = self.app.upgrade()?;
-        let order = &app.read(cx).git.file_order;
+        let git = self.git.upgrade()?;
+        let order = &git.read(cx).state.file_order;
         let index = *order.get(&self.repo_path)?;
         (order.len() > 1).then_some((index + 1, order.len()))
     }
@@ -674,17 +681,10 @@ impl DiffView {
         self.push_checks(cx);
         self.current = block;
         let (path, untracked) = (self.repo_path.clone(), self.letter == 'U');
-        if let Some(app) = self.app.upgrade() {
+        if let Some(git) = self.git.upgrade() {
             cx.defer(move |cx| {
-                app.update(cx, |app, cx| {
-                    for member in members {
-                        app.git
-                            .selection
-                            .set_block(&path, untracked, &keys, member, on);
-                    }
-                    app.rebuild_git_rows(cx);
-                    app.update_diff_checks(cx);
-                    cx.notify();
+                git.update(cx, |git, cx| {
+                    git.set_blocks(&path, untracked, &keys, &members, on, cx)
                 });
             });
         }
@@ -705,14 +705,14 @@ impl DiffView {
             return;
         };
         let target = ApplyTarget::WorkTree;
-        let app = self.app.clone();
-        let confirm = app
+        let git = self.git.clone();
+        let confirm = git
             .upgrade()
-            .is_some_and(|app| app.read(cx).settings.git_confirm_discard);
+            .is_some_and(|git| git.read(cx).config().confirm_discard);
         let revert = move |window: &mut Window, cx: &mut App| {
             let (repo, block) = (repo.clone(), block.clone());
-            let _ = app.update(cx, |app, cx| {
-                app.run_git_write(window, cx, move || repo.apply(&block, target, true));
+            let _ = git.update(cx, |git, cx| {
+                git.run_write(window, cx, move || repo.apply(&block, target, true));
             });
         };
         if !confirm {
@@ -1246,9 +1246,9 @@ impl DiffView {
         let max_bytes = self.app.upgrade().map_or(HIGHLIGHT_MAX_BYTES, |app| {
             app.read(cx).settings.highlight_max_bytes()
         });
-        let head = self.app.upgrade().and_then(|app| {
-            let app = app.read(cx);
-            app.git
+        let head = self.git.upgrade().and_then(|git| {
+            git.read(cx)
+                .state
                 .status()
                 .and_then(|(_, status)| status.head_oid.clone())
         });
@@ -1304,15 +1304,10 @@ impl DiffView {
                     let keys = comparer.read(cx).keys().clone();
                     let (path, untracked) = (view.repo_path.clone(), view.letter == 'U');
                     let (block, checked) = (*block, *checked);
-                    if let Some(app) = view.app.upgrade() {
+                    if let Some(git) = view.git.upgrade() {
                         cx.defer(move |cx| {
-                            app.update(cx, |app, cx| {
-                                app.git
-                                    .selection
-                                    .set_block(&path, untracked, &keys, block, checked);
-                                app.rebuild_git_rows(cx);
-                                app.update_diff_checks(cx);
-                                cx.notify();
+                            git.update(cx, |git, cx| {
+                                git.set_blocks(&path, untracked, &keys, &[block], checked, cx)
                             });
                         });
                     }
@@ -1359,28 +1354,20 @@ impl DiffView {
         if self.commit.is_some() {
             return;
         }
-        let (Some(comparer), Some(app)) = (self.comparer.clone(), self.app.upgrade()) else {
+        let (Some(comparer), Some(git)) = (self.comparer.clone(), self.git.upgrade()) else {
             return;
         };
         let keys = comparer.read(cx).keys().clone();
         let (path, untracked) = (self.repo_path.clone(), self.letter == 'U');
         cx.defer(move |cx| {
-            let checks = app.update(cx, |app, cx| {
-                let before = app.git.selection.partial_counts(&path);
-                let checks = app.git.selection.block_checks(&path, untracked, &keys);
-                if app.git.selection.partial_counts(&path) != before {
-                    app.rebuild_git_rows(cx);
-                    cx.notify();
-                }
-                checks
-            });
+            let checks = git.update(cx, |git, cx| git.block_checks(&path, untracked, &keys, cx));
             comparer.update(cx, |comparer, cx| comparer.set_checks(Some(checks), cx));
         });
     }
 
     /// The checks of the one column view from the selection (#167).
     fn sync_inline_checks(&mut self, cx: &mut Context<Self>) {
-        let (Some(Ok(loaded)), Some(app)) = (&self.loaded, self.app.upgrade()) else {
+        let (Some(Ok(loaded)), Some(git)) = (&self.loaded, self.git.upgrade()) else {
             return;
         };
         if self.commit.is_some() {
@@ -1390,15 +1377,7 @@ impl DiffView {
         let (path, untracked) = (self.repo_path.clone(), self.letter == 'U');
         let view = cx.entity().downgrade();
         cx.defer(move |cx| {
-            let checks = app.update(cx, |app, cx| {
-                let before = app.git.selection.partial_counts(&path);
-                let checks = app.git.selection.block_checks(&path, untracked, &keys);
-                if app.git.selection.partial_counts(&path) != before {
-                    app.rebuild_git_rows(cx);
-                    cx.notify();
-                }
-                checks
-            });
+            let checks = git.update(cx, |git, cx| git.block_checks(&path, untracked, &keys, cx));
             let _ = view.update(cx, |view, cx| {
                 view.checks = Some(checks);
                 view.push_checks(cx);
@@ -1429,7 +1408,7 @@ impl DiffView {
             CheckState::Mixed
         };
         let (path, all) = (self.repo_path.clone(), chosen == checks.len());
-        let app = self.app.clone();
+        let git = self.git.clone();
         Some(
             h_flex()
                 .flex_none()
@@ -1440,13 +1419,8 @@ impl DiffView {
                 .whitespace_nowrap()
                 .child(
                     TriCheckbox::new("diff-commit-all", state).on_click(move |_, _, cx| {
-                        let _ = app.update(cx, |app, cx| {
-                            app.git
-                                .selection
-                                .set_whole(std::slice::from_ref(&path), !all);
-                            app.rebuild_git_rows(cx);
-                            app.update_diff_checks(cx);
-                            cx.notify();
+                        let _ = git.update(cx, |git, cx| {
+                            git.set_commit_checks(std::slice::from_ref(&path), !all, cx)
                         });
                     }),
                 )

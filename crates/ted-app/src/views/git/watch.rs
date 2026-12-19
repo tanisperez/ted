@@ -14,7 +14,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 
-use super::super::root::AppView;
+use super::GitModel;
 
 /// How long the events must stop before the status is read again. A commit or a checkout writes
 /// several files at once; one read covers them all.
@@ -27,13 +27,13 @@ pub(crate) struct GitWatcher {
     _task: Task<()>,
 }
 
-impl AppView {
+impl GitModel {
     /// Starts watching the open repository's `.git` folder, replacing the previous watcher. With
     /// no repository it only stops the previous one. A watcher that cannot start is logged; the
     /// status is still read on focus and after ted's own writes.
-    pub(crate) fn watch_git(&mut self, cx: &mut Context<Self>) {
-        self.git_tasks.watcher = None;
-        let Some(repo) = self.git.repo() else {
+    pub(crate) fn watch(&mut self, cx: &mut Context<Self>) {
+        self.tasks.watcher = None;
+        let Some(repo) = self.state.repo() else {
             return;
         };
         let git_dir = repo.root().join(".git");
@@ -77,14 +77,14 @@ impl AppView {
                     while receiver.try_recv().is_ok() {}
                 }
                 if this
-                    .update(cx, |view, cx| view.refresh_git_status(cx))
+                    .update(cx, |model, cx| model.refresh_status(cx))
                     .is_err()
                 {
                     break;
                 }
             }
         });
-        self.git_tasks.watcher = Some(GitWatcher {
+        self.tasks.watcher = Some(GitWatcher {
             _watcher: watcher,
             _task: task,
         });
