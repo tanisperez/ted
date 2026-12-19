@@ -9,12 +9,12 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use telaio_editor::{EditorState, EditorView};
-use telaio_git::Executable;
+use telaio_git::{Executable, PullMode};
 use telaio_git_ui::HistoryLayout;
 
 use crate::state::features::Feature;
 use crate::state::launch::Target;
-use crate::state::settings::{GitCommitAction, Settings, SettingsCategory};
+use crate::state::settings::{GitCommitAction, GitPull, Settings, SettingsCategory};
 
 use super::super::explorer::{ICON_SIZE, file_icon};
 use super::super::folder_icon::folder_icon;
@@ -40,6 +40,12 @@ pub(crate) fn git_config(settings: &Settings) -> GitConfig {
         diff_side_by_side: settings.git_diff_side_by_side,
         highlight_max_bytes: settings.highlight_max_bytes(),
         auto_stash_prefix: AUTO_STASH_PREFIX,
+        pull_mode: match settings.git_pull {
+            GitPull::FollowConfig => PullMode::FollowConfig,
+            GitPull::Merge => PullMode::Merge,
+            GitPull::Rebase => PullMode::Rebase,
+        },
+        ..GitConfig::default()
     }
 }
 
@@ -121,6 +127,11 @@ impl AppView {
                     GitCommitAction::CommitAndPush
                 } else {
                     GitCommitAction::Commit
+                };
+                settings.git_pull = match config.pull_mode {
+                    PullMode::FollowConfig => GitPull::FollowConfig,
+                    PullMode::Merge => GitPull::Merge,
+                    PullMode::Rebase => GitPull::Rebase,
                 };
                 view.apply_settings(window, cx);
             }
@@ -270,7 +281,8 @@ impl GitHost for TedGitHost {
     }
 
     /// The explorer's icon for the file's type (#142).
-    fn file_icon(&self, name: &str, cx: &App) -> AnyElement {
+    fn file_icon(&self, path: &str, cx: &App) -> AnyElement {
+        let name = path.rsplit('/').next().unwrap_or(path);
         let (icon, color) = file_icon(file_kind(name), &cx.palette());
         Icon::new(icon)
             .size(px(ICON_SIZE))
