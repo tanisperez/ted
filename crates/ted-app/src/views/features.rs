@@ -1,5 +1,6 @@
-//! The built-in features that can be turned off (#170): the hooks every feature implements, the
-//! registry that calls them, and the Features page of Settings.
+//! The built-in features that can be turned off (#170): the hooks of each feature and the
+//! Features page of Settings, on telaio-app's `features` (the hooks trait, the registry that
+//! calls them and the cards).
 //!
 //! A feature is a type implementing [`FeatureHooks`]. Its switch in Settings calls
 //! [`AppView::set_feature`], which saves the setting and then runs `enable` or `disable`: off, a
@@ -26,45 +27,23 @@ use rust_i18n::t;
 use telaio_ui::components::{CheckState, TriCheckbox, menu_choice_item, rich_menu_width};
 
 use super::root::AppView;
-use super::settings::switch;
 use gpui_kit::component::input::InputState;
+use telaio_app::features::{self, FeatureHooks, FeatureRegistry};
 
 use crate::state::features::{DefinitionLanguage, Feature, Features, Resolution};
 use crate::state::format::FormatLanguage;
 use crate::state::settings::Settings;
 use crate::theme::Palette;
 
-/// What a feature does when it is turned on or off and when the window opens a folder or saves a
-/// file. Every hook has a default that does nothing: a feature implements the ones it needs.
-pub(crate) trait FeatureHooks {
-    /// Its switch went on: build what it needs for what is open.
-    fn enable(_view: &mut AppView, _window: &mut Window, _cx: &mut Context<AppView>) {}
-
-    /// Its switch went off: drop everything it built.
-    fn disable(_view: &mut AppView, _window: &mut Window, _cx: &mut Context<AppView>) {}
-
-    /// Its own settings changed while it is on. By default, off and on again.
-    fn reconfigure(view: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
-        Self::disable(view, window, cx);
-        Self::enable(view, window, cx);
-    }
-
-    /// A folder opened (`Some`) or the window went to file mode (`None`). Only while it is on.
-    fn folder_opened(_view: &mut AppView, _root: Option<&Path>, _cx: &mut Context<AppView>) {}
-
-    /// ted saved `path`. Only while it is on.
-    fn file_saved(_view: &mut AppView, _path: &Path, _cx: &mut Context<AppView>) {}
-}
-
 /// The Markdown preview: the split view, the preview tab and their toolbar.
 struct MarkdownPreviewFeature;
 
-impl FeatureHooks for MarkdownPreviewFeature {
-    fn enable(view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
+impl FeatureHooks<AppView> for MarkdownPreviewFeature {
+    fn enable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
         view.ensure_markdown_preview(cx);
     }
 
-    fn disable(view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
+    fn disable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
         view.drop_markdown_previews(cx);
     }
 }
@@ -72,23 +51,23 @@ impl FeatureHooks for MarkdownPreviewFeature {
 /// The minimap: the editors read it from `EditorDisplay`, which applying the settings sets.
 struct MinimapFeature;
 
-impl FeatureHooks for MinimapFeature {}
+impl FeatureHooks<AppView> for MinimapFeature {}
 
 /// Vim key bindings: the editors read them from `EditorDisplay` too.
 struct VimFeature;
 
-impl FeatureHooks for VimFeature {}
+impl FeatureHooks<AppView> for VimFeature {}
 
 /// Git: the panel, the history, the diff, the branch, the gutter marks and the fetch. Off, ted
 /// never runs `git`.
 struct GitFeature;
 
-impl FeatureHooks for GitFeature {
-    fn enable(view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
+impl FeatureHooks<AppView> for GitFeature {
+    fn enable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
         view.detect_git(cx);
     }
 
-    fn disable(view: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
+    fn disable(&self, view: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
         view.drop_git(window, cx);
     }
 }
@@ -96,21 +75,21 @@ impl FeatureHooks for GitFeature {
 /// Go to definition (#168): the index of the open folder.
 struct GoToDefinitionFeature;
 
-impl FeatureHooks for GoToDefinitionFeature {
-    fn enable(view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
+impl FeatureHooks<AppView> for GoToDefinitionFeature {
+    fn enable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
         let root = view.open_folder().cloned();
         view.index_symbols(root, cx);
     }
 
-    fn disable(view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
+    fn disable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
         view.index_symbols(None, cx);
     }
 
-    fn folder_opened(view: &mut AppView, root: Option<&Path>, cx: &mut Context<AppView>) {
+    fn folder_opened(&self, view: &mut AppView, root: Option<&Path>, cx: &mut Context<AppView>) {
         view.index_symbols(root.map(Path::to_path_buf), cx);
     }
 
-    fn file_saved(view: &mut AppView, path: &Path, cx: &mut Context<AppView>) {
+    fn file_saved(&self, view: &mut AppView, path: &Path, cx: &mut Context<AppView>) {
         view.symbols_saved(path, cx);
     }
 }
@@ -118,12 +97,12 @@ impl FeatureHooks for GoToDefinitionFeature {
 /// Format the file (#120): nothing to build; on, the table of Settings checks its programs.
 struct FormatFeature;
 
-impl FeatureHooks for FormatFeature {
-    fn enable(view: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
+impl FeatureHooks<AppView> for FormatFeature {
+    fn enable(&self, view: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
         view.create_format_inputs(window, cx);
     }
 
-    fn disable(view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
+    fn disable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
         view.drop_formatting();
         cx.notify();
     }
@@ -133,29 +112,29 @@ impl FeatureHooks for FormatFeature {
 /// detected again.
 struct JspFeature;
 
-impl FeatureHooks for JspFeature {
-    fn enable(view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
+impl FeatureHooks<AppView> for JspFeature {
+    fn enable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
         view.detect_languages_again(cx);
     }
 
-    fn disable(view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
+    fn disable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
         view.detect_languages_again(cx);
     }
 }
 
-/// Runs `$hook` of the type of `$feature`, with the arguments that follow.
-macro_rules! dispatch {
-    ($feature:expr, $hook:ident ( $($arg:expr),* )) => {
-        match $feature {
-            Feature::MarkdownPreview => MarkdownPreviewFeature::$hook($($arg),*),
-            Feature::Minimap => MinimapFeature::$hook($($arg),*),
-            Feature::Git => GitFeature::$hook($($arg),*),
-            Feature::GoToDefinition => GoToDefinitionFeature::$hook($($arg),*),
-            Feature::Format => FormatFeature::$hook($($arg),*),
-            Feature::Jsp => JspFeature::$hook($($arg),*),
-            Feature::Vim => VimFeature::$hook($($arg),*),
+/// The hooks of each feature.
+impl FeatureRegistry<AppView> for Feature {
+    fn hooks(self) -> &'static dyn FeatureHooks<AppView> {
+        match self {
+            Feature::MarkdownPreview => &MarkdownPreviewFeature,
+            Feature::Minimap => &MinimapFeature,
+            Feature::Git => &GitFeature,
+            Feature::GoToDefinition => &GoToDefinitionFeature,
+            Feature::Format => &FormatFeature,
+            Feature::Jsp => &JspFeature,
+            Feature::Vim => &VimFeature,
         }
-    };
+    }
 }
 
 impl AppView {
@@ -175,17 +154,8 @@ impl AppView {
         if self.feature_on(feature) == on {
             return;
         }
-        log::info!(
-            "feature {} {}",
-            feature.key(),
-            if on { "on" } else { "off" }
-        );
         self.change(window, cx, |settings| settings.features.set(feature, on));
-        if on {
-            dispatch!(feature, enable(self, window, cx));
-        } else {
-            dispatch!(feature, disable(self, window, cx));
-        }
+        features::toggle(feature, on, self, window, cx);
         cx.notify();
     }
 
@@ -200,7 +170,7 @@ impl AppView {
     ) {
         self.change(window, cx, |settings| change(&mut settings.features));
         if self.feature_on(feature) {
-            dispatch!(feature, reconfigure(self, window, cx));
+            feature.hooks().reconfigure(self, window, cx);
         }
         cx.notify();
     }
@@ -217,38 +187,28 @@ impl AppView {
         for feature in Feature::ALL {
             let on = self.feature_on(feature);
             if before.enabled(feature) != on {
-                if on {
-                    dispatch!(feature, enable(self, window, cx));
-                } else {
-                    dispatch!(feature, disable(self, window, cx));
-                }
+                features::toggle(feature, on, self, window, cx);
             } else if on
                 && ((feature == Feature::GoToDefinition
                     && before.definition_languages != self.settings.features.definition_languages)
                     || (feature == Feature::Format
                         && before.format_commands != self.settings.features.format_commands))
             {
-                dispatch!(feature, reconfigure(self, window, cx));
+                feature.hooks().reconfigure(self, window, cx);
             }
         }
     }
 
     /// A folder opened, or the window went to file mode: tells the features that are on.
     pub(crate) fn features_folder_opened(&mut self, root: Option<&Path>, cx: &mut Context<Self>) {
-        for feature in Feature::ALL {
-            if self.feature_on(feature) {
-                dispatch!(feature, folder_opened(self, root, cx));
-            }
-        }
+        let switches = self.settings.features.switches.clone();
+        features::folder_opened(&switches, root, self, cx);
     }
 
     /// ted saved `path`: tells the features that are on.
     pub(crate) fn features_file_saved(&mut self, path: &Path, cx: &mut Context<Self>) {
-        for feature in Feature::ALL {
-            if self.feature_on(feature) {
-                dispatch!(feature, file_saved(self, path, cx));
-            }
-        }
+        let switches = self.settings.features.switches.clone();
+        features::file_saved(&switches, path, self, cx);
     }
 }
 
@@ -262,142 +222,24 @@ pub(super) fn features_sections(
     mut format_rows: Option<Vec<AnyElement>>,
 ) -> Vec<AnyElement> {
     let mut markdown_rows = Some(markdown_rows);
-    let mut sections = vec![
-        div()
-            .text_size(px(12.0))
-            .text_color(palette.fg_muted)
-            .child(t!("features.intro").into_owned())
-            .into_any_element(),
-    ];
-    for feature in Feature::ALL {
-        let on = settings.features.enabled(feature);
-        let extra: Vec<AnyElement> = match feature {
-            Feature::MarkdownPreview if on => markdown_rows.take().unwrap_or_default(),
-            Feature::GoToDefinition if on => {
-                vec![definition_languages(
-                    weak.clone(),
-                    palette,
-                    &settings.features,
-                )]
+    let features = &settings.features;
+    let rows_view = weak.clone();
+    features::features_page(
+        &features.switches,
+        t!("features.intro").into_owned(),
+        |feature| match feature {
+            Feature::MarkdownPreview => markdown_rows.take().unwrap_or_default(),
+            Feature::GoToDefinition => {
+                vec![definition_languages(rows_view.clone(), palette, features)]
             }
-            Feature::Format if on => format_rows.take().unwrap_or_default(),
+            Feature::Format => format_rows.take().unwrap_or_default(),
             _ => Vec::new(),
-        };
-        sections.push(feature_card(weak.clone(), palette, feature, on, extra));
-    }
-    // One section: the layout puts a rule between sections, the cards have their own borders.
-    vec![v_flex().gap(px(10.0)).children(sections).into_any_element()]
-}
-
-fn feature_icon(feature: Feature) -> IconName {
-    match feature {
-        Feature::MarkdownPreview => IconName::Eye,
-        Feature::Minimap => IconName::Map,
-        Feature::Git => IconName::GitBranch,
-        Feature::GoToDefinition => IconName::MousePointerClick,
-        Feature::Format => IconName::WandSparkles,
-        Feature::Jsp => IconName::FileCode,
-        Feature::Vim => IconName::Keyboard,
-    }
-}
-
-/// A card: the icon, the name with what it costs, the description, the switch, and the rows of
-/// its settings.
-fn feature_card(
-    weak: WeakEntity<AppView>,
-    palette: &Palette,
-    feature: Feature,
-    on: bool,
-    extra: Vec<AnyElement>,
-) -> AnyElement {
-    let id: &'static str = match feature {
-        Feature::MarkdownPreview => "feature-markdown-preview",
-        Feature::Minimap => "feature-minimap",
-        Feature::Git => "feature-git",
-        Feature::GoToDefinition => "feature-go-to-definition",
-        Feature::Format => "feature-format",
-        Feature::Jsp => "feature-jsp",
-        Feature::Vim => "feature-vim",
-    };
-    let toggle = switch(id, on, palette, move |checked, window, cx| {
-        let _ = weak.update(cx, |view, cx| {
-            view.set_feature(feature, checked, window, cx)
-        });
-    });
-    let title = h_flex()
-        .gap(px(8.0))
-        .items_center()
-        .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if on { palette.fg } else { palette.fg_muted })
-                .child(feature.label()),
-        )
-        .children(feature.cost().map(|cost| {
-            div()
-                .px(px(7.0))
-                .py(px(1.0))
-                .rounded_full()
-                .border_1()
-                .border_color(palette.border)
-                .text_size(px(11.0))
-                .text_color(palette.fg_subtle)
-                .child(cost)
-        }));
-    let header = h_flex()
-        .items_start()
-        .gap(px(12.0))
-        .px(px(14.0))
-        .py(px(12.0))
-        .child(
-            div()
-                .flex_none()
-                .size(px(30.0))
-                .rounded(px(7.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(if on {
-                    palette.accent_subtle
-                } else {
-                    palette.hover
-                })
-                .text_color(if on {
-                    palette.accent_text
-                } else {
-                    palette.fg_subtle
-                })
-                .child(Icon::new(feature_icon(feature)).with_size(px(15.0))),
-        )
-        .child(
-            v_flex().flex_1().min_w_0().gap(px(3.0)).child(title).child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(palette.fg_muted)
-                    .child(feature.description()),
-            ),
-        )
-        .child(div().flex_none().pt(px(4.0)).child(toggle));
-    v_flex()
-        .rounded(px(10.0))
-        .border_1()
-        .border_color(palette.border)
-        .when(on, |card| card.bg(palette.raised))
-        .child(header)
-        .when(!extra.is_empty(), |card| {
-            card.child(
-                v_flex()
-                    .gap(px(12.0))
-                    .border_t_1()
-                    .border_color(palette.border)
-                    .pl(px(56.0))
-                    .pr(px(14.0))
-                    .pt(px(10.0))
-                    .pb(px(12.0))
-                    .children(extra),
-            )
-        })
-        .into_any_element()
+        },
+        move |feature, on, window, cx| {
+            let _ = weak.update(cx, |view, cx| view.set_feature(feature, on, window, cx));
+        },
+        palette,
+    )
 }
 
 /// Width of a check column of the languages table.

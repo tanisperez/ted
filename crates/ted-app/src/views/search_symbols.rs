@@ -14,8 +14,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::command::{CommandGroup, CommandItem};
 use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -23,17 +22,16 @@ use rust_i18n::t;
 use telaio_editor::views::editor::EditorView;
 use telaio_syntax::Symbol;
 use telaio_text::Selection;
-use telaio_ui::components::MODAL_INNER_RADIUS;
+use telaio_ui::components::command_palette::highlighted_with;
+use telaio_ui::components::{PaletteHandles, palette_list};
 
 use super::definition::SharedIndex;
 use super::root::AppView;
-use super::search::{PALETTE_BOTTOM_PADDING, SearchResults, highlighted, render_search_row};
+use super::search::SearchResults;
 use crate::state::definitions::Location;
 use crate::state::palette::{self, Mode, SymbolHit, kind_letter};
 use crate::theme::{Palette, PaletteExt};
 
-/// Max height of the list under the search field, as the files' list.
-const LIST_HEIGHT: f32 = 440.0;
 /// Side of a symbol's kind letter.
 const BADGE_SIZE: f32 = 18.0;
 
@@ -203,8 +201,7 @@ pub(crate) fn render_symbols(
     mode: Mode,
     query: &str,
     weak: &WeakEntity<AppView>,
-    command_state: &Entity<CommandState>,
-    search_input: &Entity<InputState>,
+    handles: &PaletteHandles,
     results: &Entity<SearchResults>,
     preview: &SharedPreview,
     cx: &mut App,
@@ -288,7 +285,6 @@ pub(crate) fn render_symbols(
         let row_palette = palette.clone();
         group = group.item(CommandItem::new().child(move |_, _| render_row(&row, &row_palette)));
     }
-    let search_input = search_input.clone();
     let footer_palette = palette.clone();
     let targets: Vec<(Option<PathBuf>, Range<usize>)> = rows
         .iter()
@@ -298,16 +294,7 @@ pub(crate) fn render_symbols(
     let select_preview = preview.clone();
     let confirm_preview = preview.clone();
     let weak = weak.clone();
-    Command::new(command_state)
-        .bordered(false)
-        .filterable(false)
-        .searchable(false)
-        // Rounded at the bottom too, with the room under the footer as the list's own padding, as
-        // Ctrl+K (#187): with only the top rounded the card's corners showed a square strip.
-        .rounded(px(MODAL_INNER_RADIUS))
-        .pb(px(PALETTE_BOTTOM_PADDING))
-        .max_h(px(LIST_HEIGHT))
-        .header(move |_, _, cx| render_search_row(&search_input, cx))
+    palette_list(handles, cx)
         .empty(move |_, _, _| {
             div()
                 .py_4()
@@ -436,7 +423,11 @@ fn render_row(row: &SymbolRow, palette: &Palette) -> AnyElement {
                 .flex_none()
                 .max_w(px(300.0))
                 .truncate()
-                .child(highlighted(&row.label, &row.positions, palette.accent_text)),
+                .child(highlighted_with(
+                    &row.label,
+                    &row.positions,
+                    palette.accent_text,
+                )),
         )
         .child(
             div()

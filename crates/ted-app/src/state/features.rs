@@ -20,11 +20,17 @@
 
 use std::collections::HashSet;
 
+use gpui_kit::assets::IconName;
 use rust_i18n::t;
 use serde::ser::{Serialize, SerializeMap, Serializer};
 use telaio_syntax::{Language, has_symbols, has_tags};
 
 use super::format::{self, FormatLanguage};
+
+pub use telaio_app::features::Feature as FeatureInfo;
+
+/// The switches of the features, telaio-app's.
+pub type Switches = telaio_app::features::Features<Feature>;
 
 /// A feature that can be turned off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -51,9 +57,14 @@ impl Feature {
         Feature::Jsp,
         Feature::Vim,
     ];
+}
+
+/// Its key, name, description, cost and icon, for telaio-app's switches and Settings cards.
+impl telaio_app::features::Feature for Feature {
+    const ALL: &'static [Feature] = &Feature::ALL;
 
     /// Its table in `settings.toml`.
-    pub fn key(self) -> &'static str {
+    fn key(self) -> &'static str {
         match self {
             Feature::MarkdownPreview => "markdown_preview",
             Feature::Minimap => "minimap",
@@ -65,20 +76,20 @@ impl Feature {
         }
     }
 
-    pub fn default_enabled(self) -> bool {
+    fn default_enabled(self) -> bool {
         !matches!(self, Feature::Vim | Feature::Jsp)
     }
 
-    pub fn label(self) -> String {
+    fn label(self) -> String {
         t!(format!("features.{}.title", self.key())).into_owned()
     }
 
-    pub fn description(self) -> String {
+    fn description(self) -> String {
         t!(format!("features.{}.description", self.key())).into_owned()
     }
 
     /// What having it on costs, for the pill of its card, when it is worth saying.
-    pub fn cost(self) -> Option<String> {
+    fn cost(self) -> Option<String> {
         match self {
             Feature::Git => Some(t!("features.git.cost").into_owned()),
             Feature::GoToDefinition => Some(t!("features.go_to_definition.cost").into_owned()),
@@ -87,11 +98,16 @@ impl Feature {
         }
     }
 
-    fn index(self) -> usize {
-        Feature::ALL
-            .iter()
-            .position(|feature| *feature == self)
-            .unwrap_or(0)
+    fn icon(self) -> IconName {
+        match self {
+            Feature::MarkdownPreview => IconName::Eye,
+            Feature::Minimap => IconName::Map,
+            Feature::Git => IconName::GitBranch,
+            Feature::GoToDefinition => IconName::MousePointerClick,
+            Feature::Format => IconName::WandSparkles,
+            Feature::Jsp => IconName::FileCode,
+            Feature::Vim => IconName::Keyboard,
+        }
     }
 }
 
@@ -225,7 +241,8 @@ impl DefinitionLanguage {
 /// Which features are on, and the languages of go to definition.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Features {
-    enabled: [bool; Feature::ALL.len()],
+    /// Which features are on.
+    pub switches: Switches,
     /// The languages table, in the order of [`DefinitionLanguage::ALL`].
     pub definition_languages: Vec<(DefinitionLanguage, Resolution)>,
     /// Format the file each time it is saved (#120).
@@ -237,7 +254,7 @@ pub struct Features {
 impl Default for Features {
     fn default() -> Self {
         Features {
-            enabled: Feature::ALL.map(Feature::default_enabled),
+            switches: Switches::default(),
             definition_languages: vec![
                 (DefinitionLanguage::GitLabCi, Resolution::BY_NAME),
                 (DefinitionLanguage::Java, Resolution::FULL),
@@ -254,11 +271,11 @@ impl Default for Features {
 
 impl Features {
     pub fn enabled(&self, feature: Feature) -> bool {
-        self.enabled[feature.index()]
+        self.switches.enabled(feature)
     }
 
     pub fn set(&mut self, feature: Feature, on: bool) {
-        self.enabled[feature.index()] = on;
+        self.switches.set(feature, on);
     }
 
     /// How go to definition works in a file of `language`: `None` when it is off, the language is
@@ -373,23 +390,24 @@ impl Features {
     /// before #170 (`minimap`, `vim_mode`).
     pub fn parse(legacy: &toml::Table) -> Features {
         let mut features = Features::default();
-        if let Some(on) = legacy.get("minimap").and_then(toml::Value::as_bool) {
-            features.set(Feature::Minimap, on);
-        }
-        if let Some(on) = legacy.get("vim_mode").and_then(toml::Value::as_bool) {
-            features.set(Feature::Vim, on);
-        }
-        let Some(table) = legacy.get("features").and_then(toml::Value::as_table) else {
+        let table = legacy.get("features").and_then(toml::Value::as_table);
+        features.switches = Switches::parse(|key| {
+            let entry = table
+                .and_then(|table| table.get(key))
+                .and_then(toml::Value::as_table)
+                .and_then(|entry| entry.get("enabled"))
+                .and_then(toml::Value::as_bool);
+            // The keys of the features before #170, when the table does not say.
+            let old = match key {
+                "minimap" => legacy.get("minimap"),
+                "vim" => legacy.get("vim_mode"),
+                _ => None,
+            };
+            entry.or_else(|| old.and_then(toml::Value::as_bool))
+        });
+        let Some(table) = table else {
             return features;
         };
-        for feature in Feature::ALL {
-            let Some(entry) = table.get(feature.key()).and_then(toml::Value::as_table) else {
-                continue;
-            };
-            if let Some(on) = entry.get("enabled").and_then(toml::Value::as_bool) {
-                features.set(feature, on);
-            }
-        }
         let languages = table
             .get(Feature::GoToDefinition.key())
             .and_then(toml::Value::as_table)
