@@ -277,6 +277,31 @@ impl GitCommitAction {
     }
 }
 
+/// How a pull joins the remote commits with the local ones, chosen in Settings, "Git" (#205).
+/// Stored in `settings.toml` as `git_pull = "follow_config" | "merge" | "rebase"`, as in Postino.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitPull {
+    /// Respect `pull.rebase` and `pull.ff` from git config, merge when unset.
+    #[default]
+    FollowConfig,
+    /// Always merge.
+    Merge,
+    /// Always rebase.
+    Rebase,
+}
+
+impl GitPull {
+    fn parse(text: &str) -> Option<Self> {
+        match text.to_ascii_lowercase().as_str() {
+            "follow_config" => Some(GitPull::FollowConfig),
+            "merge" => Some(GitPull::Merge),
+            "rebase" => Some(GitPull::Rebase),
+            _ => None,
+        }
+    }
+}
+
 /// What ted shows when it starts with no path, chosen in Settings, "Files". Stored in
 /// `settings.toml` as `startup = "welcome" | "new_file"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -399,6 +424,8 @@ pub struct Settings {
     pub git_diff_side_by_side: bool,
     /// What Ctrl+Enter does in the commit message.
     pub git_commit_action: GitCommitAction,
+    /// How Pull joins the remote commits with the local ones.
+    pub git_pull: GitPull,
     /// Whether ted looks for a new version once, a few seconds after it starts (#99).
     pub check_updates: bool,
     /// What each language changes of Editor (#84), as `[languages.*]` tables.
@@ -457,6 +484,7 @@ impl Default for Settings {
             languages: Languages::default(),
             features: Features::default(),
             git_commit_action: GitCommitAction::default(),
+            git_pull: GitPull::default(),
         }
     }
 }
@@ -647,6 +675,9 @@ fn parse_settings(content: &str) -> Settings {
     if let Some(value) = text("git_commit_action").and_then(GitCommitAction::parse) {
         settings.git_commit_action = value;
     }
+    if let Some(value) = text("git_pull").and_then(GitPull::parse) {
+        settings.git_pull = value;
+    }
     if let Some(value) = flag("check_updates") {
         settings.check_updates = value;
     }
@@ -808,6 +839,7 @@ mod tests {
             git_diff_side_by_side: true,
             check_updates: false,
             git_commit_action: GitCommitAction::CommitAndPush,
+            git_pull: GitPull::Rebase,
             ..Settings::default()
         };
         write_settings(dir.path(), &settings);
