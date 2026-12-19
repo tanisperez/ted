@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::rc::Rc;
 
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use telaio_git::Executable;
@@ -13,8 +14,12 @@ use crate::state::features::Feature;
 use crate::state::launch::Target;
 use crate::state::settings::{GitCommitAction, Settings, SettingsCategory};
 
+use super::super::explorer::{ICON_SIZE, file_icon};
+use super::super::folder_icon::folder_icon;
 use super::super::root::{AppView, DocumentView, SidePanel};
 use super::{GitConfig, GitEvent, GitHost, GitModel, GitPanel};
+use crate::state::file_icon::file_kind;
+use crate::theme::PaletteExt;
 
 /// The start of the message of the stashes ted makes itself on "Stash and check out".
 const AUTO_STASH_PREFIX: &str = "ted-auto:";
@@ -175,5 +180,19 @@ impl GitHost for TedGitHost {
 
     fn active_diff_path(&self, cx: &App) -> Option<String> {
         self.0.upgrade()?.read(cx).active_diff_path(cx)
+    }
+
+    /// The explorer's icon for the file's type (#142).
+    fn file_icon(&self, name: &str, cx: &App) -> AnyElement {
+        let (icon, color) = file_icon(file_kind(name), &cx.palette());
+        Icon::new(icon)
+            .size(px(ICON_SIZE))
+            .text_color(color)
+            .into_any_element()
+    }
+
+    /// The explorer's two tone folder.
+    fn folder_icon(&self, open: bool, cx: &App) -> AnyElement {
+        folder_icon(open, cx.palette().accent_text, ICON_SIZE).into_any_element()
     }
 }

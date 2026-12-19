@@ -24,9 +24,6 @@ use telaio_git_ui::state::GitAvailability;
 
 use super::root::AppView;
 
-/// Where git is downloaded from, linked when it is missing.
-pub(crate) const INSTALL_GIT_URL: &str = "https://git-scm.com/downloads";
-
 /// The option id of the system's git; any other id is the path itself.
 const GIT_AUTO_ID: &str = "";
 
@@ -298,7 +295,7 @@ fn executable_section(
                 h_flex().child(
                     GhostButton::new("settings-git-install", t!("settings.git.install"))
                         .icon(Icon::new(IconName::ExternalLink))
-                        .on_click(|_, _, cx| cx.open_url(INSTALL_GIT_URL)),
+                        .on_click(|_, _, cx| cx.open_url(telaio_git_ui::INSTALL_GIT_URL)),
                 ),
             )
         })

@@ -1,84 +1,18 @@
-//! The git commands that change the repository (discard, revert a block, init) on [`GitModel`]:
-//! they run one at a time on the background executor, and the status is read again when each one
-//! ends. A failure shows git's own message in a notification. Then `AppView`'s side: opening the
-//! diff and history tabs.
+//! `AppView`'s side of the Git views: opening the diff and history tabs.
 
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use rust_i18n::t;
-use telaio_git::GitError;
 
 use std::collections::HashSet;
 
 use crate::state::git_diff::neighbour;
 use crate::state::launch::Target;
-use telaio_git_ui::state::{ChangeRowKind, RepoState, change_rows};
+use telaio_git_ui::state::{ChangeRowKind, change_rows};
 
 use super::super::root::DocumentView;
-use super::{DiffView, GitEvent, GitModel, HistoryView};
+use super::{DiffView, HistoryView};
 
 use super::super::root::AppView;
-
-impl GitModel {
-    /// Runs `write` on the background executor after the write in flight, if any, then reads the
-    /// status again. A failure shows git's own message in a notification.
-    pub(crate) fn run_write(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        write: impl FnOnce() -> Result<(), GitError> + Send + 'static,
-    ) {
-        let previous = self.tasks.write.take();
-        self.tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
-            if let Some(previous) = previous {
-                previous.await;
-            }
-            let result = cx.background_spawn(async move { write() }).await;
-            let _ = this.update_in(cx, |model, window, cx| {
-                if let Err(error) = result {
-                    show_error(&error.to_string(), window, cx);
-                }
-                model.refresh_status_after_write(cx);
-                // A discard or a revert rewrote files that may be open in other tabs.
-                cx.emit(GitEvent::FilesWritten);
-                cx.notify();
-            });
-        }));
-    }
-
-    /// Runs `git init` in the folder, then discovers the new repository.
-    pub(crate) fn init_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(git), Some(root)) = (self.state.availability.git().cloned(), self.folder.clone())
-        else {
-            return;
-        };
-        if !matches!(self.state.repo, RepoState::NotARepo) {
-            return;
-        }
-        self.tasks.write = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = cx.background_spawn(async move { git.init(&root) }).await;
-            let _ = this.update_in(cx, |model, window, cx| {
-                match result {
-                    Ok(()) => log::info!("initialized a git repository in the folder"),
-                    Err(error) => show_error(&error.to_string(), window, cx),
-                }
-                model.discover(cx);
-                cx.notify();
-            });
-        }));
-    }
-}
-
-/// Shows a failed git command: its own message, verbatim, in a notification.
-pub(crate) fn show_error(message: &str, window: &mut Window, cx: &mut App) {
-    log::warn!("git command failed: {message}");
-    window.push_notification(
-        Notification::error(message.to_string()).title(t!("git.error.title").into_owned()),
-        cx,
-    );
-}
 
 impl AppView {
     /// Shows the diff of a changed file in the diff tab, opening it or reusing it.

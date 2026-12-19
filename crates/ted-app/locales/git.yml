@@ -3,108 +3,15 @@ _version: 2
 "git.toggle":
   en: "Git"
   es: "Git"
-"git.panel.title":
-  en: "Commit"
-  es: "Commit"
-"git.panel.refresh":
-  en: "Refresh"
-  es: "Actualizar"
-"git.panel.discard_all":
-  en: "Discard all changes"
-  es: "Descartar todos los cambios"
-"git.panel.discard":
-  en: "Discard changes"
-  es: "Descartar cambios"
-"git.panel.all_changes":
-  en: "all the changes"
-  es: "todos los cambios"
-"git.panel.show_as_list":
-  en: "Show as list"
-  es: "Mostrar como lista"
-"git.panel.group_by_folder":
-  en: "Group by folder"
-  es: "Agrupar por carpeta"
-"git.panel.changes":
-  en: "Changes"
-  es: "Cambios"
-"git.panel.unversioned":
-  en: "Unversioned"
-  es: "Sin versionar"
-"git.discard.title":
-  en: "Discard changes?"
-  es: "¿Descartar los cambios?"
-"git.discard.text":
-  en: "The changes to %{name} will be lost. This cannot be undone."
-  es: "Se perderán los cambios de %{name}. No se puede deshacer."
-"git.discard.confirm":
-  en: "Discard"
-  es: "Descartar"
-"git.empty.missing":
-  en: "Git is not available"
-  es: "Git no está disponible"
-"git.empty.missing_text":
-  en: "Install git or choose its executable in Settings."
-  es: "Instala git o elige su ejecutable en Configuración."
-"git.empty.open_settings":
-  en: "Git settings"
-  es: "Configuración de Git"
-"git.empty.not_a_repo":
-  en: "Not a git repository"
-  es: "No es un repositorio git"
-"git.empty.not_a_repo_text":
-  en: "This folder is not under version control."
-  es: "Esta carpeta no está bajo control de versiones."
-"git.empty.init":
-  en: "Initialize repository"
-  es: "Inicializar repositorio"
-"git.empty.untrusted":
-  en: "Git does not trust this folder"
-  es: "Git no confía en esta carpeta"
-"git.empty.untrusted_text":
-  en: "Another user owns this repository, as happens with a folder of WSL opened with Git for Windows, so Git refuses to work in it. Trust it only if it is yours: ted adds it to safe.directory in your Git configuration (%{directory})."
-  es: "Este repositorio es de otro usuario, como pasa con una carpeta de WSL abierta con Git para Windows, así que Git se niega a trabajar en él. Confía en él solo si es tuyo: ted lo añade a safe.directory en tu configuración de Git (%{directory})."
-"git.empty.trust":
-  en: "Trust this folder"
-  es: "Confiar en esta carpeta"
-"git.empty.error":
-  en: "Git failed"
-  es: "Git ha fallado"
-"git.empty.no_changes":
-  en: "No changes"
-  es: "Sin cambios"
-"git.empty.clean":
-  en: "The working tree is clean."
-  es: "El árbol de trabajo está limpio."
 "git.empty.ahead.one":
   en: "1 commit to push."
   es: "1 commit pendiente de push."
 "git.empty.ahead.other":
   en: "%{count} commits to push."
   es: "%{count} commits pendientes de push."
-"git.error.title":
-  en: "Git failed"
-  es: "Git ha fallado"
 "git.commit.placeholder":
   en: "Commit message"
   es: "Mensaje del commit"
-"git.commit.amend":
-  en: "Amend"
-  es: "Amend"
-"git.commit.commit":
-  en: "Commit"
-  es: "Commit"
-"git.commit.commit_and_push":
-  en: "Commit and push…"
-  es: "Commit y push…"
-"git.sync.no_remote":
-  en: "This branch has no remote to push to. Add one with git remote add."
-  es: "Esta rama no tiene un remoto al que hacer push. Añade uno con git remote add."
-"git.sync.pushed":
-  en: "Pushed to %{target}."
-  es: "Push a %{target} hecho."
-"git.push.title":
-  en: "Push commits?"
-  es: "¿Hacer push de los commits?"
 "git.push.text.one":
   en: "%{count} commit will be pushed to %{target}:"
   es: "Se enviará %{count} commit a %{target}:"
@@ -117,69 +24,12 @@ _version: 2
 "git.push.more.other":
   en: "and %{count} more"
   es: "y %{count} más"
-"git.push.confirm":
-  en: "Push"
-  es: "Push"
-"git.failure.show_output":
-  en: "Show git output"
-  es: "Ver la salida de git"
-"git.failure.output_title":
-  en: "Git output"
-  es: "Salida de git"
-"git.checkout.title":
-  en: "Check out %{name}?"
-  es: "¿Cambiar a %{name}?"
 "git.checkout.text.one":
   en: "You have %{count} uncommitted change on %{branch}."
   es: "Tienes %{count} cambio sin commit en %{branch}."
 "git.checkout.text.other":
   en: "You have %{count} uncommitted changes on %{branch}."
   es: "Tienes %{count} cambios sin commit en %{branch}."
-"git.checkout.stash":
-  en: "Stash and check out"
-  es: "Guardar con stash y cambiar"
-"git.checkout.stash_text":
-  en: "Restored when you come back to %{branch}."
-  es: "Se restauran al volver a %{branch}."
-"git.checkout.bring":
-  en: "Bring changes"
-  es: "Llevar los cambios"
-"git.checkout.bring_text":
-  en: "Only works if they do not conflict with %{name}."
-  es: "Solo funciona si no chocan con %{name}."
-"git.checkout.confirm":
-  en: "Check out"
-  es: "Cambiar"
-"git.checkout.restored":
-  en: "Restored the changes stashed on %{name}."
-  es: "Se restauraron los cambios guardados en %{name}."
-"git.branch.name_placeholder":
-  en: "Branch name"
-  es: "Nombre de la rama"
-"git.branch.new":
-  en: "New branch"
-  es: "Nueva rama"
-"git.branch.new_from":
-  en: "New branch from %{name}"
-  es: "Nueva rama desde %{name}"
-"git.branch.rename":
-  en: "Rename branch"
-  es: "Renombrar rama"
-"git.branch.delete_title":
-  en: "Delete branch?"
-  es: "¿Borrar la rama?"
-"git.branch.delete_text":
-  en: "The branch %{name} will be deleted. Its commits stay where they are merged."
-  es: "Se borrará la rama %{name}. Sus commits siguen donde estén fusionados."
-"git.branch.force_title":
-  en: "Delete an unmerged branch?"
-  es: "¿Borrar una rama sin fusionar?"
-"git.branch.force_text":
-  en: "%{name} has commits that are not merged anywhere else. Deleting it loses them."
-  es: "%{name} tiene commits que no están fusionados en ninguna otra rama. Si la borras, se pierden."
-"git.branch.force_confirm":
-  en: "Delete anyway"
-  es: "Borrar de todos modos"
 "git.menu.tooltip":
   en: "Branches and history"
   es: "Ramas e historial"
@@ -228,9 +78,6 @@ _version: 2
 "git.menu.fetch":
   en: "Fetch"
   es: "Fetch"
-"git.failure.pull_and_push":
-  en: "Pull and push"
-  es: "Pull y push"
 "git.diff.tab":
   en: "%{name} (changes)"
   es: "%{name} (cambios)"
@@ -318,9 +165,6 @@ _version: 2
 "git.diff.no_changes":
   en: "No changes against the last commit"
   es: "Sin cambios respecto al último commit"
-"git.panel.history":
-  en: "History"
-  es: "Historial"
 "git.log.tab":
   en: "History"
   es: "Historial"
@@ -369,18 +213,6 @@ _version: 2
 "git.diff.of":
   en: "%{chosen} of %{total}"
   es: "%{chosen} de %{total}"
-"git.panel.partial":
-  en: "%{chosen} of %{total} changes"
-  es: "%{chosen} de %{total} cambios"
-"git.panel.show_diff":
-  en: "Show diff"
-  es: "Ver diff"
-"git.panel.expand_all":
-  en: "Expand all"
-  es: "Expandir todo"
-"git.panel.collapse_all":
-  en: "Collapse all"
-  es: "Contraer todo"
 "git.commit.modified.one":
   en: "%{count} modified"
   es: "%{count} modificado"

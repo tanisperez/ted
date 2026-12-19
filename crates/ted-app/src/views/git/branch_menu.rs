@@ -20,7 +20,7 @@ use crate::theme::PaletteExt;
 use telaio_git_ui::branches::{BranchRow, branch_groups, header_detail, local_names};
 
 use super::super::root::AppView;
-use super::branches::CheckoutTarget;
+use telaio_git_ui::CheckoutTarget;
 
 /// The prefix of a branch row's id; the rest is the branch name.
 const ROW_PREFIX: &str = "branch:";

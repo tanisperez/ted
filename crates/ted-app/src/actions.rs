@@ -23,9 +23,6 @@ actions!(
         /// Shows or hides the Git panel in folder mode, like its status bar toggle (`Alt 2`, `Ctrl 2`
         /// on macOS, as Postino's second panel).
         ToggleGit,
-        /// Commits from the Git panel's message (`Ctrl+Enter`), or commits and pushes, as the
-        /// setting says.
-        CommitFromMessage,
         /// Saves the open document (`Ctrl+S`).
         Save,
         /// Opens the Settings modal (`Ctrl+,`).
@@ -222,18 +219,8 @@ pub fn bind_keys(cx: &mut App) {
     // Ctrl+Tab switches tabs on every platform, macOS included, as in Postino. The editor binds
     // only plain `tab` and `shift-tab`, so this still fires while it has the focus.
     // The commit message's Ctrl+Enter / Cmd+Enter, bound after the input's own one (a new line)
-    // so it runs first, and only inside the Git panel's message. `KeyBinding::new` no longer
-    // accepts the `secondary-` alias (gpui-pre 0.3.12).
-    let commit_keys = if cfg!(target_os = "macos") {
-        "cmd-enter"
-    } else {
-        "ctrl-enter"
-    };
-    cx.bind_keys([KeyBinding::new(
-        commit_keys,
-        CommitFromMessage,
-        Some("CommitMessage > Input"),
-    )]);
+    // so it runs first, and only inside the Git panel's message.
+    telaio_git_ui::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new(
             telaio_ui::components::OPEN_SHORTCUTS_KEYSTROKE,
