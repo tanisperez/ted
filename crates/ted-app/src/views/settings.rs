@@ -141,6 +141,11 @@ impl AppView {
         settings::save_settings(settings);
         self.follow_document_icons(cx);
         self.apply_markdown_settings(cx);
+        self.follow_show_whats_new(cx);
+        let check_updates = self.settings.check_updates;
+        self.updater.update(cx, |updater, cx| {
+            updater.set_check_setting(check_updates, cx)
+        });
         // Confirmations and the automatic fetch take effect at once; a new executable is
         // detected by its own setter.
         let config = super::git::git_config(&self.settings);
@@ -387,7 +392,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
                 about_header(&palette, &mono_font),
                 about_whats_new(weak.clone()),
             ];
-            if crate::state::update::updater_enabled() {
+            if view.updater_enabled(cx) {
                 rows.push(about_updates(
                     weak.clone(),
                     settings.check_updates,
@@ -418,7 +423,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
     if category == SettingsCategory::About {
         layout
             .footer(
-                if crate::state::update::updater_enabled() {
+                if view.updater_enabled(cx) {
                     t!("settings.about.footer_updater")
                 } else {
                     t!("settings.about.footer")

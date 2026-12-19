@@ -94,7 +94,7 @@ pub(crate) enum DocumentView {
     /// The Markdown preview of an editor in a tab of its own (`views/markdown_preview.rs`).
     Preview(Entity<super::markdown_preview::MarkdownPreview>),
     /// The release notes of this version (`views/whats_new.rs`). There is one.
-    WhatsNew(Entity<super::whats_new::WhatsNewView>),
+    WhatsNew(Entity<telaio_app::whats_new::WhatsNewView>),
 }
 
 /// One open file: a tab in folder mode, the whole window in file mode.
@@ -229,10 +229,8 @@ pub struct AppView {
     /// Files or folders dragged from outside over the window: how many files, and whether a
     /// folder is among them, for the drop overlay (#98).
     pub(crate) external_drag: Option<(usize, bool)>,
-    /// The in-app updater's state: the check running, an update ready (#99).
-    pub(crate) update: crate::state::update::UpdateState,
-    /// How this copy was installed, read once for the updater.
-    pub(crate) update_env: crate::state::update::UpdateEnv,
+    /// The in-app updater (#99), telaio-app's.
+    pub(crate) updater: Entity<telaio_app::update::Updater>,
     /// The context menu `Shift+F10` opened, while it is open.
     pub(crate) keyboard_menu: Option<super::keyboard_menu::KeyboardMenu>,
     /// Alt+F7's floating window (#184): the uses, where it opened, and the editor it was asked
@@ -290,6 +288,7 @@ impl AppView {
             cx.new(|cx| telaio_git_ui::BranchMenu::new(git, host, shortcuts, window, cx))
         };
         let language_menu = super::language_menu::new_language_menu(window, cx);
+        let check_updates = settings.check_updates;
         let mut view = Self {
             settings,
             recents: recents::load(),
@@ -330,8 +329,7 @@ impl AppView {
             keyboard_menu: None,
             usages_popup: None,
             external_drag: None,
-            update: Default::default(),
-            update_env: crate::state::update::UpdateEnv::detect(),
+            updater: Self::new_updater(check_updates, cx),
             document_icons: DocumentIcons::default(),
             file_index: None,
             indexing: None,
@@ -351,7 +349,6 @@ impl AppView {
             view.open_whats_new(window, cx);
         }
         view.apply_debug_open(window, cx);
-        view.schedule_startup_update_check(cx);
         view
     }
 

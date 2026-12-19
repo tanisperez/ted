@@ -2,8 +2,8 @@
 //! top of the window that finds the folder's files (the recent ones without a folder) and the app's
 //! actions as the user types.
 //!
-//! Built on gpui-kit's `Command`, as Postino's command palette, with its own matching turned off
-//! (`filterable(false)`): the rows it gets are already ranked by `state::palette`. The palette
+//! Built on telaio-ui's `CommandPalette`, as Postino's, with no matching of its own: the rows it
+//! gets are already ranked by `state::palette`. The palette
 //! always has two groups, files and actions; the one with the best match goes first, so a row's
 //! `IndexPath.section` says what it is once that order is known.
 //!
@@ -16,16 +16,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as Lucide;
-use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
-use gpui_kit::component::input::{Input, InputEvent, InputState, Position};
+use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
 use ted_workspace::{ExplorerFilter, FileIndex, index_files};
+use telaio_ui::components::command_palette::{PALETTE_WIDTH, highlighted_with};
 use telaio_ui::components::{
-    MODAL_INNER_RADIUS, ModalPlacement, edit_menu_area, framed_dialog, no_input_menu,
+    CommandPalette, PaletteHandles, highlighted, icon_leading, palette_list, palette_row,
 };
 
 use crate::actions;
@@ -39,16 +39,6 @@ use super::search_symbols::{Preview, SharedPreview, SymbolSource, render_symbols
 use crate::state::file_icon::file_kind;
 use telaio_editor::views::editor::KEY_CONTEXT as EDITOR_CONTEXT;
 
-/// Width of the palette.
-const PALETTE_WIDTH: f32 = 560.0;
-/// Max height of the list under the search field.
-const PALETTE_LIST_HEIGHT: f32 = 440.0;
-/// Room between the list and the card's rounded bottom corners.
-pub(crate) const PALETTE_BOTTOM_PADDING: f32 = 8.0;
-/// Height of the search row: `Command`'s own field cannot be resized, so the palette draws one.
-const SEARCH_ROW_HEIGHT: f32 = 36.0;
-/// Right margin of a row's shortcut, so the list's scrollbar does not cover it.
-const SCROLLBAR_CLEARANCE: f32 = 6.0;
 /// The most files listed for a folder. Past it the search says only the first ones are searched.
 const MAX_INDEXED_FILES: usize = 200_000;
 
@@ -250,7 +240,7 @@ impl AppView {
             document: self.documents.active().is_some(),
             editor: editor.is_some(),
             markdown: self.active_markdown(cx).is_some(),
-            updates: crate::state::update::updater_enabled(),
+            updates: self.updater_enabled(cx),
             git: self.feature_on(crate::state::features::Feature::Git),
             format: self.feature_on(crate::state::features::Feature::Format),
         };
@@ -264,76 +254,28 @@ impl AppView {
             .collect();
 
         let weak = cx.weak_entity();
-        let command_state = cx.new(|cx| CommandState::new(window, cx));
-        let search_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t!("search.hint"))
-                .default_value(query.to_string())
-        });
-        if !query.is_empty() {
-            results.update(cx, |results, cx| results.set_query(query.to_string(), cx));
-            command_state.update(cx, |state, cx| {
-                state.set_query(query.to_string(), window, cx)
-            });
-        }
-        // Typing drives both `Command`'s query (it resets the selection) and the file ranking.
-        let query_subscription = window.subscribe(&search_input, cx, {
-            let command_state = command_state.clone();
-            let results = results.clone();
-            move |input, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let query = input.read(cx).value();
-                    results.update(cx, |results, cx| results.set_query(query.to_string(), cx));
-                    command_state.update(cx, |state, cx| state.set_query(query, window, cx));
-                }
-            }
-        });
-        let focus_input = search_input.clone();
+        let typed = results.clone();
         let closed_preview = preview.clone();
-        window.open_dialog(cx, move |dialog, window, _cx| {
-            let _ = &query_subscription;
-            let preview = preview.clone();
-            let closed_preview = closed_preview.clone();
-            let weak = weak.clone();
-            let command_state = command_state.clone();
-            let search_input = search_input.clone();
-            let results = results.clone();
-            let recent = recent.clone();
-            let actions = actions.clone();
-            let editor = editor.clone();
-            framed_dialog(
-                dialog,
-                PALETTE_WIDTH,
-                None,
-                ModalPlacement::Top {
-                    fraction: 0.14,
-                    min: 48.0,
-                },
-                window,
-                move |_window, cx| {
-                    div()
-                        .child(render_palette(
-                            &weak,
-                            &command_state,
-                            &search_input,
-                            &results,
-                            &recent,
-                            &actions,
-                            editor.as_ref(),
-                            &preview,
-                            cx,
-                        ))
-                        .into_any_element()
-                },
-            )
-            .on_close(move |_, _, cx| Preview::closed(&closed_preview, cx))
-        });
-        // After `open_dialog`, which keeps the focus it finds to give it back on close.
-        // With the cursor after a typed `@` or `#`.
-        let end = query.encode_utf16().count() as u32;
-        focus_input.update(cx, |state, cx| {
-            state.set_cursor_position(Position::new(0, end), window, cx)
-        });
+        // The hints bar stays off: `@` and `#` have their own hints in the list's footer.
+        CommandPalette::new(t!("search.hint"))
+            .query(query)
+            .hints(false)
+            .on_query(move |query, _, cx| {
+                typed.update(cx, |results, cx| results.set_query(query.to_string(), cx));
+            })
+            .on_close(move |_, cx| Preview::closed(&closed_preview, cx))
+            .open(window, cx, move |handles, _window, cx| {
+                render_palette(
+                    &weak,
+                    handles,
+                    &results,
+                    &recent,
+                    &actions,
+                    editor.as_ref(),
+                    &preview,
+                    cx,
+                )
+            });
     }
 
     /// Lists the folder's files again in the background, unless a listing of it already runs.
@@ -468,8 +410,7 @@ fn boxed_action(action: ActionId) -> Option<Box<dyn Action>> {
 #[allow(clippy::too_many_arguments)]
 fn render_palette(
     weak: &WeakEntity<AppView>,
-    command_state: &Entity<CommandState>,
-    search_input: &Entity<InputState>,
+    handles: &PaletteHandles,
     results: &Entity<SearchResults>,
     recent: &[FileRow],
     actions: &[ActionRow],
@@ -481,20 +422,10 @@ fn render_palette(
     match palette::mode(&query) {
         (Mode::Everything, _) => {}
         (mode, query) => {
-            return render_symbols(
-                mode,
-                query,
-                weak,
-                command_state,
-                search_input,
-                results,
-                preview,
-                cx,
-            );
+            return render_symbols(mode, query, weak, handles, results, preview, cx);
         }
     }
     let palette = cx.palette();
-    let mono_font = cx.theme().mono_font_family.clone();
     let state = results.read(cx);
     let query_empty = palette::normalize_query(&state.query).is_empty();
 
@@ -557,11 +488,8 @@ fn render_palette(
     for (row, positions, _) in &ranked_actions {
         let row = row.clone();
         let positions = positions.clone();
-        let row_palette = palette.clone();
-        let row_font = mono_font.clone();
-        action_group = action_group.item(CommandItem::new().child(move |_, _| {
-            render_action_row(&row, &positions, &row_palette, row_font.clone())
-        }));
+        action_group = action_group
+            .item(CommandItem::new().child(move |_, cx| render_action_row(&row, &positions, cx)));
     }
 
     // The actions first when one matches better than every file: `go line` runs Go to line
@@ -586,35 +514,17 @@ fn render_palette(
     };
     let weak = weak.clone();
     let editor = editor.cloned();
-    let search_input = search_input.clone();
     let footer_palette = palette.clone();
-    let command = Command::new(command_state)
-        .bordered(false)
-        .filterable(false)
-        .searchable(false)
-        // The list paints its own background: the room under it is its padding, not the card's,
-        // or a strip of the card's darker color showed along the bottom (#187).
-        .rounded(px(MODAL_INNER_RADIUS))
-        .pb(px(PALETTE_BOTTOM_PADDING))
-        .max_h(px(PALETTE_LIST_HEIGHT))
-        .header(move |_, _, cx| render_search_row(&search_input, cx))
-        .empty(|_, _, _| {
+    let command = palette_list(handles, cx).when_some(note, |command, note| {
+        command.footer(move |_, _, _| {
             div()
-                .py_4()
-                .flex()
-                .justify_center()
-                .child(t!("search.empty").into_owned())
+                .px_3()
+                .pt_2()
+                .text_size(px(12.0))
+                .text_color(footer_palette.fg_subtle)
+                .child(note.clone())
         })
-        .when_some(note, |command, note| {
-            command.footer(move |_, _, _| {
-                div()
-                    .px_3()
-                    .pt_2()
-                    .text_size(px(12.0))
-                    .text_color(footer_palette.fg_subtle)
-                    .child(note.clone())
-            })
-        });
+    });
     groups
         .into_iter()
         .fold(command, Command::group)
@@ -668,29 +578,6 @@ fn run(
     }
 }
 
-/// The search row: the icon and a borderless field at [`SEARCH_ROW_HEIGHT`], inside `Command`'s
-/// key context, so Up, Down, Enter and Escape typed in it still move, confirm and cancel.
-pub(crate) fn render_search_row(search_input: &Entity<InputState>, cx: &App) -> AnyElement {
-    h_flex()
-        .flex_none()
-        .h(px(SEARCH_ROW_HEIGHT))
-        .px_3()
-        .gap_2()
-        .items_center()
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .child(Icon::new(IconName::Search).text_color(cx.theme().muted_foreground))
-        .child(
-            edit_menu_area(search_input).flex_1().child(
-                Input::new(search_input)
-                    .context_menu(no_input_menu())
-                    .appearance(false)
-                    .p_0(),
-            ),
-        )
-        .into_any_element()
-}
-
 /// The side of a file's icon, as in the tabs.
 const FILE_ICON_SIZE: f32 = 15.0;
 
@@ -724,7 +611,7 @@ fn render_file_row(row: &FileRow, palette: &Palette) -> AnyElement {
                 .flex_none()
                 .max_w(px(PALETTE_WIDTH * 0.5))
                 .truncate()
-                .child(highlighted(name, &name_positions, palette.accent_text)),
+                .child(highlighted_with(name, &name_positions, palette.accent_text)),
         )
         .when(!folder.is_empty(), |row_element| {
             row_element.child(
@@ -734,7 +621,11 @@ fn render_file_row(row: &FileRow, palette: &Palette) -> AnyElement {
                     .truncate()
                     .text_size(px(12.0))
                     .text_color(palette.fg_subtle)
-                    .child(highlighted(folder, &row.positions, palette.accent_text)),
+                    .child(highlighted_with(
+                        folder,
+                        &row.positions,
+                        palette.accent_text,
+                    )),
             )
         })
         .into_any_element()
@@ -742,36 +633,13 @@ fn render_file_row(row: &FileRow, palette: &Palette) -> AnyElement {
 
 /// An action row: its icon, the label with the matched characters in `accent_text` and the
 /// shortcut at the right.
-fn render_action_row(
-    row: &ActionRow,
-    positions: &[usize],
-    palette: &Palette,
-    mono_font: SharedString,
-) -> AnyElement {
-    h_flex()
-        .w_full()
-        .items_center()
-        .gap(px(8.0))
-        .child(
-            Icon::new(action_icon(row.action))
-                .small()
-                .text_color(palette.fg_muted),
-        )
-        .child(div().flex_1().min_w_0().truncate().child(highlighted(
-            &row.label,
-            positions,
-            palette.accent_text,
-        )))
-        .children(row.shortcut.clone().map(|shortcut| {
-            div()
-                .flex_none()
-                .mr(px(SCROLLBAR_CLEARANCE))
-                .font_family(mono_font)
-                .text_size(px(11.0))
-                .text_color(palette.fg_subtle)
-                .child(shortcut)
-        }))
-        .into_any_element()
+fn render_action_row(row: &ActionRow, positions: &[usize], cx: &App) -> AnyElement {
+    palette_row(
+        icon_leading(action_icon(row.action), cx),
+        highlighted(&row.label, positions, cx),
+        row.shortcut.clone(),
+        cx,
+    )
 }
 
 fn action_icon(action: ActionId) -> Lucide {
@@ -808,26 +676,4 @@ fn action_icon(action: ActionId) -> Lucide {
         FolderSymbols => Lucide::Hash,
         FormatFile => Lucide::WandSparkles,
     }
-}
-
-/// `text` with the chars at `positions` (char indices, ignoring those past its end) colored
-/// `color`.
-pub(crate) fn highlighted(text: &str, positions: &[usize], color: Hsla) -> AnyElement {
-    let runs: Vec<(std::ops::Range<usize>, HighlightStyle)> = text
-        .char_indices()
-        .enumerate()
-        .filter(|(char_index, _)| positions.contains(char_index))
-        .map(|(_, (start, character))| {
-            (
-                start..start + character.len_utf8(),
-                HighlightStyle {
-                    color: Some(color),
-                    ..Default::default()
-                },
-            )
-        })
-        .collect();
-    StyledText::new(text.to_string())
-        .with_highlights(runs)
-        .into_any_element()
 }
