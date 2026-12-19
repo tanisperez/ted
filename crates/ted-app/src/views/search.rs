@@ -25,7 +25,8 @@ use rust_i18n::t;
 use ted_workspace::{ExplorerFilter, FileIndex, index_files};
 use telaio_ui::components::command_palette::{PALETTE_WIDTH, highlighted_with};
 use telaio_ui::components::{
-    CommandPalette, PaletteHandles, highlighted, icon_leading, palette_list, palette_row,
+    CommandPalette, PaletteHandles, PaletteHints, highlighted, icon_leading, palette_list,
+    palette_row,
 };
 
 use crate::actions;
@@ -256,10 +257,11 @@ impl AppView {
         let weak = cx.weak_entity();
         let typed = results.clone();
         let closed_preview = preview.clone();
-        // The hints bar stays off: `@` and `#` have their own hints in the list's footer.
+        let hinted = results.clone();
+        // One bar of hints in every mode (#207): `@` and `#` have their own keys and a note.
         CommandPalette::new(t!("search.hint"))
             .query(query)
-            .hints(false)
+            .hints_with(move |_, cx| palette_hints(hinted.read(cx)))
             .on_query(move |query, _, cx| {
                 typed.update(cx, |results, cx| results.set_query(query.to_string(), cx));
             })
@@ -407,6 +409,25 @@ fn boxed_action(action: ActionId) -> Option<Box<dyn Action>> {
 
 /// The palette's content: the search row and the two groups, rebuilt on every repaint from the
 /// current query and ranking.
+/// The hints bar of the palette (#207): the mode's keys, and a note while the folder is listed
+/// or when only part of it is searched.
+fn palette_hints(state: &SearchResults) -> PaletteHints {
+    let (mode, _) = palette::mode(&state.query);
+    if mode != Mode::Everything {
+        return super::search_symbols::symbol_hints(mode, state);
+    }
+    let query_empty = palette::normalize_query(&state.query).is_empty();
+    let hints = PaletteHints::standard();
+    match (&state.index, state.indexing) {
+        (None, true) if !query_empty => hints.note(t!("search.indexing")),
+        (Some(index), _) if index.truncated() => hints.note(t!(
+            "search.truncated",
+            count = telaio_app::number::format_integer(index.len() as u64)
+        )),
+        _ => hints,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_palette(
     weak: &WeakEntity<AppView>,
@@ -461,17 +482,6 @@ fn render_palette(
             .into_iter()
             .map(|found| (actions[found.index].clone(), found.positions, found.score))
             .collect();
-    let note = match (&state.index, state.indexing) {
-        (None, true) if !query_empty => Some(t!("search.indexing").into_owned()),
-        (Some(index), _) if index.truncated() => Some(
-            t!(
-                "search.truncated",
-                count = telaio_app::number::format_integer(index.len() as u64)
-            )
-            .into_owned(),
-        ),
-        _ => None,
-    };
 
     let file_heading = match query_empty {
         true => t!("search.recent"),
@@ -514,17 +524,7 @@ fn render_palette(
     };
     let weak = weak.clone();
     let editor = editor.cloned();
-    let footer_palette = palette.clone();
-    let command = palette_list(handles, cx).when_some(note, |command, note| {
-        command.footer(move |_, _, _| {
-            div()
-                .px_3()
-                .pt_2()
-                .text_size(px(12.0))
-                .text_color(footer_palette.fg_subtle)
-                .child(note.clone())
-        })
-    });
+    let command = palette_list(handles, cx);
     groups
         .into_iter()
         .fold(command, Command::group)

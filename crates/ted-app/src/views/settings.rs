@@ -1,8 +1,7 @@
 //! The Settings modal: opened from the title bar gear and `Ctrl ,` / `Cmd ,`, closed with the
-//! cross, Escape or a click outside, as Postino's (`views/settings.rs`). The 0.1.0 subset of the
-//! design: Appearance (language, theme, interface size), Editor (font size, line numbers, current
-//! line, tab size, spaces), Files (save cleanup, explorer excludes, document icons on Linux) and
-//! About.
+//! cross, Escape or a click outside, as Postino's (`views/settings.rs`), with its categories in
+//! the same order (#208): Appearance (language, theme, mode, interface font), Editor (font,
+//! display, cursor, occurrences, indentation), Files, Languages, Git, Features and About.
 //!
 //! Every control writes `AppView::settings` and calls [`AppView::apply_settings`], which applies
 //! the change at once and saves `settings.toml`: there is no Save button.
@@ -26,9 +25,9 @@ use crate::state::launch::shorten_path;
 use crate::state::locale::{self, LANGUAGES, LanguageChoice};
 use crate::state::markdown_view::MarkdownView;
 use crate::state::settings::{
-    self, CursorShapeChoice, MONO_FONT_SIZE_RANGE, MONO_FONT_SIZE_STEP, OccurrencesColor, RULERS,
-    Settings, SettingsCategory, Startup, TAB_SIZES, ThemeChoice, UI_FONT_SIZE_RANGE,
-    UI_FONT_SIZE_STEP, parse_excludes,
+    self, CursorShapeChoice, LineHeightChoice, MONO_FONT_SIZE_RANGE, MONO_FONT_SIZE_STEP,
+    OccurrencesColor, RULERS, Settings, SettingsCategory, Startup, TAB_SIZES, ThemeChoice,
+    UI_FONT_SIZE_RANGE, UI_FONT_SIZE_STEP, parse_excludes,
 };
 use crate::theme::{self, Palette, PaletteExt};
 use telaio_editor::state::editor::set_indentation;
@@ -37,6 +36,7 @@ use super::document_icons;
 use super::features::features_sections;
 use super::logo::logo;
 use super::root::AppView;
+use super::settings_fonts::{FontSelects, font_preview, line_height};
 use crate::state::features::Feature;
 use telaio_editor::views::editor::EditorDisplay;
 use telaio_editor::{CursorShape, OccurrenceColor};
@@ -97,6 +97,7 @@ impl AppView {
         )
         .detach();
         self.occurrences_input = Some(input);
+        self.font_selects = Some(FontSelects::new(&self.settings, window, cx));
         self.create_git_settings(window, cx);
         if self.feature_on(Feature::Format) {
             self.create_format_inputs(window, cx);
@@ -178,6 +179,9 @@ impl AppView {
         commit_input.update(cx, |input, cx| {
             input.set_placeholder(t!("git.commit.placeholder"), window, cx)
         });
+        if let Some(fonts) = &self.font_selects {
+            fonts.refresh(&self.settings, true, window, cx);
+        }
         self.apply_settings(window, cx);
     }
 
@@ -219,6 +223,9 @@ impl AppView {
             ..defaults
         };
         apply_language(self.settings.language);
+        if let Some(fonts) = &self.font_selects {
+            fonts.refresh(&self.settings, true, window, cx);
+        }
         self.apply_settings(window, cx);
         if let Some(page) = &self.git_settings {
             page.update(cx, |page, cx| page.refresh(window, cx));
@@ -264,6 +271,7 @@ pub fn apply_editor_settings(settings: &Settings, cx: &mut App) {
             CursorShapeChoice::Underline => CursorShape::Underline,
         },
         cursor_blink: settings.cursor_blink,
+        line_height: line_height(settings.line_height),
         ..EditorDisplay::default()
     });
 }
@@ -285,6 +293,13 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
     let category = view.settings_category;
     let exclude_input = view.exclude_input.clone();
     let occurrences_input = view.occurrences_input.clone();
+    let (ui_picker, mono_picker) = match &view.font_selects {
+        Some(fonts) => (
+            Some(fonts.ui_picker()),
+            Some(fonts.mono_picker(settings.mono_font.clone().into())),
+        ),
+        None => (None, None),
+    };
     let palette = cx.palette();
     let mono_font = cx.theme().mono_font_family.clone();
 
@@ -326,10 +341,13 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             language_section(weak.clone(), settings.language),
             color_theme_section(weak.clone(), settings.color_theme),
             theme_section(weak.clone(), settings.theme),
-            interface_section(weak.clone(), &settings),
+            interface_section(weak.clone(), &settings, ui_picker),
         ],
         SettingsCategory::Editor => vec![
-            text_section(
+            font_section(weak.clone(), &palette, &settings, mono_picker),
+            display_section(weak.clone(), &palette, &settings),
+            cursor_section(weak.clone(), &palette, &settings),
+            occurrences_section(
                 weak.clone(),
                 &palette,
                 &settings,
@@ -373,7 +391,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
         }
         SettingsCategory::Files => {
             let mut sections = vec![
-                startup_section(weak.clone(), &palette, &settings),
+                startup_section(weak.clone(), &settings),
                 saving_section(weak.clone(), &palette, &settings),
                 explorer_section(exclude_input.as_ref(), cx),
             ];
@@ -388,18 +406,10 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             .map(|page| telaio_git_ui::GitSettings::sections(page, cx))
             .unwrap_or_default(),
         SettingsCategory::About => {
-            let mut rows = vec![
-                about_header(&palette, &mono_font),
-                about_whats_new(weak.clone()),
-            ];
-            if view.updater_enabled(cx) {
-                rows.push(about_updates(
-                    weak.clone(),
-                    settings.check_updates,
-                    &palette,
-                ));
-            }
-            rows
+            vec![
+                about_header(weak.clone(), &palette, &mono_font),
+                about_updates(weak.clone(), &settings, view.updater_enabled(cx), &palette),
+            ]
         }
     };
 
@@ -445,10 +455,30 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
     }
 }
 
-/// The Updates section of About (#99): the automatic check and a check now. Only in a copy that
-/// has the in-app updater.
-fn about_updates(weak: WeakEntity<AppView>, check: bool, palette: &Palette) -> AnyElement {
-    let toggle = switch("settings-check-updates", check, palette, {
+/// The Updates section of About (#99): the automatic check and a check now, only in a copy that
+/// has the in-app updater, and What's new after an update, in every copy (#208).
+fn about_updates(
+    weak: WeakEntity<AppView>,
+    settings: &Settings,
+    updater: bool,
+    palette: &Palette,
+) -> AnyElement {
+    let whats_new = toggle(
+        "settings-show-whats-new",
+        weak.clone(),
+        palette,
+        settings.show_whats_new,
+        |settings, on| settings.show_whats_new = on,
+    );
+    let whats_new = LabeledRow::new(t!("settings.about.show_whats_new"), whats_new)
+        .description(t!("settings.about.show_whats_new_description"));
+    let section = v_flex()
+        .gap(px(14.0))
+        .child(SectionHeading::new(t!("update.setting.title")));
+    if !updater {
+        return section.child(whats_new).into_any_element();
+    }
+    let check = switch("settings-check-updates", settings.check_updates, palette, {
         let weak = weak.clone();
         move |on, window, cx| {
             let _ = weak.update(cx, |view, cx| {
@@ -462,35 +492,24 @@ fn about_updates(weak: WeakEntity<AppView>, check: bool, palette: &Palette) -> A
         .on_click(move |_, window, cx| {
             let _ = weak.update(cx, |view, cx| view.check_for_updates_manually(window, cx));
         });
-    v_flex()
-        .gap(px(14.0))
-        .child(SectionHeading::new(t!("update.setting.title")))
+    section
         .child(
-            LabeledRow::new(t!("update.setting.check"), toggle)
+            LabeledRow::new(t!("update.setting.check"), check)
                 .description(t!("update.setting.check_description")),
         )
+        .child(whats_new)
         .child(LabeledRow::new(t!("update.check_for_updates"), now))
         .into_any_element()
 }
 
-/// The row of About that opens the What's new tab, closing Settings.
-fn about_whats_new(weak: WeakEntity<AppView>) -> AnyElement {
-    let button = SecondaryButton::new("about-whats-new", t!("whats_new.show"))
-        .icon(Icon::new(IconName::Sparkles))
-        .on_click(move |_, window, cx| {
-            window.close_dialog(cx);
-            let _ = weak.update(cx, |view, cx| view.open_whats_new(window, cx));
-        });
-    LabeledRow::new(t!("whats_new.tab"), button)
-        .description(t!("settings.about.whats_new_description"))
-        .into_any_element()
-}
-
 /// The About header: telaio's (`telaio_app::about::header`), with ted's icon in place of the
-/// initial in a square, as the design draws it.
-fn about_header(palette: &Palette, mono_font: &SharedString) -> AnyElement {
+/// initial in a square, as the design draws it. Release notes opens the What's new tab (#208).
+fn about_header(
+    weak: WeakEntity<AppView>,
+    palette: &Palette,
+    mono_font: &SharedString,
+) -> AnyElement {
     let identity = ted_cli::display_identity();
-    let notes_url = identity.release_notes_url();
     let repository = identity.repository;
     h_flex()
         .items_center()
@@ -551,7 +570,10 @@ fn about_header(palette: &Palette, mono_font: &SharedString) -> AnyElement {
                 .child(
                     SecondaryButton::new("about-release-notes", t!("settings.about.release_notes"))
                         .icon(Icon::new(IconName::FileText))
-                        .on_click(move |_, _, cx| cx.open_url(&notes_url)),
+                        .on_click(move |_, window, cx| {
+                            window.close_dialog(cx);
+                            let _ = weak.update(cx, |view, cx| view.open_whats_new(window, cx));
+                        }),
                 )
                 .child(
                     SecondaryButton::new("about-github", "GitHub")
@@ -651,8 +673,12 @@ fn color_theme_section(weak: WeakEntity<AppView>, current: ColorTheme) -> AnyEle
         .into_any_element()
 }
 
-/// "Interface": the UI font size.
-fn interface_section(weak: WeakEntity<AppView>, settings: &Settings) -> AnyElement {
+/// "Interface": the UI font and its size.
+fn interface_section(
+    weak: WeakEntity<AppView>,
+    settings: &Settings,
+    picker: Option<AnyElement>,
+) -> AnyElement {
     let stepper = size_stepper(
         "settings-ui-size",
         settings.ui_font_size,
@@ -667,17 +693,22 @@ fn interface_section(weak: WeakEntity<AppView>, settings: &Settings) -> AnyEleme
     v_flex()
         .gap(px(14.0))
         .child(SectionHeading::new(t!("settings.interface.title")))
+        .when_some(picker, |section, picker| {
+            section.child(
+                LabeledRow::new(t!("settings.font"), picker)
+                    .description(t!("settings.interface.font_description")),
+            )
+        })
         .child(LabeledRow::new(t!("settings.font_size"), stepper))
         .into_any_element()
 }
 
-/// "Text": the editor font size, line numbers and the current line highlight.
-fn text_section(
+/// "Font": the editor font, its size, the line height and a preview of the three.
+fn font_section(
     weak: WeakEntity<AppView>,
     palette: &Palette,
     settings: &Settings,
-    occurrences_input: Option<&Entity<InputState>>,
-    cx: &App,
+    picker: Option<AnyElement>,
 ) -> AnyElement {
     let size = weak.clone();
     let stepper = size_stepper(
@@ -691,10 +722,46 @@ fn text_section(
             });
         },
     );
+    let mut heights = SegmentedControl::new("settings-line-height");
+    for choice in LineHeightChoice::ALL {
+        let weak = weak.clone();
+        heights = heights.item(
+            SegmentedItem::new(choice.label())
+                .selected(choice == settings.line_height)
+                .on_click(move |window, cx| {
+                    let _ = weak.update(cx, |app, cx| {
+                        app.change(window, cx, |settings| settings.line_height = choice)
+                    });
+                }),
+        );
+    }
+    v_flex()
+        .gap(px(14.0))
+        .child(SectionHeading::new(t!("settings.font.title")))
+        .when_some(picker, |section, picker| {
+            section.child(
+                LabeledRow::new(t!("settings.font.mono"), picker)
+                    .description(t!("settings.font.mono_description")),
+            )
+        })
+        .child(LabeledRow::new(t!("settings.font_size"), stepper))
+        .child(
+            LabeledRow::new(t!("settings.font.line_height"), heights)
+                .description(t!("settings.font.line_height_description")),
+        )
+        .child(font_preview(settings, palette))
+        .into_any_element()
+}
+
+/// "Display": line numbers, the current line, indent guides, the ruler and word wrap.
+fn display_section(
+    weak: WeakEntity<AppView>,
+    palette: &Palette,
+    settings: &Settings,
+) -> AnyElement {
     v_flex()
         .gap(px(14.0))
         .child(SectionHeading::new(t!("settings.text.title")))
-        .child(LabeledRow::new(t!("settings.font_size"), stepper))
         .child(LabeledRow::new(
             t!("settings.text.line_numbers"),
             toggle(
@@ -715,46 +782,6 @@ fn text_section(
                 |settings, on| settings.highlight_current_line = on,
             ),
         ))
-        .child(
-            LabeledRow::new(
-                t!("settings.text.cursor_shape"),
-                cursor_shapes(weak.clone(), settings.cursor_shape),
-            )
-            .description(t!("settings.text.cursor_shape_description")),
-        )
-        .child(
-            LabeledRow::new(
-                t!("settings.text.cursor_blink"),
-                toggle(
-                    "settings-cursor-blink",
-                    weak.clone(),
-                    palette,
-                    settings.cursor_blink,
-                    |settings, on| settings.cursor_blink = on,
-                ),
-            )
-            .description(t!("settings.text.cursor_blink_description")),
-        )
-        .child(
-            LabeledRow::new(
-                t!("settings.text.occurrences"),
-                toggle(
-                    "settings-occurrences",
-                    weak.clone(),
-                    palette,
-                    settings.highlight_occurrences,
-                    |settings, on| settings.highlight_occurrences = on,
-                ),
-            )
-            .description(t!("settings.text.occurrences_description")),
-        )
-        .child(
-            LabeledRow::new(
-                t!("settings.text.occurrences_color"),
-                occurrences_colors(weak.clone(), palette, settings, occurrences_input, cx),
-            )
-            .description(t!("settings.text.occurrences_color_description")),
-        )
         .child(LabeledRow::new(
             t!("settings.text.indent_guides"),
             toggle(
@@ -800,6 +827,68 @@ fn text_section(
                 ),
             )
             .description(t!("settings.text.word_wrap_description")),
+        )
+        .into_any_element()
+}
+
+/// "Cursor": its shape and whether it blinks (#195).
+fn cursor_section(weak: WeakEntity<AppView>, palette: &Palette, settings: &Settings) -> AnyElement {
+    v_flex()
+        .gap(px(14.0))
+        .child(SectionHeading::new(t!("settings.cursor.title")))
+        .child(
+            LabeledRow::new(
+                t!("settings.text.cursor_shape"),
+                cursor_shapes(weak.clone(), settings.cursor_shape),
+            )
+            .description(t!("settings.text.cursor_shape_description")),
+        )
+        .child(
+            LabeledRow::new(
+                t!("settings.text.cursor_blink"),
+                toggle(
+                    "settings-cursor-blink",
+                    weak,
+                    palette,
+                    settings.cursor_blink,
+                    |settings, on| settings.cursor_blink = on,
+                ),
+            )
+            .description(t!("settings.text.cursor_blink_description")),
+        )
+        .into_any_element()
+}
+
+/// "Occurrences": whether selecting a word marks the others, and in which color (#133).
+fn occurrences_section(
+    weak: WeakEntity<AppView>,
+    palette: &Palette,
+    settings: &Settings,
+    occurrences_input: Option<&Entity<InputState>>,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .gap(px(14.0))
+        .child(SectionHeading::new(t!("settings.occurrences.title")))
+        .child(
+            LabeledRow::new(
+                t!("settings.text.occurrences"),
+                toggle(
+                    "settings-occurrences",
+                    weak.clone(),
+                    palette,
+                    settings.highlight_occurrences,
+                    |settings, on| settings.highlight_occurrences = on,
+                ),
+            )
+            .description(t!("settings.text.occurrences_description")),
+        )
+        .child(
+            LabeledRow::new(
+                t!("settings.text.occurrences_color"),
+                occurrences_colors(weak, palette, settings, occurrences_input, cx),
+            )
+            .description(t!("settings.text.occurrences_color_description")),
         )
         .into_any_element()
 }
@@ -927,19 +1016,8 @@ fn saving_section(weak: WeakEntity<AppView>, palette: &Palette, settings: &Setti
 }
 
 /// "Startup": what ted shows when it starts without a path.
-fn startup_section(
-    weak: WeakEntity<AppView>,
-    palette: &Palette,
-    settings: &Settings,
-) -> AnyElement {
+fn startup_section(weak: WeakEntity<AppView>, settings: &Settings) -> AnyElement {
     let startup = settings.startup;
-    let whats_new = toggle(
-        "settings-show-whats-new",
-        weak.clone(),
-        palette,
-        settings.show_whats_new,
-        |settings, on| settings.show_whats_new = on,
-    );
     let mut control = SegmentedControl::new("settings-startup");
     for choice in Startup::ALL {
         let weak = weak.clone();
@@ -960,10 +1038,6 @@ fn startup_section(
         .child(
             LabeledRow::new(t!("settings.startup.label"), control)
                 .description(t!("settings.startup.description")),
-        )
-        .child(
-            LabeledRow::new(t!("settings.startup.whats_new"), whats_new)
-                .description(t!("settings.startup.whats_new_description")),
         )
         .into_any_element()
 }
