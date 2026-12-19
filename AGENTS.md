@@ -104,6 +104,10 @@ Expo/React Native conventions here.
   picks its theme separately.
 - What's new (decided on 2026-11-08): as Postino, from `release-notes/X.Y.Z.md`, embedded by
   `crates/ted-app/build.rs`.
+- Since 1.7.0 (#204) the What's new tab, the in-app updater (`Updater`, telaio-app's `update`
+  feature), the global search's palette and fuzzy matching (`CommandPalette`) and the features'
+  hooks and Settings cards (`telaio_app::features`) are telaio's; ted keeps its glue, its rows
+  and its settings.
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
   `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`, `ted colores`, `ted temas`). UI changes are designed there first; read its pages with
   the Artifact tool, never a local copy. There is no local `design_system/` folder any more
