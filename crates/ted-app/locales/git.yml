@@ -96,12 +96,6 @@ _version: 2
 "git.commit.commit_and_push":
   en: "Commit and push…"
   es: "Commit y push…"
-"git.sync.committing":
-  en: "Committing…"
-  es: "Haciendo commit…"
-"git.sync.pushing":
-  en: "Pushing…"
-  es: "Haciendo push…"
 "git.sync.no_remote":
   en: "This branch has no remote to push to. Add one with git remote add."
   es: "Esta rama no tiene un remoto al que hacer push. Añade uno con git remote add."
@@ -126,84 +120,12 @@ _version: 2
 "git.push.confirm":
   en: "Push"
   es: "Push"
-"git.failure.push_rejected":
-  en: "Push rejected"
-  es: "Push rechazado"
-"git.failure.commit":
-  en: "Commit failed"
-  es: "El commit falló"
-"git.failure.push":
-  en: "Push failed"
-  es: "El push falló"
-"git.failure.rejected_text":
-  en: "%{upstream} has commits you do not have. Pull them first, then push again."
-  es: "%{upstream} tiene commits que no tienes. Haz pull primero y luego vuelve a hacer push."
-"git.failure.rejected_text_plain":
-  en: "The remote has commits you do not have. Pull them first, then push again."
-  es: "El remoto tiene commits que no tienes. Haz pull primero y luego vuelve a hacer push."
-"git.failure.auth_text":
-  en: "The remote refused the credentials. ted uses git's credential helper or SSH agent: check that they work in a terminal."
-  es: "El remoto rechazó las credenciales. ted usa el gestor de credenciales de git o el agente SSH: comprueba que funcionan en un terminal."
-"git.failure.no_author_text":
-  en: "Git does not know who you are. Set user.name and user.email with git config."
-  es: "Git no sabe quién eres. Configura user.name y user.email con git config."
-"git.failure.nothing_text":
-  en: "There is nothing staged to commit."
-  es: "No hay nada preparado para el commit."
-"git.failure.conflicts_text":
-  en: "Some files have conflicts. Resolve them in an external tool, then commit."
-  es: "Algunos archivos tienen conflictos. Resuélvelos con una herramienta externa y luego haz commit."
-"git.failure.network_text":
-  en: "The remote could not be reached. Check the connection and try again."
-  es: "No se pudo conectar con el remoto. Comprueba la conexión y vuelve a intentarlo."
-"git.failure.hook_text":
-  en: "A git hook stopped the operation. Its output says why."
-  es: "Un hook de git detuvo la operación. Su salida explica el motivo."
-"git.failure.not_merged_text":
-  en: "The branch has commits that are not merged anywhere else."
-  es: "La rama tiene commits que no están fusionados en ninguna otra."
-"git.failure.local_changes_text":
-  en: "Your uncommitted changes would be overwritten. Commit them or stash them first."
-  es: "Se sobrescribirían tus cambios sin commit. Haz commit o guárdalos con stash primero."
-"git.failure.other_text":
-  en: "Git reported an error. Its output says why."
-  es: "Git informó de un error. Su salida explica el motivo."
 "git.failure.show_output":
   en: "Show git output"
   es: "Ver la salida de git"
 "git.failure.output_title":
   en: "Git output"
   es: "Salida de git"
-"git.time.just_now":
-  en: "just now"
-  es: "ahora mismo"
-"git.time.minutes_ago":
-  en: "%{count} min ago"
-  es: "hace %{count} min"
-"git.time.hours_ago":
-  en: "%{count} h ago"
-  es: "hace %{count} h"
-"git.time.yesterday":
-  en: "yesterday"
-  es: "ayer"
-"git.time.days_ago":
-  en: "%{count} days ago"
-  es: "hace %{count} días"
-"git.time.months_ago":
-  en: "%{count} months ago"
-  es: "hace %{count} meses"
-"git.time.years_ago":
-  en: "%{count} years ago"
-  es: "hace %{count} años"
-"git.branches.recent":
-  en: "Recent"
-  es: "Recientes"
-"git.branches.local":
-  en: "Local"
-  es: "Locales"
-"git.branches.remote":
-  en: "Remote"
-  es: "Remoto"
 "git.checkout.title":
   en: "Check out %{name}?"
   es: "¿Cambiar a %{name}?"
@@ -294,12 +216,6 @@ _version: 2
 "git.menu.to_push":
   en: "%{count} to push"
   es: "%{count} por subir"
-"git.menu.tracks":
-  en: "Tracks %{upstream}"
-  es: "Sigue a %{upstream}"
-"git.menu.last_commit":
-  en: "Last commit %{when}: %{subject}"
-  es: "Último commit %{when}: %{subject}"
 "git.menu.new_branch":
   en: "New branch"
   es: "Nueva rama"
@@ -312,33 +228,6 @@ _version: 2
 "git.menu.fetch":
   en: "Fetch"
   es: "Fetch"
-"git.sync.pulling":
-  en: "Pulling…"
-  es: "Haciendo pull…"
-"git.sync.fetching":
-  en: "Fetching…"
-  es: "Haciendo fetch…"
-"git.sync.checking_out":
-  en: "Checking out…"
-  es: "Cambiando de rama…"
-"git.sync.branching":
-  en: "Updating branches…"
-  es: "Actualizando ramas…"
-"git.failure.pull_conflicts":
-  en: "Pull left conflicts"
-  es: "El pull dejó conflictos"
-"git.failure.pull":
-  en: "Pull failed"
-  es: "El pull falló"
-"git.failure.fetch":
-  en: "Fetch failed"
-  es: "El fetch falló"
-"git.failure.checkout":
-  en: "Checkout failed"
-  es: "No se pudo cambiar de rama"
-"git.failure.branch":
-  en: "Branch operation failed"
-  es: "La operación con la rama falló"
 "git.failure.pull_and_push":
   en: "Pull and push"
   es: "Pull y push"

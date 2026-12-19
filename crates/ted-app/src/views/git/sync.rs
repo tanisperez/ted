@@ -18,10 +18,10 @@ use telaio_ui::components::{
     modal_footer, modal_header, open_confirm_dialog,
 };
 
-use crate::state::git_selection::FileChoice;
-use crate::state::git_sync::{GitFailure, GitOp, auto_fetch_due, can_commit};
 use crate::state::locale::plural;
 use crate::theme::PaletteExt;
+use telaio_git_ui::selection::FileChoice;
+use telaio_git_ui::sync::{GitFailure, GitOp, auto_fetch_due, can_commit};
 
 use super::super::root::AppView;
 

@@ -11,9 +11,9 @@ use telaio_git::GitError;
 
 use std::collections::HashSet;
 
-use crate::state::git::{ChangeRowKind, RepoState, change_rows};
 use crate::state::git_diff::neighbour;
 use crate::state::launch::Target;
+use telaio_git_ui::state::{ChangeRowKind, RepoState, change_rows};
 
 use super::super::root::DocumentView;
 use super::{DiffView, HistoryView};

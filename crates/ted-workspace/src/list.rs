@@ -2,13 +2,13 @@
 //! that the "Exclude from explorer" patterns hide. Entries that `.gitignore` matches are listed
 //! and marked [`DirEntry::ignored`], for the explorer to paint them apart (#135).
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+pub use telaio_text::natural_cmp;
 
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -278,47 +278,6 @@ pub fn list_dir(filter: &ExplorerFilter, dir: &Path) -> Result<Vec<DirEntry>, Li
         started.elapsed()
     );
     Ok(entries)
-}
-
-/// Compares two strings with their digit runs as numbers: `file2` before `file10`.
-pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let (mut a, mut b) = (a.as_bytes(), b.as_bytes());
-    while let (Some(&ca), Some(&cb)) = (a.first(), b.first()) {
-        if ca.is_ascii_digit() && cb.is_ascii_digit() {
-            let (na, rest_a) = split_digits(a);
-            let (nb, rest_b) = split_digits(b);
-            let (ta, tb) = (strip_zeros(na), strip_zeros(nb));
-            let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
-            if ord != Ordering::Equal {
-                return ord;
-            }
-            // Same value: fewer leading zeros first, so the order stays total.
-            let ord = na.len().cmp(&nb.len());
-            if ord != Ordering::Equal {
-                return ord;
-            }
-            (a, b) = (rest_a, rest_b);
-        } else {
-            if ca != cb {
-                return ca.cmp(&cb);
-            }
-            (a, b) = (&a[1..], &b[1..]);
-        }
-    }
-    a.len().cmp(&b.len())
-}
-
-fn split_digits(s: &[u8]) -> (&[u8], &[u8]) {
-    let end = s
-        .iter()
-        .position(|c| !c.is_ascii_digit())
-        .unwrap_or(s.len());
-    s.split_at(end)
-}
-
-fn strip_zeros(s: &[u8]) -> &[u8] {
-    let start = s.iter().position(|&c| c != b'0').unwrap_or(s.len());
-    &s[start..]
 }
 
 #[cfg(test)]

@@ -18,11 +18,11 @@ use telaio_ui::components::{
     modal_footer, modal_header, open_confirm_dialog, text_field,
 };
 
-use crate::state::git::BranchList;
-use crate::state::git_sync::{GitFailure, GitOp};
 use crate::state::locale::plural;
 use crate::theme::metrics::MODAL_WIDTH_DEFAULT;
 use crate::theme::{Palette, PaletteExt};
+use telaio_git_ui::state::BranchList;
+use telaio_git_ui::sync::{GitFailure, GitOp};
 
 use super::super::root::AppView;
 

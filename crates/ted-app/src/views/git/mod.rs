@@ -1,6 +1,6 @@
 //! The Git integration's glue (milestone 0.3.0, ported from Postino): detecting git, discovering
 //! the opened folder's repository and reading its status, always on the background executor. The
-//! results land in [`AppView::git`] (`state::git`), which render reads.
+//! results land in [`AppView::git`] (`telaio_git_ui::state`), which render reads.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -10,11 +10,11 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use telaio_git::Executable;
 
-use crate::state::git::{
+use crate::state::launch::Target;
+use telaio_git_ui::state::{
     GitAvailability, RepoState, change_rows, commit_counts, explorer_marks, needs_detection,
     wsl_distro_of,
 };
-use crate::state::launch::Target;
 
 use super::root::{AppView, DocumentView, SidePanel};
 use crate::state::features::Feature;
@@ -361,9 +361,9 @@ impl AppView {
 }
 
 /// The place of each file of `rows` among the files, by its path in the repository.
-fn file_order(rows: &[crate::state::git::ChangeRow]) -> HashMap<String, usize> {
+fn file_order(rows: &[telaio_git_ui::state::ChangeRow]) -> HashMap<String, usize> {
     rows.iter()
-        .filter(|row| matches!(row.kind, crate::state::git::ChangeRowKind::File { .. }))
+        .filter(|row| matches!(row.kind, telaio_git_ui::state::ChangeRowKind::File { .. }))
         .filter_map(|row| row.repo_paths.first().cloned())
         .enumerate()
         .map(|(index, path)| (path, index))

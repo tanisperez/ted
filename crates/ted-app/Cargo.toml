@@ -27,6 +27,7 @@ telaio-editor = { workspace = true }
 telaio-syntax = { workspace = true }
 telaio-text = { workspace = true }
 telaio-diff = { workspace = true }
+telaio-git-ui = { workspace = true }
 ted-cli = { path = "../ted-cli" }
 ted-workspace = { path = "../ted-workspace" }
 ted-symbols = { path = "../ted-symbols" }

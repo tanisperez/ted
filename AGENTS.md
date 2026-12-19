@@ -73,7 +73,7 @@ Expo/React Native conventions here.
   strip with `»` (revert) per block. A `«` to stage was tried and dropped. Since 1.2.0 (#151) the
   left side is `HEAD`, the strip holds the line numbers of both sides and a check per block.
 - Commits follow IntelliJ's model (decided on 2026-12-14, #151): the panel's checks and the
-  comparer's per block checks are the selection of the next commit (`state/git_selection.rs`),
+  comparer's per block checks are the selection of the next commit (`telaio_git_ui::selection`),
   never the git index. Committing builds a temporary index from `HEAD` with what is checked
   (`telaio_git::Repo::commit_selection`, `GIT_INDEX_FILE`), then resets the committed paths in
   the real index. Stage and Unstage left the panel. Its blocks are computed in memory with `similar` (the version
@@ -131,7 +131,7 @@ crate is added). Dependency direction, no cycles, no crate depends on `ted-app`:
 ```
 ted-app ──> ted-workspace ──> telaio-text
    ├──────> ted-symbols ──> ted-workspace, telaio-syntax
-   ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff (from telaio)
+   ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff, telaio-git-ui (from telaio)
    └──────> ted-cli (standalone, depends on no other ted crate)
 ```
 
@@ -156,7 +156,9 @@ ted-app ──> ted-workspace ──> telaio-text
   `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`.
 - `ted-app`: the gpui binary (`ted`). Views and glue. Git goes through
   telaio's `telaio-git` (it runs the `git` executable, never a library), always on the background
-  executor; the Git views live in `views/git/` and their plain state in `state/git.rs`. UI state that can be
+  executor; the Git views live in `views/git/` and their plain state in telaio's `telaio-git-ui`
+  (the panel's rows, the selection, sync, branches and gutter marks, moved there for Postino,
+  telaio #77). UI state that can be
   tested without a window lives in plain Rust under `ted-app/src/state`, as in Postino.
 
 Everything except `ted-app` is testable with `cargo test`, with no window and no GPU.

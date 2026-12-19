@@ -1,7 +1,7 @@
 //! The Git panel, shown in place of the explorer, as IntelliJ's Commit window (#151): the
 //! folder's changed files as a tree with checkboxes that choose what the next commit takes (not
-//! the git index, see `state::git_selection`), the commit box, and the empty states (git missing, not a repository, no changes). The rows come from
-//! `state::git::change_rows`, rebuilt by [`AppView::rebuild_git_rows`] when the status changes,
+//! the git index, see `telaio_git_ui::selection`), the commit box, and the empty states (git missing, not a repository, no changes). The rows come from
+//! `telaio_git_ui::state::change_rows`, rebuilt by [`AppView::rebuild_git_rows`] when the status changes,
 //! never in render. They are a `uniform_list`, so thousands of untracked files cost only the rows
 //! on screen.
 
@@ -19,15 +19,17 @@ use telaio_ui::components::{
 };
 
 use crate::actions::CommitFromMessage;
-use crate::state::git_sync::{can_commit, can_write_message};
 use crate::state::settings::GitCommitAction;
+use telaio_git_ui::sync::{can_commit, can_write_message};
 
 use crate::state::file_icon::file_kind;
-use crate::state::git::{ChangeGroup, ChangeRow, ChangeRowKind, Check, GitAvailability, RepoState};
 use crate::state::locale::plural;
 use crate::state::settings::SettingsCategory;
 use crate::theme::metrics::{EXPLORER_HEADER_HEIGHT, EXPLORER_LIST_PADDING};
 use crate::theme::{Palette, PaletteExt};
+use telaio_git_ui::state::{
+    ChangeGroup, ChangeRow, ChangeRowKind, Check, GitAvailability, RepoState,
+};
 
 use super::super::explorer::{HEADER_BUTTON_SIZE, HEADER_ICON_SIZE, ICON_SIZE, file_icon};
 use super::super::folder_icon::folder_icon;

@@ -1,5 +1,5 @@
 //! The branch menu of the status bar, ported from Postino: telaio's searchable menu filled with
-//! the branches of `state::git_branches`, the View history, New branch, Pull, Push and Fetch actions, a submenu
+//! the branches of `telaio_git_ui::branches`, the View history, New branch, Pull, Push and Fetch actions, a submenu
 //! per branch and the "Create branch" row. The rows are rebuilt when the branches change, never in
 //! render.
 
@@ -16,8 +16,8 @@ use telaio_ui::components::{
 };
 
 use crate::actions::hints;
-use crate::state::git_branches::{BranchRow, branch_groups, header_detail, local_names};
 use crate::theme::PaletteExt;
+use telaio_git_ui::branches::{BranchRow, branch_groups, header_detail, local_names};
 
 use super::super::root::AppView;
 use super::branches::CheckoutTarget;

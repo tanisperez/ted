@@ -33,11 +33,11 @@ use telaio_ui::components::{
 use telaio_ui::metrics::VIRTUAL_TABLE_ROW_HEIGHT;
 
 use crate::state::commit_message;
-use crate::state::git_branches::relative_time;
 use crate::state::locale::plural;
 use crate::state::window::HistoryLayout;
 use crate::theme::{Palette, PaletteExt};
 use crate::views::root::AppView;
+use telaio_git_ui::branches::relative_time;
 
 use super::super::scrollbars::scrollbar_overlay;
 use super::diff_view::{DiffView, DiffViewEvent, short_oid};

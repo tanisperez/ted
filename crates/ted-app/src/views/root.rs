@@ -32,7 +32,6 @@ use crate::actions::{
     OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts, OpenSwitcher, PreviousTab, Save,
     ShowWhatsNew, ToggleExplorer, ToggleGit, ZoomIn, ZoomOut, ZoomReset,
 };
-use crate::state::git::GitState;
 use crate::state::launch::{self, LaunchError, Target};
 use crate::state::recents::{self, Recents};
 use crate::state::settings::{Settings, SettingsCategory, Startup};
@@ -41,6 +40,7 @@ use crate::theme::PaletteExt;
 use crate::theme::metrics::{EXPLORER_WIDTH, EXPLORER_WIDTH_MAX, EXPLORER_WIDTH_MIN};
 use telaio_editor::state::editor::{EditorState, estimate_lines};
 use telaio_editor::state::syntax::Syntax;
+use telaio_git_ui::state::GitState;
 
 use super::choice::{Choice, ChoiceStyle, ask};
 use super::document_icons::DocumentIcons;

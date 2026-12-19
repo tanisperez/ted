@@ -167,7 +167,7 @@ pub struct ExplorerView {
     pending_reveal: Option<PathBuf>,
     scroll: UniformListScrollHandle,
     focus_handle: FocusHandle,
-    /// The git status letters, by path relative to the root (`state::git::explorer_marks`).
+    /// The git status letters, by path relative to the root (`telaio_git_ui::state::explorer_marks`).
     git_marks: Arc<HashMap<String, char>>,
     /// The folders git ignores whole (#148), absolute.
     ignored_dirs: Arc<HashSet<PathBuf>>,

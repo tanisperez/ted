@@ -1,4 +1,4 @@
-//! Fills the editors' git change marks (`state::git_gutter`). Only a file the status lists as
+//! Fills the editors' git change marks (`telaio_git_ui::gutter`). Only a file the status lists as
 //! changed costs a `git diff`; a clean file gets no marks without running git. The diff runs on
 //! the background executor and its marks are kept only while the buffer is still the text that
 //! was on disk: an edit hides them until the next save.
@@ -11,9 +11,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use telaio_git::{Change, DiffSource, parse_file_diff};
 
-use crate::state::git::{ChangeRowKind, change_rows};
-use crate::state::git_gutter::{GitMarks, gutter_marks};
 use crate::state::launch::Target;
+use telaio_git_ui::gutter::{GitMarks, gutter_marks};
+use telaio_git_ui::state::{ChangeRowKind, change_rows};
 
 use super::super::root::{AppView, DocumentView};
 use telaio_editor::views::editor::EditorView;

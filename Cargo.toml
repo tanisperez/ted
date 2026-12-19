@@ -41,6 +41,9 @@ telaio-text = { git = "https://github.com/tanisperez/telaio", tag = "v0.48.0" }
 telaio-syntax = { git = "https://github.com/tanisperez/telaio", tag = "v0.48.0", features = ["all-languages", "markdown-preview"] }
 # The side by side comparer of the diff tab (#144), moved from ted to telaio.
 telaio-diff = { git = "https://github.com/tanisperez/telaio", tag = "v0.48.0" }
+# The Git integration shared with Postino: the commit panel, selection, sync, branches and gutter
+# marks (telaio #77).
+telaio-git-ui = { git = "https://github.com/tanisperez/telaio", tag = "v0.48.0" }
 # Folder explorer: gitignore matching, file watching and the batched channel. The exact versions
 # gpui already builds.
 ignore = "0.4.33"

@@ -18,9 +18,9 @@ use telaio_ui::components::{
     switch_halo,
 };
 
-use crate::state::git::GitAvailability;
 use crate::state::settings::{GitCommitAction, Settings};
 use crate::theme::Palette;
+use telaio_git_ui::state::GitAvailability;
 
 use super::root::AppView;
 
