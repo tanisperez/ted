@@ -47,6 +47,21 @@ description: Every setting of ted, its default, and the settings.toml file.
     </tbody>
 </table></div>
 
+<h2 id="keyboard">Keyboard</h2>
+<p><strong>Keymap</strong> picks the keys to start from: <strong>ted</strong>, the default, most of them IntelliJ's, <strong>VS Code</strong> or <strong>Eclipse</strong>. <a href="keyboard-shortcuts.html#keymaps">Keyboard shortcuts</a> compares them.</p>
+<p>The list below has every action with its keys. The search field filters it by name, or by a shortcut pressed in it. A click on the keys of an action waits for the new ones: <kbd>Esc</kbd> cancels and <kbd>Backspace</kbd> leaves the action with no shortcut. When the keys belong to another action, ted says which one and asks before taking them. A changed key shows in the accent color, with an arrow that goes back to the one of the map.</p>
+<p>A shortcut needs <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>Cmd</kbd>, or a function key. Copy, cut, paste, undo, save, <kbd>F1</kbd> and the keys that move the cursor are fixed.</p>
+<p>Only the map and the changes are saved, in <code>settings.toml</code>. There, a shortcut can also be a sequence, such as <code>"Ctrl+K Ctrl+S"</code>:</p>
+```toml title="settings.toml"
+[keymap]
+base = "eclipse"        # ted, vscode or eclipse
+
+[keymap.custom]
+find_usages = "Alt+F7"
+push = "Ctrl+Alt+K"
+open_file = ""          # no shortcut
+```
+
 <h2 id="files">Files</h2>
 <div class="table"><table>
     <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>

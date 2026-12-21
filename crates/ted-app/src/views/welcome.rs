@@ -15,7 +15,7 @@ use telaio_ui::components::{SecondaryButton, SectionLabel};
 
 use super::logo::logo;
 
-use crate::actions::hints;
+use crate::state::keymap;
 use crate::state::launch::{display_name, shorten_path};
 use crate::theme::metrics::{
     RADIUS_MD, WELCOME_BUTTON_HEIGHT, WELCOME_COLUMN_GAP, WELCOME_COLUMN_MIN_WIDTH,
@@ -38,7 +38,7 @@ impl AppView {
                 "open-folder",
                 AssetIcon::FolderOpen,
                 t!("welcome.open_folder"),
-                hints::OPEN_FOLDER,
+                keymap::hint("open_folder"),
                 |this, window, cx| this.prompt_open(true, window, cx),
                 cx,
             ))
@@ -46,7 +46,7 @@ impl AppView {
                 "open-file",
                 AssetIcon::FileInput,
                 t!("welcome.open_file"),
-                hints::OPEN_FILE,
+                keymap::hint("open_file"),
                 |this, window, cx| this.prompt_open(false, window, cx),
                 cx,
             ))
@@ -54,7 +54,7 @@ impl AppView {
                 "new-file",
                 AssetIcon::FilePlus,
                 t!("open.new_file"),
-                hints::NEW_FILE,
+                keymap::hint("new_file"),
                 |this, window, cx| this.new_document(window, cx),
                 cx,
             ));
@@ -151,7 +151,7 @@ impl AppView {
         id: &'static str,
         icon: AssetIcon,
         label: impl Into<SharedString>,
-        hint: &'static str,
+        hint: String,
         action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -171,14 +171,14 @@ impl AppView {
             .hover(move |style| style.border_color(hover_border).bg(hover_bg))
             .child(Icon::new(icon).text_color(palette.accent_text))
             .child(div().font_weight(FontWeight::MEDIUM).child(label.into()))
-            .child(
+            .children((!hint.is_empty()).then(|| {
                 div()
                     .ml_1()
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_size(px(11.0))
                     .text_color(palette.fg_subtle)
-                    .child(hint),
-            )
+                    .child(hint)
+            }))
             .on_click(cx.listener(move |this, _, window, cx| action(this, window, cx)))
     }
 

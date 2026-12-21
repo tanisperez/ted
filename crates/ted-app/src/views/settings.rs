@@ -1,7 +1,7 @@
 //! The Settings modal: opened from the title bar gear and `Ctrl ,` / `Cmd ,`, closed with the
 //! cross, Escape or a click outside, as Postino's (`views/settings.rs`), with its categories in
 //! the same order (#208): Appearance (language, theme, mode, interface font, window), Editor (font,
-//! display, cursor, occurrences, indentation), Files, Languages, Git, Features and About.
+//! display, cursor, occurrences, indentation), Keyboard (`views/keymap.rs`), Files, Languages, Git, Features and About.
 //!
 //! Every control writes `AppView::settings` and calls [`AppView::apply_settings`], which applies
 //! the change at once and saves `settings.toml`: there is no Save button.
@@ -24,6 +24,7 @@ use telaio_ui::components::{
 };
 use telaio_ui::translucency::{OPACITY_RANGE, OPACITY_STEP, Translucency, round_opacity};
 
+use crate::state::keymap;
 use crate::state::launch::shorten_path;
 use crate::state::locale::{self, LANGUAGES, LanguageChoice};
 use crate::state::markdown_view::MarkdownView;
@@ -105,6 +106,7 @@ impl AppView {
         self.occurrences_input = Some(input);
         self.font_selects = Some(FontSelects::new(&self.settings, window, cx));
         self.opacity_sliders = Some(OpacitySliders::new(&self.settings, window, cx));
+        self.create_keymap_page(window, cx);
         self.create_git_settings(window, cx);
         if self.feature_on(Feature::Format) {
             self.create_format_inputs(window, cx);
@@ -236,6 +238,8 @@ impl AppView {
         }
         self.opacity_sliders = Some(OpacitySliders::new(&self.settings, window, cx));
         self.apply_settings(window, cx);
+        self.reset_keymap_page(cx);
+        self.apply_keymap_change(cx);
         if let Some(page) = &self.git_settings {
             page.update(cx, |page, cx| page.refresh(window, cx));
         }
@@ -248,6 +252,7 @@ impl AppView {
 
     fn set_category(&mut self, category: SettingsCategory, cx: &mut Context<Self>) {
         self.settings_category = category;
+        self.reset_keymap_page(cx);
         self.settings_scroll.set_offset(Point::default());
         cx.notify();
     }
@@ -332,6 +337,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
         let icon = match category {
             SettingsCategory::Appearance => IconName::Palette,
             SettingsCategory::Editor => IconName::SquarePen,
+            SettingsCategory::Keyboard => IconName::Keyboard,
             SettingsCategory::Languages => IconName::Languages,
             SettingsCategory::Files => IconName::Files,
             SettingsCategory::Features => IconName::Blocks,
@@ -367,6 +373,13 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             ),
             indentation_section(weak.clone(), &palette, &settings),
         ],
+        SettingsCategory::Keyboard => super::keymap::keymap_sections(
+            weak.clone(),
+            &palette,
+            &settings.keymap,
+            view.keymap_page.as_ref(),
+            cx,
+        ),
         SettingsCategory::Languages => {
             super::languages::languages_sections(weak.clone(), &palette, &settings)
         }
@@ -980,7 +993,10 @@ fn display_section(
                     |settings, on| settings.word_wrap = on,
                 ),
             )
-            .description(t!("settings.text.word_wrap_description")),
+            .description(t!(
+                "settings.text.word_wrap_description",
+                keys = keymap::mention("toggle_wrap")
+            )),
         )
         .into_any_element()
 }

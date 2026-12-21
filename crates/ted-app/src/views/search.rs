@@ -355,8 +355,12 @@ fn shortcut_of(action: ActionId, window: &Window) -> Option<SharedString> {
         false => KeyContext::default(),
     };
     let binding = window.highest_precedence_binding_for_action_in_context(&*boxed, context)?;
-    let keystroke = binding.keystrokes().first()?;
-    Some(Kbd::format(keystroke.as_keystroke()).into())
+    // A binding may be a sequence (VS Code's Ctrl+K Ctrl+O).
+    let strokes = binding.keystrokes().iter();
+    let strokes: Vec<String> = strokes
+        .map(|stroke| Kbd::format(stroke.as_keystroke()))
+        .collect();
+    Some(strokes.join(" ").into())
 }
 
 fn is_editor_action(action: ActionId) -> bool {

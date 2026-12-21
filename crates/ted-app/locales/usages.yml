@@ -40,8 +40,8 @@ _version: 2
   en: "Find usages needs Go to definition on, in a file of a language it knows"
   es: "Buscar usos necesita Ir a la definición encendido, en un archivo de un lenguaje que conozca"
 "usages.pin":
-  en: "Move to a tab (Alt+F7)"
-  es: "Pasar a una pestaña (Alt+F7)"
+  en: "Move to a tab"
+  es: "Pasar a una pestaña"
 "usages.hint_move":
   en: "move"
   es: "moverse"

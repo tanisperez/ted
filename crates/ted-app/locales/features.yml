@@ -28,8 +28,8 @@ _version: 2
   en: "Go to definition"
   es: "Ir a la definición"
 "features.go_to_definition.description":
-  en: "Ctrl+click and F12 on a class, a method or a function. Alt+F7 finds its usages and Ctrl+T searches the symbols of the folder. Alt+Left and Alt+Right go back and forward."
-  es: "Ctrl+clic y F12 sobre una clase, un método o una función. Alt+F7 busca sus usos y Ctrl+T busca los símbolos de la carpeta. Alt+Izquierda y Alt+Derecha para volver y avanzar."
+  en: "Ctrl+click and %{definition} on a class, a method or a function. %{usages} finds its usages and %{symbols} searches the symbols of the folder. %{back} and %{forward} go back and forward."
+  es: "Ctrl+clic y %{definition} sobre una clase, un método o una función. %{usages} busca sus usos y %{symbols} busca los símbolos de la carpeta. %{back} y %{forward} para volver y avanzar."
 "features.go_to_definition.cost":
   en: "index when a folder opens"
   es: "índice al abrir una carpeta"
@@ -61,8 +61,8 @@ _version: 2
   en: "Format file"
   es: "Formatear archivo"
 "features.format.description":
-  en: "Ctrl+Alt+L formats with the formatter of the language, if it is installed."
-  es: "Ctrl+Alt+L formatea con el formateador del lenguaje, si está instalado."
+  en: "%{format} formats with the formatter of the language, if it is installed."
+  es: "%{format} formatea con el formateador del lenguaje, si está instalado."
 "features.format.cost":
   en: "runs external programs"
   es: "ejecuta programas externos"

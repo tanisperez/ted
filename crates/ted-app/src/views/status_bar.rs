@@ -19,6 +19,7 @@ use telaio_text::{Indent, LineEnding};
 use telaio_ui::components::{NeutralButtonExt, SearchableMenu, menu_choice_item, rich_menu_width};
 
 use crate::state::features::Feature;
+use crate::state::keymap;
 use crate::state::settings::TAB_SIZES;
 
 use crate::actions::{OpenShortcuts, ToggleExplorer, ToggleGit};
@@ -208,7 +209,10 @@ impl AppView {
                             .when(language_menu_open, |button| {
                                 button.bg(palette.hover).text_color(palette.fg)
                             })
-                            .tooltip(t!("status.language_tooltip"))
+                            .tooltip(keymap::with_keys(
+                                t!("status.language_tooltip"),
+                                "change_language",
+                            ))
                             .child(status.language),
                         cx,
                     ))
@@ -422,7 +426,11 @@ impl AppView {
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
             .tooltip(|window, cx| {
-                Tooltip::new(SharedString::from(t!("status.position_tooltip"))).build(window, cx)
+                Tooltip::new(SharedString::from(keymap::with_keys(
+                    t!("status.position_tooltip"),
+                    "goto",
+                )))
+                .build(window, cx)
             })
             .child(position)
             .on_click(cx.listener(|this, _, window, cx| {
@@ -460,8 +468,8 @@ impl AppView {
             .hover(move |style| style.bg(hover))
             .tooltip(move |window, cx| {
                 let label = match wrap {
-                    true => t!("status.wrap_on"),
-                    false => t!("status.wrap_off"),
+                    true => keymap::with_keys(t!("status.wrap_on"), "toggle_wrap"),
+                    false => keymap::with_keys(t!("status.wrap_off"), "toggle_wrap"),
                 };
                 Tooltip::new(SharedString::from(label)).build(window, cx)
             })

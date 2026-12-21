@@ -19,8 +19,8 @@ _version: 2
   en: "Plain text"
   es: "Texto plano"
 "status.position_tooltip":
-  en: "Go to line (Ctrl+G)"
-  es: "Ir a la línea (Ctrl+G)"
+  en: "Go to line"
+  es: "Ir a la línea"
 "status.vim_normal":
   en: "NORMAL"
   es: "NORMAL"
@@ -40,11 +40,11 @@ _version: 2
   en: "Wrap"
   es: "Ajuste"
 "status.wrap_on":
-  en: "Long lines wrap (Alt+Z)"
-  es: "Las líneas largas se ajustan (Alt+Z)"
+  en: "Long lines wrap"
+  es: "Las líneas largas se ajustan"
 "status.wrap_off":
-  en: "Long lines do not wrap (Alt+Z)"
-  es: "Las líneas largas no se ajustan (Alt+Z)"
+  en: "Long lines do not wrap"
+  es: "Las líneas largas no se ajustan"
 "status.language_search":
   en: "Search language…"
   es: "Buscar lenguaje…"
@@ -61,8 +61,8 @@ _version: 2
   en: "close"
   es: "cerrar"
 "status.language_tooltip":
-  en: "Highlight as another language (Alt+L)"
-  es: "Resaltar como otro lenguaje (Alt+L)"
+  en: "Highlight as another language"
+  es: "Resaltar como otro lenguaje"
 "status.line_ending_tooltip":
   en: "Line separator"
   es: "Separador de línea"

@@ -366,7 +366,13 @@ pub(super) fn languages_sections(
             div()
                 .text_size(px(12.0))
                 .text_color(palette.fg_muted)
-                .child(t!("settings.languages.explain").into_owned()),
+                .child(
+                    t!(
+                        "settings.languages.explain",
+                        keys = crate::state::keymap::mention("toggle_wrap")
+                    )
+                    .into_owned(),
+                ),
         );
     vec![page.into_any_element()]
 }

@@ -13,7 +13,8 @@ use gpui_kit::*;
 use rust_i18n::t;
 use telaio_ui::components::menu_shortcut_item;
 
-use crate::actions::{CopyPath, RevealInFileManager, hints};
+use crate::actions::{CopyPath, RevealInFileManager};
+use crate::state::keymap;
 use crate::state::launch::{Target, relative_path};
 
 use super::root::AppView;
@@ -47,7 +48,7 @@ pub(crate) fn path_items(
     let mut menu = menu.item(menu_shortcut_item(
         IconName::Copy,
         t!("open.copy_path"),
-        hints::COPY_PATH,
+        keymap::hint("copy_path"),
         move |window, cx| copy_path(full.clone(), window, cx),
     ));
     if let Some(relative) = root.and_then(|root| relative_path(root, path)) {
@@ -62,7 +63,7 @@ pub(crate) fn path_items(
     menu.item(menu_shortcut_item(
         IconName::FolderSearch,
         t!("open.reveal"),
-        hints::REVEAL,
+        keymap::hint("reveal"),
         move |_, cx| reveal(&target, folder, cx),
     ))
 }

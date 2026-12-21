@@ -115,6 +115,8 @@ fn main() -> ExitCode {
         views::bind_find_keys(cx);
         views::bind_goto_keys(cx);
         views::bind_find_files_keys(cx);
+        views::keep_fixed_bindings(cx);
+        views::apply_keymap(&settings.keymap, cx);
         theme::install(cx, &settings);
         views::apply_editor_settings(&settings, cx);
 

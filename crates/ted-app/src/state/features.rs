@@ -22,6 +22,8 @@ use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
 use rust_i18n::t;
+
+use super::keymap;
 use serde::ser::{Serialize, SerializeMap, Serializer};
 use telaio_syntax::{Language, has_symbols, has_tags};
 
@@ -85,7 +87,20 @@ impl telaio_app::features::Feature for Feature {
     }
 
     fn description(self) -> String {
-        t!(format!("features.{}.description", self.key())).into_owned()
+        let key = format!("features.{}.description", self.key());
+        match self {
+            Feature::GoToDefinition => t!(
+                key,
+                definition = keymap::mention("go_to_definition"),
+                usages = keymap::mention("find_usages"),
+                symbols = keymap::mention("folder_symbols"),
+                back = keymap::mention("navigate_back"),
+                forward = keymap::mention("navigate_forward")
+            ),
+            Feature::Format => t!(key, format = keymap::mention("format_file")),
+            _ => t!(key),
+        }
+        .into_owned()
     }
 
     /// What having it on costs, for the pill of its card, when it is worth saying.

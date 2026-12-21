@@ -17,6 +17,7 @@ use telaio_ui::{ColorTheme, Translucency};
 
 use super::config::config_dir;
 use super::features::Features;
+use super::keymap::Keymap;
 use super::languages::Languages;
 use super::locale::LanguageChoice;
 use super::markdown_view::MarkdownView;
@@ -38,6 +39,8 @@ pub enum SettingsCategory {
     #[default]
     Appearance,
     Editor,
+    /// The keymap (#219).
+    Keyboard,
     /// What each language changes of Editor (#84).
     Languages,
     Files,
@@ -48,10 +51,11 @@ pub enum SettingsCategory {
 
 impl SettingsCategory {
     /// In the order of the left column, the same rule as Postino's (#208): how it looks
-    /// (Appearance, Editor), what is ted's own (Files, Languages), Git, Features and About.
-    pub const ALL: [SettingsCategory; 7] = [
+    /// (Appearance, Editor), its keys (Keyboard), what is ted's own (Files, Languages), Git, Features and About.
+    pub const ALL: [SettingsCategory; 8] = [
         SettingsCategory::Appearance,
         SettingsCategory::Editor,
+        SettingsCategory::Keyboard,
         SettingsCategory::Files,
         SettingsCategory::Languages,
         SettingsCategory::Git,
@@ -64,6 +68,7 @@ impl SettingsCategory {
         match self {
             SettingsCategory::Appearance => t!("settings.category.appearance"),
             SettingsCategory::Editor => t!("settings.category.editor"),
+            SettingsCategory::Keyboard => t!("settings.category.keyboard"),
             SettingsCategory::Languages => t!("settings.category.languages"),
             SettingsCategory::Files => t!("settings.category.files"),
             SettingsCategory::Features => t!("settings.category.features"),
@@ -493,6 +498,8 @@ pub struct Settings {
     pub git_pull: GitPull,
     /// Whether ted looks for a new version once, a few seconds after it starts (#99).
     pub check_updates: bool,
+    /// The keys of the actions (#219), as the `[keymap]` table.
+    pub keymap: Keymap,
     /// What each language changes of Editor (#84), as `[languages.*]` tables.
     pub languages: Languages,
     /// The features that can be turned off (#170): last, as `[features.*]` tables.
@@ -562,6 +569,7 @@ impl Default for Settings {
             git_confirm_push: true,
             git_diff_side_by_side: false,
             check_updates: true,
+            keymap: Keymap::default(),
             languages: Languages::default(),
             features: Features::default(),
             git_commit_action: GitCommitAction::default(),
@@ -790,6 +798,7 @@ fn parse_settings(content: &str) -> Settings {
     if let Some(value) = flag("check_updates") {
         settings.check_updates = value;
     }
+    settings.keymap = Keymap::parse(&table);
     settings.languages = Languages::parse(&table);
     settings.features = Features::parse(&table);
     settings
@@ -959,6 +968,21 @@ mod tests {
             parse_settings("highlight_max_size_mb = \"big\"").highlight_max_size_mb,
             Settings::default().highlight_max_size_mb
         );
+    }
+
+    #[test]
+    fn the_keymap_round_trips_and_skips_what_it_does_not_know() {
+        let mut settings = Settings::default();
+        settings.keymap.base = crate::state::keymap::BaseKeymap::Eclipse;
+        settings.keymap.assign("find_usages", "alt-f7".into());
+        settings.keymap.assign("push", String::new());
+        settings.keymap.assign("open_file", "ctrl-k ctrl-o".into());
+        let text = toml::to_string_pretty(&settings).expect("settings as TOML");
+        assert!(text.contains("find_usages = \"Alt+F7\""), "{text}");
+        assert!(text.contains("open_file = \"Ctrl+K Ctrl+O\""), "{text}");
+        assert_eq!(parse_settings(&text), settings);
+        let odd = "[keymap]\nbase = \"emacs\"\n[keymap.custom]\nfly = \"Ctrl+Y\"\npush = 3\n";
+        assert_eq!(parse_settings(odd).keymap, Default::default());
     }
 
     #[test]

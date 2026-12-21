@@ -1,0 +1,77 @@
+# The Keyboard page of Settings (#219).
+_version: 2
+"keymap.title":
+  en: "Keymap"
+  es: "Mapa de teclado"
+"keymap.description.ted":
+  en: "The keys of always, most of them IntelliJ's."
+  es: "Las teclas de siempre, casi todas de IntelliJ."
+"keymap.description.vscode":
+  en: "The keys of Visual Studio Code."
+  es: "Las teclas de Visual Studio Code."
+"keymap.description.eclipse":
+  en: "The keys of Eclipse."
+  es: "Las teclas de Eclipse."
+"keymap.search":
+  en: "Search for an action or press a key"
+  es: "Buscar una acción o pulsar una tecla"
+"keymap.no_match":
+  en: "No action has that name or those keys."
+  es: "Ninguna acción tiene ese nombre ni esas teclas."
+"keymap.group.search":
+  en: "Search"
+  es: "Buscar"
+"keymap.group.code":
+  en: "Code"
+  es: "Código"
+"keymap.group.editor":
+  en: "Editor"
+  es: "Editor"
+"keymap.group.window":
+  en: "Files and window"
+  es: "Archivos y ventana"
+"keymap.group.git":
+  en: "Git"
+  es: "Git"
+"keymap.none":
+  en: "No shortcut"
+  es: "Sin atajo"
+"keymap.none_inline":
+  en: "no shortcut"
+  es: "sin atajo"
+"keymap.press":
+  en: "Press the keys…"
+  es: "Pulsa las teclas…"
+"keymap.listening":
+  en: "Esc cancels. Backspace leaves it with no shortcut."
+  es: "Esc cancela. Retroceso la deja sin atajo."
+"keymap.needs_modifier":
+  en: "It needs Ctrl, Alt or Cmd, or a function key."
+  es: "Necesita Ctrl, Alt o Cmd, o una tecla de función."
+"keymap.fixed":
+  en: "%{keys} is a fixed key of ted. Press another one."
+  es: "%{keys} es una tecla fija de ted. Pulsa otra."
+"keymap.taken":
+  en: "%{keys} is already %{action}, which would be left with no shortcut."
+  es: "%{keys} ya es %{action}, que se quedaría sin atajo."
+"keymap.taken_keeps":
+  en: "%{keys} is also %{action}, which would keep its other keys."
+  es: "%{keys} también es %{action}, que se quedaría con su otra tecla."
+"keymap.cancel":
+  en: "Cancel"
+  es: "Cancelar"
+"keymap.assign":
+  en: "Assign"
+  es: "Asignar"
+"keymap.back":
+  en: "Back to the map's: %{keys}"
+  es: "Volver a la del mapa: %{keys}"
+"keymap.back_none":
+  en: "Back to the map's: no shortcut"
+  es: "Volver a la del mapa: sin atajo"
+"keymap.key.enter":
+  en: "Enter"
+  es: "Intro"
+"keymap.key.space":
+  en: "Space"
+  es: "Espacio"

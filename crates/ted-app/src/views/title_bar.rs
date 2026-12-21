@@ -21,7 +21,8 @@ use telaio_ui::components::{
     SwitcherAction, SwitcherEvent, SwitcherGroup, SwitcherLocation, WorkspaceSwitcher,
 };
 
-use crate::actions::{OpenSettings, OpenSwitcher, hints};
+use crate::actions::{OpenSettings, OpenSwitcher};
+use crate::state::keymap;
 use crate::state::launch::{Target, display_name};
 use crate::state::recents;
 use crate::theme::metrics::{
@@ -159,13 +160,13 @@ impl AppView {
                         COPY_PATH,
                         IconName::Copy,
                         t!("open.copy_path").into_owned(),
-                        hints::COPY_PATH,
+                        keymap::hint("copy_path"),
                     ),
                     SwitcherAction::new(
                         REVEAL,
                         IconName::FolderSearch,
                         t!("open.reveal").into_owned(),
-                        hints::REVEAL,
+                        keymap::hint("reveal"),
                     ),
                 ],
             });
@@ -184,13 +185,13 @@ impl AppView {
                 OPEN_FILE,
                 IconName::File,
                 t!("welcome.open_file").into_owned(),
-                hints::OPEN_FILE,
+                keymap::hint("open_file"),
             ),
             SwitcherAction::new(
                 OPEN_FOLDER,
                 IconName::FolderOpen,
                 t!("welcome.open_folder").into_owned(),
-                hints::OPEN_FOLDER,
+                keymap::hint("open_folder"),
             ),
         ];
         self.switcher.update(cx, |switcher, cx| {
@@ -279,6 +280,7 @@ fn render_search_trigger(
     mono_font: SharedString,
     cx: &mut Context<AppView>,
 ) -> impl IntoElement {
+    let shortcut = keymap::hint("search");
     let fg_muted = palette.fg_muted;
     // As Postino's (#210): hovered, an `accent` border with a soft glow around it, both from the
     // color theme, and a lighter text; pressed, the ring of a focused field.
@@ -321,7 +323,7 @@ fn render_search_trigger(
                 }),
         )
         .child(div().flex_1().truncate().child(t!("search.hint")))
-        .child(
+        .children((!shortcut.is_empty()).then(|| {
             div()
                 .font_family(mono_font)
                 .text_size(px(11.0))
@@ -329,8 +331,8 @@ fn render_search_trigger(
                 .border_color(palette.border_strong)
                 .rounded(px(4.0))
                 .px(px(4.0))
-                .child(hints::SEARCH),
-        )
+                .child(shortcut)
+        }))
         .on_click(cx.listener(|view, _, window, cx| view.open_search(window, cx)))
 }
 

@@ -15,6 +15,7 @@ mod format;
 mod git;
 mod implementations;
 mod keyboard_menu;
+mod keymap;
 mod language_menu;
 mod languages;
 mod location;
@@ -38,6 +39,7 @@ mod whats_new;
 
 pub use explorer::bind_keys as bind_explorer_keys;
 pub use find_files::bind_keys as bind_find_files_keys;
+pub use keymap::{apply_keymap, keep_fixed_bindings};
 pub use root::AppView;
 pub use settings::apply_editor_settings;
 pub use telaio_editor::views::editor::bind_keys;

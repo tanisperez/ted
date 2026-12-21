@@ -22,7 +22,7 @@ ted is written in Rust on gpui, the GPU accelerated UI framework of the Zed edit
 - [Syntax highlighting](https://ted.tanis.codes/docs/highlighting.html): The languages ted highlights, how it detects them, how to change one, and how it handles logs and big files.
 - [Big files and logs](https://ted.tanis.codes/docs/big-files.html): How ted opens, scrolls and searches files of hundreds of megabytes.
 - [Saving and changes on disk](https://ted.tanis.codes/docs/saving.html): How ted saves, how new documents work, what it cleans up, and how it protects unsaved changes and files changed by other programs.
-- [Keyboard shortcuts](https://ted.tanis.codes/docs/keyboard-shortcuts.html): Every keyboard shortcut of ted on Windows, Linux and macOS.
+- [Keyboard shortcuts](https://ted.tanis.codes/docs/keyboard-shortcuts.html): Every keyboard shortcut of ted on Windows, Linux and macOS, and its VS Code and Eclipse keymaps.
 - [Settings](https://ted.tanis.codes/docs/settings.html): Every setting of ted, its default, and the settings.toml file.
 - [Command line](https://ted.tanis.codes/docs/command-line.html): Running ted from a terminal: opening files and folders, options and environment variables.
 - [Files and folders](https://ted.tanis.codes/docs/files-and-folders.html): Where ted keeps its settings, its recent files list, its window size and its log file on each system.

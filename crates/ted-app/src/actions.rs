@@ -1,5 +1,5 @@
-//! The app wide actions and their key bindings. The editor's own actions live in
-//! `views/editor.rs`.
+//! The app wide actions. Their keys are in `state/keymap.rs`, those named here are ted's own map.
+//! The editor's actions live in telaio-editor.
 //!
 //! `gpui`'s `actions!` macro turns each name into a unit struct that implements `gpui::Action`,
 //! bound to keys with `KeyBinding::new` and handled with `on_action`.
@@ -101,131 +101,26 @@ actions!(
     ]
 );
 
-/// The shortcut labels shown next to the actions, as typed on this platform.
-#[cfg(target_os = "macos")]
-pub mod hints {
-    pub const NEW_FILE: &str = "\u{2318}N";
-    pub const OPEN_FILE: &str = "\u{2318}O";
-    pub const OPEN_FOLDER: &str = "\u{21e7}\u{2318}O";
-    pub const COPY_PATH: &str = "\u{2325}\u{2318}C";
-    pub const REVEAL: &str = "\u{2325}\u{2318}R";
-    pub const SEARCH: &str = "\u{2318}K";
-    pub const PULL: &str = "\u{2325}\u{2318}P";
-    pub const PUSH: &str = "\u{21e7}\u{2318}K";
-    pub const NEW_BRANCH: &str = "\u{2325}\u{2318}N";
-}
-
-/// The shortcut labels shown next to the actions, as typed on this platform.
-#[cfg(not(target_os = "macos"))]
-pub mod hints {
-    pub const NEW_FILE: &str = "Ctrl+N";
-    pub const OPEN_FILE: &str = "Ctrl+O";
-    pub const OPEN_FOLDER: &str = "Ctrl+Shift+O";
-    pub const COPY_PATH: &str = "Ctrl+Alt+C";
-    pub const REVEAL: &str = "Ctrl+Alt+R";
-    pub const SEARCH: &str = "Ctrl+K";
-    pub const PULL: &str = "Ctrl+Alt+P";
-    pub const PUSH: &str = "Ctrl+Shift+K";
-    pub const NEW_BRANCH: &str = "Ctrl+Alt+N";
-}
-
-/// Registers the app wide key bindings. `None` as the context: anywhere in the window.
+/// Registers the app wide key bindings that no map changes. The rest are in `state/keymap.rs`
+/// (#219). `None` as the context: anywhere in the window.
 pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys([
-        // gpui names the menu key `menu` on Linux and Windows; Macs have none.
-        KeyBinding::new("shift-f10", OpenContextMenu, None),
-        KeyBinding::new("menu", OpenContextMenu, None),
-        KeyBinding::new("f12", GoToDefinition, None),
-        // The last binding of an action is the one shown as its shortcut: IntelliJ's.
-        KeyBinding::new("shift-f12", FindUsages, None),
-        KeyBinding::new("alt-f7", FindUsages, None),
-        // IntelliJ's Select In. Alt+F1 on macOS too: Option+F1 types nothing there.
-        KeyBinding::new("alt-f1", RevealInExplorer, None),
-    ]);
-    // Alt+Left and Alt+Right move by words on macOS and Cmd+[ is Outdent, so Back and Forward
-    // are Ctrl+- and Ctrl+Shift+- there, as in Xcode and VS Code.
-    #[cfg(target_os = "macos")]
-    cx.bind_keys([
-        KeyBinding::new("ctrl--", NavigateBack, None),
-        KeyBinding::new("ctrl-shift--", NavigateForward, None),
-    ]);
-    #[cfg(not(target_os = "macos"))]
-    cx.bind_keys([
-        KeyBinding::new("alt-left", NavigateBack, None),
-        KeyBinding::new("alt-right", NavigateForward, None),
-    ]);
-    #[cfg(target_os = "macos")]
-    cx.bind_keys([
-        KeyBinding::new("cmd-n", NewFile, None),
-        KeyBinding::new("cmd-shift-n", NewWindow, None),
-        KeyBinding::new("cmd-o", OpenFile, None),
-        KeyBinding::new("cmd-shift-o", OpenFolder, None),
-        KeyBinding::new("ctrl-1", ToggleExplorer, None),
-        KeyBinding::new("ctrl-2", ToggleGit, None),
-        KeyBinding::new("cmd-s", Save, None),
-        KeyBinding::new("cmd-w", CloseTab, None),
-        KeyBinding::new("cmd-,", OpenSettings, None),
-        KeyBinding::new("cmd-k", OpenSearch, None),
-        KeyBinding::new("cmd-f12", GoToFileSymbol, None),
-        KeyBinding::new("cmd-t", GoToFolderSymbol, None),
-        KeyBinding::new("cmd-p", OpenSwitcher, None),
-        KeyBinding::new("cmd-alt-b", GoToImplementations, None),
-        KeyBinding::new("cmd-alt-c", CopyPath, None),
-        KeyBinding::new("cmd-alt-r", RevealInFileManager, None),
-        KeyBinding::new("cmd-alt-l", FormatFile, None),
-        // The last binding of an action is the one shown as its shortcut.
-        KeyBinding::new("cmd-+", ZoomIn, None),
-        KeyBinding::new("cmd-=", ZoomIn, None),
-        KeyBinding::new("cmd--", ZoomOut, None),
-        KeyBinding::new("cmd-0", ZoomReset, None),
-        KeyBinding::new("alt-l", ChangeLanguage, None),
-        KeyBinding::new("cmd-shift-v", CycleMarkdownView, None),
-        KeyBinding::new("cmd-alt-p", GitPull, None),
-        KeyBinding::new("cmd-shift-k", GitPush, None),
-        KeyBinding::new("cmd-alt-n", NewBranch, None),
-    ]);
-    #[cfg(not(target_os = "macos"))]
-    cx.bind_keys([
-        KeyBinding::new("ctrl-n", NewFile, None),
-        KeyBinding::new("ctrl-shift-n", NewWindow, None),
-        KeyBinding::new("ctrl-o", OpenFile, None),
-        KeyBinding::new("ctrl-shift-o", OpenFolder, None),
-        KeyBinding::new("alt-1", ToggleExplorer, None),
-        KeyBinding::new("alt-2", ToggleGit, None),
-        KeyBinding::new("ctrl-s", Save, None),
-        KeyBinding::new("ctrl-w", CloseTab, None),
-        KeyBinding::new("ctrl-,", OpenSettings, None),
-        KeyBinding::new("ctrl-k", OpenSearch, None),
-        KeyBinding::new("ctrl-f12", GoToFileSymbol, None),
-        KeyBinding::new("ctrl-t", GoToFolderSymbol, None),
-        KeyBinding::new("ctrl-p", OpenSwitcher, None),
-        KeyBinding::new("ctrl-alt-b", GoToImplementations, None),
-        KeyBinding::new("ctrl-alt-c", CopyPath, None),
-        KeyBinding::new("ctrl-alt-r", RevealInFileManager, None),
-        KeyBinding::new("ctrl-alt-l", FormatFile, None),
-        // The last binding of an action is the one shown as its shortcut.
-        KeyBinding::new("ctrl-+", ZoomIn, None),
-        KeyBinding::new("ctrl-=", ZoomIn, None),
-        KeyBinding::new("ctrl--", ZoomOut, None),
-        KeyBinding::new("ctrl-0", ZoomReset, None),
-        KeyBinding::new("alt-l", ChangeLanguage, None),
-        KeyBinding::new("ctrl-shift-v", CycleMarkdownView, None),
-        KeyBinding::new("ctrl-alt-p", GitPull, None),
-        KeyBinding::new("ctrl-shift-k", GitPush, None),
-        KeyBinding::new("ctrl-alt-n", NewBranch, None),
-    ]);
-    // Ctrl+Tab switches tabs on every platform, macOS included, as in Postino. The editor binds
-    // only plain `tab` and `shift-tab`, so this still fires while it has the focus.
     // The commit message's Ctrl+Enter / Cmd+Enter, bound after the input's own one (a new line)
     // so it runs first, and only inside the Git panel's message.
     telaio_git_ui::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-s"
+            } else {
+                "ctrl-s"
+            },
+            Save,
+            None,
+        ),
+        KeyBinding::new(
             telaio_ui::components::OPEN_SHORTCUTS_KEYSTROKE,
             OpenShortcuts,
             None,
         ),
-        KeyBinding::new("ctrl-tab", NextTab, None),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
     ]);
 }

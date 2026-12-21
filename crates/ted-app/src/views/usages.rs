@@ -37,6 +37,7 @@ use super::implementations::implementations_of;
 use super::root::{AppView, DocumentView};
 use crate::actions::FindUsages;
 use crate::state::features::Resolution;
+use crate::state::keymap;
 use crate::state::locale::plural;
 use crate::state::palette::kind_letter;
 use crate::state::usage_kind::is_write;
@@ -771,7 +772,7 @@ impl UsagesView {
                     telaio_ui::components::IconButton::new("usages-pin", IconName::Pin)
                         .box_size(24.0)
                         .icon_size(14.0)
-                        .tooltip(t!("usages.pin"))
+                        .tooltip(keymap::with_keys(t!("usages.pin"), "find_usages"))
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(UsagesEvent::Pin))),
                 );
         let shown = self.rows.len().clamp(1, POPUP_ROWS) as f32;
@@ -814,6 +815,7 @@ impl UsagesView {
                 )
                 .child(label)
         };
+        let again = keymap::hint("find_usages");
         let hints = h_flex()
             .flex_none()
             .h(px(28.0))
@@ -828,7 +830,9 @@ impl UsagesView {
             .child(key("Enter", t!("usages.hint_open").into_owned()))
             .child(key("Esc", t!("usages.hint_close").into_owned()))
             .child(div().flex_1())
-            .child(key("Alt+F7", t!("usages.hint_tab").into_owned()));
+            .when(!again.is_empty(), |hints| {
+                hints.child(key(&again, t!("usages.hint_tab").into_owned()))
+            });
         v_flex()
             .id("usages-popup")
             .track_focus(&self.focus_handle)

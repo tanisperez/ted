@@ -9,6 +9,7 @@ pub mod features;
 pub mod file_icon;
 pub mod find_files;
 pub mod format;
+pub mod keymap;
 pub mod language_picker;
 pub mod languages;
 pub mod launch;

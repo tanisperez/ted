@@ -96,6 +96,12 @@ Expo/React Native conventions here.
   `views/implementations.rs` has the action and the gutter's arrows (telaio-editor's
   `set_gutter_icons`). Java, TypeScript, JavaScript and Rust. No lambdas nor anonymous classes.
   Ctrl+click on a declaration opens the usages window, never a list of the same name.
+- Keymaps (decided on 2026-12-21, #219): ted's keys, VS Code's and Eclipse's, checked against each
+  editor's own files, plus single keys of the user's. `state/keymap.rs` has the table (`COMMANDS`)
+  with the keys of each map per system, and `views/keymap.rs` binds them and draws Settings,
+  Keyboard. A new action with a shortcut goes in that table, never in a `bind_keys`, and no text
+  has its keys written: `keymap::hint`, `mention` and `with_keys` give the ones in use. Copy, cut,
+  paste, undo, save, F1 and the cursor keys are fixed.
 - Features that can be turned off (decided on 2026-12-16, #170): built-in plugins, never loaded at
   run time. Each one implements `FeatureHooks` (`views/features.rs`: enable, disable, reconfigure,
   folder opened, file saved); `state/features.rs` holds the switches and the `[features.*]`
@@ -124,7 +130,7 @@ Expo/React Native conventions here.
   folder under `sessions/`, and `views/session.rs` the glue. After an update ted opens again what it
   had (`last-open.toml`, #215).
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
-  `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`, `ted colores`, `ted temas`, `ted 1.8.0`, `ted 1.9.0`). UI changes are designed there first; read its pages with
+  `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`, `ted colores`, `ted temas`, `ted 1.8.0`, `ted 1.9.0`, `ted 1.9.0 implementaciones`, `ted 1.9.0 teclado`). UI changes are designed there first; read its pages with
   the Artifact tool, never a local copy. There is no local `design_system/` folder any more
   (removed on 2026-11-07).
 

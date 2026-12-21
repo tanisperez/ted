@@ -161,15 +161,9 @@ struct PreviewLines {
     syntax: Vec<LineSpans>,
 }
 
-/// Registers the window's key bindings.
+/// Registers the window's key bindings. Those that open it are in `state/keymap.rs`.
 pub fn bind_keys(cx: &mut App) {
-    #[cfg(target_os = "macos")]
-    let (find, replace) = ("cmd-shift-f", "cmd-shift-r");
-    #[cfg(not(target_os = "macos"))]
-    let (find, replace) = ("ctrl-shift-f", "ctrl-shift-r");
     cx.bind_keys([
-        KeyBinding::new(find, OpenFindInFiles, None),
-        KeyBinding::new(replace, OpenReplaceInFiles, None),
         KeyBinding::new("alt-c", ToggleCase, Some(CONTEXT)),
         KeyBinding::new("alt-w", ToggleWholeWord, Some(CONTEXT)),
         KeyBinding::new("alt-x", ToggleRegex, Some(CONTEXT)),

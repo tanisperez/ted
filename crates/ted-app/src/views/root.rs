@@ -205,6 +205,8 @@ pub struct AppView {
     /// The scroll of the Settings page, so a link can open it at a card (#120).
     pub(crate) settings_scroll: ScrollHandle,
     /// The exclude patterns field of the Settings modal, made when it opens.
+    /// The Keyboard page of Settings (#219), while it is open.
+    pub(crate) keymap_page: Option<super::keymap::KeymapPage>,
     pub(crate) exclude_input: Option<Entity<InputState>>,
     /// The opacity sliders of Settings (#212), made each time it opens.
     pub(crate) opacity_sliders: Option<super::settings::OpacitySliders>,
@@ -289,11 +291,7 @@ impl AppView {
         .detach();
         let branch_menu = {
             let (git, host) = (git.clone(), git_host.clone());
-            let shortcuts = telaio_git_ui::BranchMenuShortcuts {
-                pull: Some(crate::actions::hints::PULL.into()),
-                push: Some(crate::actions::hints::PUSH.into()),
-                new_branch: Some(crate::actions::hints::NEW_BRANCH.into()),
-            };
+            let shortcuts = super::keymap::branch_menu_shortcuts();
             cx.new(|cx| telaio_git_ui::BranchMenu::new(git, host, shortcuts, window, cx))
         };
         let language_menu = super::language_menu::new_language_menu(window, cx);
@@ -323,6 +321,7 @@ impl AppView {
             closing: false,
             settings_category: SettingsCategory::default(),
             settings_scroll: ScrollHandle::default(),
+            keymap_page: None,
             exclude_input: None,
             opacity_sliders: None,
             occurrences_input: None,
@@ -1506,7 +1505,10 @@ impl Render for AppView {
                     None => div().flex_1().child(
                         EmptyState::new(t!("open.folder_placeholder"))
                             .icon(Icon::new(IconName::FolderOpen))
-                            .hint(crate::actions::hints::OPEN_FILE),
+                            .map(|empty| match crate::state::keymap::hint("open_file") {
+                                keys if keys.is_empty() => empty,
+                                keys => empty.hint(keys),
+                            }),
                     ),
                 };
                 // Under every document, once: the documents are clear in a translucent window.
