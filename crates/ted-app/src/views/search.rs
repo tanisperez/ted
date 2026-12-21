@@ -245,6 +245,7 @@ impl AppView {
             git: self.feature_on(crate::state::features::Feature::Git),
             repository: self.git.read(cx).state.repo().is_some(),
             format: self.feature_on(crate::state::features::Feature::Format),
+            definitions: self.definitions_on(),
         };
         let actions: Vec<ActionRow> = ActionId::available(context)
             .into_iter()
@@ -394,6 +395,7 @@ fn boxed_action(action: ActionId) -> Option<Box<dyn Action>> {
         RevealInExplorer => Box::new(actions::RevealInExplorer),
         OpenSwitcher => Box::new(actions::OpenSwitcher),
         FileSymbols => Box::new(actions::GoToFileSymbol),
+        Implementations => Box::new(actions::GoToImplementations),
         FormatFile => Box::new(actions::FormatFile),
         GitPull => Box::new(actions::GitPull),
         GitPush => Box::new(actions::GitPush),
@@ -682,6 +684,7 @@ fn action_icon(action: ActionId) -> Lucide {
         OpenSwitcher => Lucide::FolderClock,
         FileSymbols => Lucide::AtSign,
         FolderSymbols => Lucide::Hash,
+        Implementations => Lucide::CircleArrowDown,
         FormatFile => Lucide::WandSparkles,
         GitPull => Lucide::ArrowDown,
         GitPush => Lucide::ArrowUp,

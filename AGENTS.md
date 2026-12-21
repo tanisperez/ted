@@ -91,6 +91,11 @@ Expo/React Native conventions here.
   default Java in full, Python and TypeScript with both. The full resolution of TS/JS, Python,
   Kotlin and Rust (step 3) is telaio-syntax's `references.rs` (imports, receivers, locals) and
   ted-symbols' `languages.rs` (modules as each language writes them).
+- Go to implementations (decided on 2026-12-21, #216 to #218): telaio-syntax's `Supertype` says what
+  each type extends or implements, `ted-symbols` (`implementations.rs`) resolves it both ways and
+  `views/implementations.rs` has the action and the gutter's arrows (telaio-editor's
+  `set_gutter_icons`). Java, TypeScript, JavaScript and Rust. No lambdas nor anonymous classes.
+  Ctrl+click on a declaration opens the usages window, never a list of the same name.
 - Features that can be turned off (decided on 2026-12-16, #170): built-in plugins, never loaded at
   run time. Each one implements `FeatureHooks` (`views/features.rs`: enable, disable, reconfigure,
   folder opened, file saved); `state/features.rs` holds the switches and the `[features.*]`

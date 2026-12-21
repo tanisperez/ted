@@ -941,7 +941,13 @@ impl AppView {
                     this.vim_command(editor, command.clone(), window, cx)
                 }
                 EditorEvent::VimChanged => cx.notify(),
-                EditorEvent::Changed => this.clear_format_error(editor),
+                EditorEvent::Changed => {
+                    this.clear_format_error(editor);
+                    this.arrows_edited(editor, cx);
+                }
+                EditorEvent::GutterIcon { id, position } => {
+                    this.on_gutter_arrow(editor, *id, *position, window, cx)
+                }
                 EditorEvent::FollowLink { offset } => {
                     this.go_to_definition(editor, *offset, window, cx)
                 }
@@ -1260,6 +1266,7 @@ impl AppView {
                     cx.notify();
                 });
                 self.update_gutter(&editor, cx);
+                self.update_arrows(&editor, None, cx);
             }
             _ => {
                 // Only the start of the file: make room in the gutter for all its lines.
@@ -1303,6 +1310,7 @@ impl AppView {
                 }
                 document.view = DocumentView::Editor(editor.clone());
                 self.update_gutter(&editor, cx);
+                self.update_arrows(&editor, None, cx);
                 if let Some(path) = editor.read(cx).state.path.clone() {
                     self.reveal_pending(&path, &editor, window, cx);
                 }
@@ -1684,6 +1692,7 @@ impl Render for AppView {
             .on_action(cx.listener(Self::reveal_current))
             .on_action(cx.listener(Self::reveal_in_explorer))
             .on_action(cx.listener(Self::on_go_to_definition))
+            .on_action(cx.listener(Self::on_go_to_implementations))
             .on_action(cx.listener(Self::on_find_usages))
             .on_action(cx.listener(Self::on_format_file))
             .on_action(cx.listener(Self::on_navigate_back))
@@ -1767,6 +1776,10 @@ pub(crate) fn new_editor(mut state: EditorState, cx: &mut Context<EditorView>) -
                 .action(
                     t!("definition.menu"),
                     Box::new(crate::actions::GoToDefinition),
+                )
+                .action(
+                    t!("implementations.menu"),
+                    Box::new(crate::actions::GoToImplementations),
                 )
                 .action(t!("usages.menu"), Box::new(crate::actions::FindUsages));
         }

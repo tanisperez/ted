@@ -20,7 +20,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use ted_symbols::{FileContext, SymbolIndex, Target};
+use ted_symbols::{FileContext, SymbolIndex, Target, outline};
 use ted_workspace::{ExplorerFilter, FolderWatcher};
 use telaio_editor::EditorState;
 use telaio_editor::views::editor::EditorView;
@@ -62,6 +62,8 @@ pub(crate) struct Definitions {
     /// Repaints once past [`SHOW_BUILDING_AFTER`], so the status bar shows the index being built.
     building_repaint: Option<Task<()>>,
     history: NavHistory,
+    /// The gutter's arrows of each editor (#218).
+    pub(crate) arrows: HashMap<EntityId, super::implementations::Arrows>,
     notice: Option<SharedString>,
     notice_task: Option<Task<()>>,
 }
@@ -71,6 +73,10 @@ enum Found {
     /// A parameter or a local variable of the same file: its name.
     Local(Range<usize>),
     Targets(Vec<Target>),
+    /// The name is a declaration itself: its uses and what implements it are shown (#216).
+    Declaration,
+    /// The declaration of a parameter or a local variable: nowhere to go.
+    Nowhere,
     /// Nothing named so: the name, for the notice.
     Nothing(String),
 }
@@ -96,6 +102,7 @@ impl AppView {
         self.definitions.watcher = None;
         self.definitions.building = None;
         self.definitions.building_repaint = None;
+        self.update_all_arrows(cx);
         let Some(root) = root.filter(|_| !languages.is_empty()) else {
             return;
         };
@@ -129,6 +136,7 @@ impl AppView {
                     view.definitions.building = None;
                     view.definitions.building_repaint = None;
                 }
+                view.update_all_arrows(cx);
                 cx.notify();
             });
         }));
@@ -171,10 +179,11 @@ impl AppView {
                         Some(index.as_mut()?.apply(scanned))
                     })
                     .await;
-                let Some(added) = added.filter(|added| !added.is_empty()) else {
+                let Some(added) = added else {
                     continue;
                 };
-                let watching = this.update(cx, |view, _| {
+                let watching = this.update(cx, |view, cx| {
+                    view.update_all_arrows(cx);
                     if let Some((watcher, _)) = view.definitions.watcher.as_mut() {
                         for folder in &added {
                             watcher.watch(folder);
@@ -193,13 +202,17 @@ impl AppView {
     pub(crate) fn symbols_saved(&mut self, path: &Path, cx: &mut Context<Self>) {
         let shared = Arc::clone(&self.definitions.index);
         let path = path.to_path_buf();
-        cx.background_spawn(async move {
+        let reload = cx.background_spawn(async move {
             if let Ok(mut index) = shared.write()
                 && let Some(index) = index.as_mut()
                 && path.starts_with(index.root())
             {
                 index.reload(&path);
             }
+        });
+        cx.spawn(async move |this, cx| {
+            reload.await;
+            let _ = this.update(cx, |view, cx| view.update_all_arrows(cx));
         })
         .detach();
     }
@@ -328,6 +341,8 @@ impl AppView {
                     Found::Targets(targets) => {
                         view.open_definition_picker(&editor, targets, from, window, cx)
                     }
+                    Found::Declaration => view.find_usages_at(&editor, offset, window, cx),
+                    Found::Nowhere => {}
                     Found::Nothing(name) => view.show_definition_notice(
                         t!("definition.none", name = name).into_owned().into(),
                         cx,
@@ -414,6 +429,12 @@ impl AppView {
             (None, Some(editor)) => select_in(&editor, range, window, cx),
             (None, None) => {}
         }
+    }
+
+    /// Whether go to definition is on and a folder is open: its index is there, or being built.
+    pub(crate) fn definitions_on(&self) -> bool {
+        self.feature_on(crate::state::features::Feature::GoToDefinition)
+            && matches!(self.target, Some(crate::state::launch::Target::Folder(_)))
     }
 
     /// The open folder, for the paths of the picker.
@@ -523,15 +544,18 @@ fn find_definition(
             None => Found::Nothing(word_around(text, offset).unwrap_or_default()),
         };
     }
+    if declaration_at(shared, language, text, offset, &path).is_some() {
+        return Found::Declaration;
+    }
     let mut name = word_around(text, offset).unwrap_or_default();
     if resolution.full
         && let Some(reference) = reference_at(language, text, offset)
     {
         if let Some(local) = reference.local.clone() {
-            // On the declaration itself there is nowhere to go.
-            if local != reference.range {
-                return Found::Local(local);
-            }
+            return match local == reference.range {
+                true => Found::Nowhere,
+                false => Found::Local(local),
+            };
         }
         let symbols = file_symbols(language, text).unwrap_or_default();
         let from = FileContext {
@@ -585,30 +609,51 @@ pub(crate) fn usage_target(
         return Err(name);
     }
     // On a declaration: that one.
-    let declared: Vec<Target> = shared
-        .read()
-        .ok()
-        .and_then(|index| {
-            index.as_ref().map(|index| {
-                index
-                    .definitions_named(&name)
-                    .into_iter()
-                    .filter(|target| {
-                        target.path == path
-                            && target.name_range.start <= offset
-                            && offset <= target.name_range.end
-                    })
-                    .collect()
-            })
-        })
-        .unwrap_or_default();
-    if !declared.is_empty() {
-        return Ok((name, declared));
+    if let Some(declared) = declaration_at(shared, language, text, offset, &path) {
+        return Ok((name, vec![declared]));
     }
     match find_definition(shared, resolution, language, text, offset, path) {
         Found::Targets(targets) => Ok((name, targets)),
-        Found::Local(_) | Found::Nothing(_) => Err(name),
+        _ => Err(name),
     }
+}
+
+/// The definition whose name is at `offset` of `text`, as the index has it: the text may have
+/// changed since the file was saved, so its place there may be another one. A declaration not
+/// saved yet, as the text has it. `None` when `offset` is not on a declaration. Blocking.
+fn declaration_at(
+    shared: &SharedIndex,
+    language: Language,
+    text: &str,
+    offset: usize,
+    path: &Path,
+) -> Option<Target> {
+    if ted_symbols::is_config(language) {
+        return None;
+    }
+    let symbol = outline(language, text)
+        .into_iter()
+        .find(|symbol| symbol.name_range.start <= offset && offset <= symbol.name_range.end)?;
+    let indexed = shared.read().ok().and_then(|index| {
+        index
+            .as_ref()?
+            .definitions_named(&symbol.name)
+            .into_iter()
+            .filter(|target| {
+                target.path == path
+                    && target.container == symbol.container
+                    && target.signature == symbol.signature
+            })
+            .min_by_key(|target| target.name_range.start.abs_diff(symbol.name_range.start))
+    });
+    Some(indexed.unwrap_or(Target {
+        path: path.to_path_buf(),
+        line: symbol.line,
+        name_range: symbol.name_range,
+        kind: symbol.kind,
+        signature: symbol.signature,
+        container: symbol.container,
+    }))
 }
 
 /// The identifier around `offset` of `text`, for a language resolved by name.

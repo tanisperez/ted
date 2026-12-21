@@ -13,6 +13,7 @@ mod find_results;
 mod folder_icon;
 mod format;
 mod git;
+mod implementations;
 mod keyboard_menu;
 mod language_menu;
 mod languages;

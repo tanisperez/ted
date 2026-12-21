@@ -33,6 +33,7 @@ use telaio_syntax::Language;
 
 use super::definition::SharedIndex;
 use super::find_files::match_text;
+use super::implementations::implementations_of;
 use super::root::{AppView, DocumentView};
 use crate::actions::FindUsages;
 use crate::state::features::Resolution;
@@ -74,6 +75,28 @@ enum Row {
     Use(bool, usize, usize),
     /// The header of the doubtful uses, which folds them.
     Doubtful,
+    /// The header of the definitions listed (`false`) or of the uses under them (`true`, #217).
+    Section(bool),
+    /// One of the definitions listed over the uses.
+    Target(usize),
+}
+
+/// What the definitions listed over the uses, or alone, are to the one looked for (#217).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ListKind {
+    /// What implements it.
+    Implementations,
+    /// What it implements.
+    Supers,
+}
+
+/// The definitions listed over the uses, or alone.
+struct TargetList {
+    kind: ListKind,
+    targets: Vec<Target>,
+    /// Without a search of uses.
+    only: bool,
+    root: Option<PathBuf>,
 }
 
 /// What the tab asks of the app.
@@ -119,6 +142,8 @@ pub(crate) struct UsagesView {
     popup: bool,
     /// The file it was asked from.
     current: Option<PathBuf>,
+    /// The definitions over the uses (#217).
+    list: Option<TargetList>,
 }
 
 impl UsagesView {
@@ -146,6 +171,7 @@ impl UsagesView {
             _search: None,
             popup: false,
             current: None,
+            list: None,
         }
     }
 
@@ -159,7 +185,13 @@ impl UsagesView {
 
     /// The tab's title: `Usages: save`.
     pub(crate) fn title(&self) -> String {
-        t!("usages.tab_title", name = self.name.as_str()).into_owned()
+        match self.only() {
+            Some(ListKind::Implementations) => {
+                t!("implementations.tab_title", name = self.name.as_str()).into_owned()
+            }
+            Some(ListKind::Supers) => self.name.clone(),
+            None => t!("usages.tab_title", name = self.name.as_str()).into_owned(),
+        }
     }
 
     /// A batch of files searched: their uses join the list, files in path order.
@@ -186,24 +218,51 @@ impl UsagesView {
         cx.notify();
     }
 
+    /// What it lists when it has no uses, only definitions.
+    fn only(&self) -> Option<ListKind> {
+        self.list
+            .as_ref()
+            .filter(|list| list.only)
+            .map(|list| list.kind)
+    }
+
+    /// The rows of the definitions, with their header, and the header of the uses when there are
+    /// both.
+    fn target_rows(&self) -> Vec<Row> {
+        let count = self.list.as_ref().map_or(0, |list| list.targets.len());
+        if count == 0 {
+            return Vec::new();
+        }
+        let mut rows = vec![Row::Section(false)];
+        rows.extend((0..count).map(Row::Target));
+        if !self.sure.is_empty() || (!self.popup && !self.doubtful.is_empty()) {
+            rows.push(Row::Section(true));
+        }
+        rows
+    }
+
+    /// Whether `row` can be selected and opened.
+    fn opens(&self, row: usize) -> bool {
+        matches!(self.rows.get(row), Some(Row::Use(..) | Row::Target(_)))
+    }
+
     fn rebuild_rows(&mut self) {
         if self.popup {
             // One row per sure use, the file it was asked from first.
             let current = self.current.as_ref();
             let mut files: Vec<usize> = (0..self.sure.len()).collect();
             files.sort_by_key(|&file| Some(&self.sure[file].path) != current);
-            self.rows = files
-                .into_iter()
-                .flat_map(|file| {
-                    (0..self.sure[file].uses.len()).map(move |at| Row::Use(false, file, at))
-                })
-                .collect();
-            if self.selected.is_none_or(|row| row >= self.rows.len()) {
-                self.selected = (!self.rows.is_empty()).then_some(0);
+            let mut rows = self.target_rows();
+            rows.extend(files.into_iter().flat_map(|file| {
+                (0..self.sure[file].uses.len()).map(move |at| Row::Use(false, file, at))
+            }));
+            self.rows = rows;
+            if self.selected.is_none_or(|row| !self.opens(row)) {
+                self.selected = (0..self.rows.len()).find(|&row| self.opens(row));
             }
             return;
         }
-        let mut rows = Vec::new();
+        let mut rows = self.target_rows();
         for (doubtful, list) in [(false, &self.sure), (true, &self.doubtful)] {
             if doubtful {
                 if list.is_empty() {
@@ -221,7 +280,7 @@ impl UsagesView {
         }
         self.rows = rows;
         if self.selected.is_none() {
-            self.selected = self.rows.iter().position(|row| matches!(row, Row::Use(..)));
+            self.selected = (0..self.rows.len()).find(|&row| self.opens(row));
         }
     }
 
@@ -240,6 +299,29 @@ impl UsagesView {
         }
     }
 
+    fn target_at(&self, row: usize) -> Option<&Target> {
+        match self.rows.get(row)? {
+            Row::Target(at) => self.list.as_ref()?.targets.get(*at),
+            _ => None,
+        }
+    }
+
+    /// `4 usages in 2 files`, or `2 implementations`.
+    fn summary(&self) -> String {
+        if let Some(list) = self.list.as_ref().filter(|list| list.only) {
+            return match list.kind {
+                ListKind::Implementations => plural("implementations.count", list.targets.len()),
+                ListKind::Supers => String::new(),
+            };
+        }
+        let (uses, files) = self.count();
+        format!(
+            "{} {}",
+            plural("usages.uses", uses),
+            plural("usages.in_files", files)
+        )
+    }
+
     fn count(&self) -> (usize, usize) {
         let uses = self.sure.iter().map(|file| file.uses.len()).sum();
         (uses, self.sure.len())
@@ -252,12 +334,18 @@ impl UsagesView {
             cx.notify();
             return;
         }
-        let Some((file, usage)) = self.use_at(row) else {
+        let event = if let Some(target) = self.target_at(row) {
+            UsagesEvent::Open {
+                path: target.path.clone(),
+                offset: target.name_range.clone(),
+            }
+        } else if let Some((file, usage)) = self.use_at(row) {
+            UsagesEvent::Open {
+                path: file.path.clone(),
+                offset: usage.offset.clone(),
+            }
+        } else {
             return;
-        };
-        let event = UsagesEvent::Open {
-            path: file.path.clone(),
-            offset: usage.offset.clone(),
         };
         self.selected = Some(row);
         cx.emit(event);
@@ -268,9 +356,9 @@ impl UsagesView {
     fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
         let start = self.selected.unwrap_or(0);
         let next = if forward {
-            (start + 1..self.rows.len()).find(|&row| self.use_at(row).is_some())
+            (start + 1..self.rows.len()).find(|&row| self.opens(row))
         } else {
-            (0..start).rev().find(|&row| self.use_at(row).is_some())
+            (0..start).rev().find(|&row| self.opens(row))
         };
         if let Some(row) = next {
             self.selected = Some(row);
@@ -306,12 +394,7 @@ impl UsagesView {
 
     fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = cx.palette();
-        let (uses, files) = self.count();
-        let summary = format!(
-            "{} {}",
-            plural("usages.uses", uses),
-            plural("usages.in_files", files)
-        );
+        let summary = self.summary();
         let (pill, pill_fg, pill_bg) = match self.resolved {
             true => (
                 t!("usages.resolved"),
@@ -402,6 +485,9 @@ impl UsagesView {
             .text_size(px(12.5))
             .on_click(cx.listener(move |view, _, _, cx| view.open_row(index, cx)));
         match row {
+            Row::Section(_) | Row::Target(_) => {
+                self.render_target_row(index, FIND_FILES_ROW_HEIGHT, cx)
+            }
             Row::Doubtful => {
                 let count: usize = self.doubtful.iter().map(|file| file.uses.len()).sum();
                 let icon = match self.doubtful_open {
@@ -494,7 +580,7 @@ impl UsagesView {
     fn render_popup_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let palette = cx.palette();
         let Some((file, usage)) = self.use_at(index) else {
-            return div().into_any_element();
+            return self.render_target_row(index, POPUP_ROW_HEIGHT, cx);
         };
         let selected = self.selected == Some(index);
         let hover = palette.hover;
@@ -550,15 +636,98 @@ impl UsagesView {
             .into_any_element()
     }
 
+    /// A definition of the list over the uses, or the header of a section (#217).
+    fn render_target_row(&self, index: usize, height: f32, cx: &mut Context<Self>) -> AnyElement {
+        let palette = cx.palette();
+        let base = h_flex()
+            .id(("usage-target-row", index))
+            .w_full()
+            .h(px(height))
+            .px(px(if self.popup { 12.0 } else { 16.0 }))
+            .gap(px(8.0))
+            .items_center()
+            .text_size(px(12.5));
+        let Some(list) = &self.list else {
+            return base.into_any_element();
+        };
+        if let Some(Row::Section(uses)) = self.rows.get(index) {
+            let (title, count) = match (uses, list.kind) {
+                (true, _) => (t!("implementations.uses"), self.count().0),
+                (false, ListKind::Implementations) => {
+                    (t!("implementations.title"), list.targets.len())
+                }
+                (false, ListKind::Supers) => (t!("implementations.supers"), list.targets.len()),
+            };
+            return base
+                .text_size(px(11.5))
+                .text_color(palette.fg_muted)
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title.into_owned()),
+                )
+                .child(div().text_color(palette.fg_subtle).child(count.to_string()))
+                .into_any_element();
+        }
+        let Some(target) = self.target_at(index) else {
+            return base.into_any_element();
+        };
+        let selected = self.selected == Some(index);
+        let hover = palette.hover;
+        // A method is told by its type; a type by its own name.
+        let name = match &target.container {
+            Some(container) if !target.kind.is_type() => container.clone(),
+            _ => target.signature.clone(),
+        };
+        let shown = relative(&target.path, list.root.as_deref());
+        let folder = shown.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let line = t!("implementations.line", line = target.line + 1);
+        let place = match folder.is_empty() {
+            true => line.into_owned(),
+            false => format!("{folder} \u{00b7} {line}"),
+        };
+        base.cursor_pointer()
+            .when(selected, |row| row.bg(palette.accent_subtle))
+            .when(!selected, |row| row.hover(move |style| style.bg(hover)))
+            .on_click(cx.listener(move |view, _, _, cx| view.open_row(index, cx)))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(16.0))
+                    .rounded(px(4.0))
+                    .bg(match selected {
+                        true => palette.accent,
+                        false => palette.accent_subtle,
+                    })
+                    .text_color(match selected {
+                        true => palette.accent_fg,
+                        false => palette.accent_text,
+                    })
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child("C"),
+            )
+            .child(div().flex_none().max_w(px(360.0)).truncate().child(name))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(self.popup, |place| place.text_right())
+                    .text_size(px(12.0))
+                    .text_color(palette.fg_subtle)
+                    .child(place),
+            )
+            .into_any_element()
+    }
+
     /// The floating window (#184): the definition and the count, the uses, and the keys.
     fn render_popup(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let palette = cx.palette();
-        let (uses, files) = self.count();
-        let summary = format!(
-            "{} {}",
-            plural("usages.uses", uses),
-            plural("usages.in_files", files)
-        );
+        let summary = self.summary();
         let header =
             h_flex()
                 .flex_none()
@@ -758,14 +927,29 @@ impl AppView {
         let Some(editor) = self.editor().cloned() else {
             return;
         };
-        let (text, language, path, offset) = {
+        let offset = {
+            let state = &editor.read(cx).state;
+            state.buffer.position_to_offset(state.cursor)
+        };
+        self.find_usages_at(&editor, offset, window, cx);
+    }
+
+    /// The floating window for the name at `offset` of `editor`: what implements it (#217) and
+    /// its uses. Also what Ctrl+click does on a declaration (#216).
+    pub(crate) fn find_usages_at(
+        &mut self,
+        editor: &Entity<EditorView>,
+        offset: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let editor = editor.clone();
+        let (text, language, path) = {
             let editor = editor.read(cx);
-            let state = &editor.state;
             (
                 editor.text(),
-                state.syntax.language,
-                state.path.clone(),
-                state.buffer.position_to_offset(state.cursor),
+                editor.state.syntax.language,
+                editor.state.path.clone(),
             )
         };
         let (Some(resolution), Some(path)) =
@@ -817,14 +1001,32 @@ impl AppView {
                 ));
                 highlights.sort_by_key(|highlight| highlight.range.start);
                 highlights.dedup_by(|a, b| a.range.start < b.range.end);
-                Ok::<_, String>((name, targets, highlights, path))
+                // Of one definition only: of a guess among several they would say nothing.
+                let implementations = match targets.as_slice() {
+                    [_] if resolution.full => shared
+                        .read()
+                        .ok()
+                        .and_then(|index| Some(implementations_of(index.as_ref()?, &targets)))
+                        .unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                Ok::<_, String>((name, targets, implementations, highlights, path))
             });
         cx.spawn_in(window, async move |this, cx| {
             let found = find.await;
             let _ = this.update_in(cx, |view, window, cx| match found {
-                Ok((name, targets, highlights, path)) => {
+                Ok((name, targets, implementations, highlights, path)) => {
                     editor.update(cx, |editor, cx| editor.set_highlights(highlights, cx));
-                    view.open_usages_popup(name, targets, resolution, editor, path, window, cx)
+                    view.open_usages_popup(
+                        name,
+                        targets,
+                        implementations,
+                        resolution,
+                        editor,
+                        path,
+                        window,
+                        cx,
+                    )
                 }
                 Err(name) => view.show_definition_notice(
                     t!("definition.none", name = name).into_owned().into(),
@@ -842,6 +1044,7 @@ impl AppView {
         &mut self,
         name: String,
         targets: Vec<Target>,
+        implementations: Vec<Target>,
         resolution: Resolution,
         editor: Entity<EditorView>,
         current: PathBuf,
@@ -857,25 +1060,80 @@ impl AppView {
                 UsagesView::new(name.clone(), first, root.as_deref(), resolution.full, cx);
             view.popup = true;
             view.current = Some(current);
+            view.list = (!implementations.is_empty()).then(|| TargetList {
+                kind: ListKind::Implementations,
+                targets: implementations,
+                only: false,
+                root: root.clone(),
+            });
+            view.rebuild_rows();
             view
         });
+        let position = editor
+            .read(cx)
+            .cursor_anchor()
+            .unwrap_or_else(|| window.mouse_position());
+        self.show_usages_popup(&view, editor, position, window, cx);
+        self.search_usages(&view, name, targets, root, cx);
+        cx.notify();
+    }
+
+    /// Shows `found`, definitions with no search of uses, in the floating window at `position`:
+    /// what implements `target`, or what it implements (#217, #218).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn open_targets_popup(
+        &mut self,
+        kind: ListKind,
+        name: String,
+        target: Target,
+        found: Vec<Target>,
+        editor: Entity<EditorView>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.definitions_root();
+        let view = cx.new(|cx| {
+            let mut view = UsagesView::new(name, target, root.as_deref(), true, cx);
+            view.popup = true;
+            view.searching = false;
+            view.list = Some(TargetList {
+                kind,
+                targets: found,
+                only: true,
+                root,
+            });
+            view.rebuild_rows();
+            view
+        });
+        self.show_usages_popup(&view, editor, position, window, cx);
+        cx.notify();
+    }
+
+    /// Puts `view` in the floating window at `position`, over `editor`, with the focus.
+    fn show_usages_popup(
+        &mut self,
+        view: &Entity<UsagesView>,
+        editor: Entity<EditorView>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let subscription = cx.subscribe_in(
-            &view,
+            view,
             window,
             |this, _, event: &UsagesEvent, window, cx| match event {
                 UsagesEvent::Open { path, offset } => {
                     let (path, offset) = (path.clone(), offset.clone());
                     this.close_usages_popup(false, window, cx);
-                    this.reveal(path, offset, window, cx);
+                    // Back (Alt+Left) returns to where it was asked from.
+                    let from = this.cursor_location(cx);
+                    this.go_to_symbol(from, Some(path), None, offset, window, cx);
                 }
                 UsagesEvent::Close => this.close_usages_popup(true, window, cx),
                 UsagesEvent::Pin => this.pin_usages(window, cx),
             },
         );
-        let position = editor
-            .read(cx)
-            .cursor_anchor()
-            .unwrap_or_else(|| window.mouse_position());
         let focus = view.read(cx).focus_handle.clone();
         self.usages_popup = Some(UsagesPopup {
             view: view.clone(),
@@ -884,8 +1142,6 @@ impl AppView {
             _subscription: subscription,
         });
         focus.focus(window, cx);
-        self.search_usages(&view, name, targets, root, cx);
-        cx.notify();
     }
 
     /// Closes the floating window; with `refocus`, the focus goes back to its editor, which keeps

@@ -53,6 +53,8 @@ pub enum ActionId {
     FileSymbols,
     /// `#` in the search: the symbols of the open folder (#174).
     FolderSymbols,
+    /// Go to implementations (#217).
+    Implementations,
     /// Format the file (#120).
     FormatFile,
     // Git (#211).
@@ -84,6 +86,8 @@ pub struct Context {
     pub repository: bool,
     /// Format the file is on (#120).
     pub format: bool,
+    /// Go to definition is on: Go to implementations (#217).
+    pub definitions: bool,
 }
 
 impl ActionId {
@@ -105,6 +109,9 @@ impl ActionId {
                 ChangeLanguage,
                 FileSymbols,
             ]);
+            if context.definitions {
+                actions.push(Implementations);
+            }
             if context.format {
                 actions.push(FormatFile);
             }
@@ -183,6 +190,7 @@ impl ActionId {
             OpenSwitcher => "search.action.switcher",
             FileSymbols => "search.action.file_symbols",
             FolderSymbols => "search.action.folder_symbols",
+            Implementations => "implementations.menu",
             FormatFile => "search.action.format_file",
             GitPull => "search.action.git_pull",
             GitPush => "search.action.git_push",
@@ -320,8 +328,9 @@ mod tests {
             git: true,
             repository: true,
             format: true,
+            definitions: true,
         });
-        assert_eq!(all.len(), 38);
+        assert_eq!(all.len(), 39);
     }
 
     #[test]
@@ -335,6 +344,7 @@ mod tests {
             git: true,
             repository: true,
             format: true,
+            definitions: true,
         });
         for action in all {
             let label = action.label();

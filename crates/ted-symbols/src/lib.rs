@@ -19,6 +19,7 @@
 //!    resolved by name, [`SymbolIndex::resolve_by_name`] returns every definition of that name.
 
 mod config;
+mod implementations;
 mod languages;
 mod resolve;
 mod scripts;
@@ -30,9 +31,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Instant, SystemTime};
 
 use ted_workspace::{EntryKind, ExplorerFilter, index_files, list_dir, modified_time};
-use telaio_syntax::{FileSymbols, Language, Symbol, file_symbols, file_tags, has_symbols};
+use telaio_syntax::{
+    FileSymbols, Import, Language, Supertype, Symbol, file_symbols, file_tags, has_symbols,
+};
 
 pub use config::{config_definition, is_config};
+pub use implementations::{Inheritance, has_supertypes};
 pub use resolve::{FileContext, Target};
 pub use usages::{Usage, UsageRules};
 
@@ -48,7 +52,11 @@ const MAX_THREADS: usize = 8;
 struct IndexedFile {
     path: PathBuf,
     package: Option<String>,
+    /// Kept only with supertypes, to resolve them.
+    imports: Vec<Import>,
     symbols: Vec<Symbol>,
+    /// What its types extend and implement (#217).
+    supertypes: Vec<Supertype>,
     /// When the file was modified as it was parsed, `None` when unknown (parsed from a buffer).
     modified: Option<SystemTime>,
 }
@@ -63,6 +71,8 @@ pub struct SymbolIndex {
     by_path: HashMap<PathBuf, usize>,
     /// Every definition by its name: (file, symbol in that file).
     by_name: HashMap<Box<str>, Vec<(u32, u32)>>,
+    /// Every type that extends or implements one of this name: (file, entry of its supertypes).
+    by_supertype: HashMap<Box<str>, Vec<(u32, u32)>>,
     /// The path aliases and package mains of the scripts of the folder.
     scripts: scripts::ScriptConfig,
     /// The folders listed by the build, for the app to watch ([`Self::take_folders`]).
@@ -376,13 +386,16 @@ impl SymbolIndex {
                 .or_default()
                 .push((id as u32, index as u32));
         }
+        for (index, entry) in symbols.supertypes.iter().enumerate() {
+            let name = implementations::declared_name(&symbols.imports, entry);
+            self.by_supertype
+                .entry(name.into())
+                .or_default()
+                .push((id as u32, index as u32));
+        }
         self.by_path.insert(path.clone(), id);
-        self.files.push(Some(IndexedFile {
-            path,
-            package: symbols.package,
-            symbols: symbols.symbols,
-            modified,
-        }));
+        self.files
+            .push(Some(IndexedFile::new(path, symbols, modified)));
     }
 
     fn remove(&mut self, path: &Path) {
@@ -397,6 +410,15 @@ impl SymbolIndex {
                 entries.retain(|(file, _)| *file as usize != id);
                 if entries.is_empty() {
                     self.by_name.remove(symbol.name.as_str());
+                }
+            }
+        }
+        for entry in &file.supertypes {
+            let name = implementations::declared_name(&file.imports, entry);
+            if let Some(entries) = self.by_supertype.get_mut(name) {
+                entries.retain(|(file, _)| *file as usize != id);
+                if entries.is_empty() {
+                    self.by_supertype.remove(name);
                 }
             }
         }

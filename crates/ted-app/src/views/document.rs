@@ -191,6 +191,7 @@ impl AppView {
                             }
                         }
                         this.update_gutter(&editor, cx);
+                        this.update_arrows(&editor, None, cx);
                         this.features_file_saved(&path, cx);
                     }
                     Err(error) => {
@@ -355,6 +356,7 @@ impl AppView {
                 this.update_title(window, cx);
                 // The marks read before the reload were dropped with the old text.
                 this.update_gutter(&editor, cx);
+                this.update_arrows(&editor, None, cx);
             });
         })
         .detach();

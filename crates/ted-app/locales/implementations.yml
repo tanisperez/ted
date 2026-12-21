@@ -1,0 +1,35 @@
+# Go to implementations (#217) and the gutter's arrows (#218).
+_version: 2
+"implementations.menu":
+  en: "Go to implementations"
+  es: "Ir a las implementaciones"
+"implementations.title":
+  en: "Implementations"
+  es: "Implementaciones"
+"implementations.supers":
+  en: "Implements"
+  es: "Implementa"
+"implementations.uses":
+  en: "Usages"
+  es: "Usos"
+"implementations.tab_title":
+  en: "Implementations: %{name}"
+  es: "Implementaciones: %{name}"
+"implementations.count.one":
+  en: "%{count} implementation"
+  es: "%{count} implementación"
+"implementations.count.other":
+  en: "%{count} implementations"
+  es: "%{count} implementaciones"
+"implementations.implements":
+  en: "Implements %{name}"
+  es: "Implementa %{name}"
+"implementations.line":
+  en: "line %{line}"
+  es: "línea %{line}"
+"implementations.none":
+  en: "No implementations of “%{name}” in the folder"
+  es: "No hay implementaciones de «%{name}» en la carpeta"
+"implementations.unavailable":
+  en: "Go to implementations works in Java, TypeScript, JavaScript and Rust, with Go to definition on"
+  es: "Ir a las implementaciones funciona en Java, TypeScript, JavaScript y Rust, con Ir a la definición encendido"

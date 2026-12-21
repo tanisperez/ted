@@ -91,6 +91,8 @@ actions!(
         /// Opens the definition of the identifier at the cursor (`F12`, #168). Ctrl+click does
         /// the same on the identifier under the pointer.
         GoToDefinition,
+        /// Goes to what implements the type or the method at the cursor (`Ctrl+Alt+B`, #217).
+        GoToImplementations,
         /// Goes back to where the last jump to a definition left from (`Alt+Left`, `Ctrl+-` on
         /// macOS).
         NavigateBack,
@@ -167,6 +169,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-f12", GoToFileSymbol, None),
         KeyBinding::new("cmd-t", GoToFolderSymbol, None),
         KeyBinding::new("cmd-p", OpenSwitcher, None),
+        KeyBinding::new("cmd-alt-b", GoToImplementations, None),
         KeyBinding::new("cmd-alt-c", CopyPath, None),
         KeyBinding::new("cmd-alt-r", RevealInFileManager, None),
         KeyBinding::new("cmd-alt-l", FormatFile, None),
@@ -196,6 +199,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-f12", GoToFileSymbol, None),
         KeyBinding::new("ctrl-t", GoToFolderSymbol, None),
         KeyBinding::new("ctrl-p", OpenSwitcher, None),
+        KeyBinding::new("ctrl-alt-b", GoToImplementations, None),
         KeyBinding::new("ctrl-alt-c", CopyPath, None),
         KeyBinding::new("ctrl-alt-r", RevealInFileManager, None),
         KeyBinding::new("ctrl-alt-l", FormatFile, None),
