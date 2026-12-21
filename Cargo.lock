@@ -1761,9 +1761,9 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -5196,9 +5196,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"
@@ -5367,9 +5367,9 @@ dependencies = [
 
 [[package]]
 name = "pulldown-cmark"
-version = "0.13.0"
+version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e8bbe1a966bd2f362681a44f6edce3c2310ac21e4d5067a6e7ec396297a6ea0"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
 dependencies = [
  "bitflags 2.13.2",
  "memchr",
@@ -6268,9 +6268,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash",
  "indexmap",
@@ -6753,7 +6753,7 @@ dependencies = [
 
 [[package]]
 name = "ted-app"
-version = "1.9.0-dev"
+version = "1.9.0"
 dependencies = [
  "async-channel",
  "chrono",
@@ -6786,14 +6786,14 @@ dependencies = [
 
 [[package]]
 name = "ted-cli"
-version = "1.9.0-dev"
+version = "1.9.0"
 dependencies = [
  "telaio-app",
 ]
 
 [[package]]
 name = "ted-symbols"
-version = "1.9.0-dev"
+version = "1.9.0"
 dependencies = [
  "log",
  "pretty_assertions",
@@ -6805,7 +6805,7 @@ dependencies = [
 
 [[package]]
 name = "ted-workspace"
-version = "1.9.0-dev"
+version = "1.9.0"
 dependencies = [
  "async-channel",
  "fastrand",
@@ -6822,8 +6822,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-app"
-version = "0.55.0"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.55.0#5eef256079e9d2c0153b114e6b85d3d8947df496"
+version = "0.56.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.56.0#325833ff3bdbf838272138a196bad1ee85c31de5"
 dependencies = [
  "chrono",
  "dirs 7.0.0",
@@ -6841,8 +6841,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-diff"
-version = "0.55.0"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.55.0#5eef256079e9d2c0153b114e6b85d3d8947df496"
+version = "0.56.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.56.0#325833ff3bdbf838272138a196bad1ee85c31de5"
 dependencies = [
  "gpui-kit",
  "similar",
@@ -6855,8 +6855,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-editor"
-version = "0.55.0"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.55.0#5eef256079e9d2c0153b114e6b85d3d8947df496"
+version = "0.56.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.56.0#325833ff3bdbf838272138a196bad1ee85c31de5"
 dependencies = [
  "gpui-kit",
  "log",
@@ -6869,8 +6869,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-git"
-version = "0.55.0"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.55.0#5eef256079e9d2c0153b114e6b85d3d8947df496"
+version = "0.56.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.56.0#325833ff3bdbf838272138a196bad1ee85c31de5"
 dependencies = [
  "dunce",
  "log",
@@ -6879,8 +6879,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-git-ui"
-version = "0.55.0"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.55.0#5eef256079e9d2c0153b114e6b85d3d8947df496"
+version = "0.56.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.56.0#325833ff3bdbf838272138a196bad1ee85c31de5"
 dependencies = [
  "async-channel",
  "chrono",
@@ -6900,8 +6900,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-syntax"
-version = "0.55.0"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.55.0#5eef256079e9d2c0153b114e6b85d3d8947df496"
+version = "0.56.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.56.0#325833ff3bdbf838272138a196bad1ee85c31de5"
 dependencies = [
  "pulldown-cmark",
  "ropey",
@@ -6929,8 +6929,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-text"
-version = "0.55.0"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.55.0#5eef256079e9d2c0153b114e6b85d3d8947df496"
+version = "0.56.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.56.0#325833ff3bdbf838272138a196bad1ee85c31de5"
 dependencies = [
  "log",
  "regex",
@@ -6941,8 +6941,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-ui"
-version = "0.55.0"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.55.0#5eef256079e9d2c0153b114e6b85d3d8947df496"
+version = "0.56.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.56.0#325833ff3bdbf838272138a196bad1ee85c31de5"
 dependencies = [
  "gpui-kit",
  "rust-i18n",
@@ -6951,8 +6951,8 @@ dependencies = [
 
 [[package]]
 name = "telaio-update"
-version = "0.55.0"
-source = "git+https://github.com/tanisperez/telaio?tag=v0.55.0#5eef256079e9d2c0153b114e6b85d3d8947df496"
+version = "0.56.0"
+source = "git+https://github.com/tanisperez/telaio?tag=v0.56.0#325833ff3bdbf838272138a196bad1ee85c31de5"
 dependencies = [
  "dirs 7.0.0",
  "log",
@@ -7716,9 +7716,9 @@ dependencies = [
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
