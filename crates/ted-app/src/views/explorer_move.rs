@@ -124,6 +124,7 @@ impl AppView {
                 Some((document.editor().cloned(), new))
             })
             .collect();
+        self.retarget_unread(|path| moved_path(path, from, to));
         for (editor, new) in moved {
             if let Some(editor) = editor {
                 self.saved_as(&editor, new, window, cx);

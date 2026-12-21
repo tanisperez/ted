@@ -4,16 +4,18 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use rust_i18n::t;
 use telaio_app::update::Updater;
+use telaio_ui::components::NoticeButton;
 
+use crate::state::launch::Target;
 use crate::state::update::SETUP;
-use crate::theme::Palette;
 
 use super::root::AppView;
 
 impl AppView {
     /// The updater of this window, following the `check_updates` setting. The window repaints
-    /// when it changes, for the status bar item.
+    /// when it changes, for the button of the title bar.
     pub(crate) fn new_updater(check_updates: bool, cx: &mut Context<Self>) -> Entity<Updater> {
         let updater = cx.new(|cx| Updater::new(&SETUP, check_updates, cx));
         cx.observe(&updater, |_, _, cx| cx.notify()).detach();
@@ -36,9 +38,11 @@ impl AppView {
             .update(cx, |updater, cx| updater.check_manually(window, cx));
     }
 
-    /// The status bar's update item, `None` while no update was found.
-    pub(crate) fn render_update_item(&self, palette: &Palette, cx: &App) -> Option<AnyElement> {
+    /// The pending update, at the right of the title bar (#213), `None` while none was found.
+    pub(crate) fn render_update_button(&self, cx: &App) -> Option<NoticeButton> {
         let unsaved = self.dirty_flags(cx).iter().any(|dirty| *dirty);
-        telaio_app::update::status_item(&self.updater, unsaved, palette, cx)
+        let after = matches!(self.target, Some(Target::Folder(_)))
+            .then(|| t!("update.reopens_folder").into());
+        telaio_app::update::title_bar_button(&self.updater, unsaved, after, cx)
     }
 }

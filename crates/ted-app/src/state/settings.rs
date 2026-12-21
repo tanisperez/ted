@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 use serde::Serialize;
-use telaio_ui::ColorTheme;
+use telaio_ui::translucency::round_opacity;
+use telaio_ui::{ColorTheme, Translucency};
 
 use super::config::config_dir;
 use super::features::Features;
@@ -377,6 +378,12 @@ impl Startup {
     }
 }
 
+/// Writes an opacity with its two decimals: an `f32` turned into the file's `f64` would show as
+/// 0.6200000047683716.
+fn serialize_opacity<S: serde::Serializer>(value: &f32, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_f64((f64::from(*value) * 100.0).round() / 100.0)
+}
+
 /// User-configurable settings.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Settings {
@@ -388,6 +395,19 @@ pub struct Settings {
     /// `syntax_theme` key of earlier versions is ignored.
     #[serde(serialize_with = "serialize_color_theme")]
     pub color_theme: ColorTheme,
+    /// Linux: whether ted rounds the corners of its window (#209). The other systems draw them.
+    pub rounded_corners: bool,
+    /// Whether the desktop shows behind the window (#212), experimental and off by default.
+    pub transparency: bool,
+    /// The opacity of the frame (title bar, explorer, tabs, status bar) with `transparency`.
+    #[serde(serialize_with = "serialize_opacity")]
+    pub frame_opacity: f32,
+    /// The opacity of the editor with `transparency`.
+    #[serde(serialize_with = "serialize_opacity")]
+    pub editor_opacity: f32,
+    /// Whether the desktop behind the window is blurred with `transparency`. The system draws the
+    /// blur, so there is no strength to choose, and GNOME has none.
+    pub background_blur: bool,
     /// The UI font family name.
     pub ui_font: String,
     /// The UI font size, in points, clamped to [`UI_FONT_SIZE_RANGE`].
@@ -449,6 +469,8 @@ pub struct Settings {
     /// Whether the explorer selects the file of the active tab each time the tab changes (#181).
     /// Off by default: the explorer stays where it was.
     pub explorer_follow_active: bool,
+    /// Opening a folder brings back its tabs, those of the current Git branch (#214).
+    pub restore_tabs: bool,
     /// How much is written to the log file.
     pub log_level: LogLevel,
     /// The git executable to use, `None` to search the `PATH`. Absent from the file when
@@ -478,6 +500,15 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// What the desktop shows through, `None` with `transparency` off.
+    pub fn translucency(&self) -> Option<Translucency> {
+        self.transparency.then_some(Translucency {
+            chrome: self.frame_opacity,
+            content: self.editor_opacity,
+            blur: self.background_blur,
+        })
+    }
+
     /// [`Self::highlight_max_size_mb`] in bytes.
     pub fn highlight_max_bytes(&self) -> usize {
         self.highlight_max_size_mb as usize * 1024 * 1024
@@ -490,6 +521,11 @@ impl Default for Settings {
             language: LanguageChoice::default(),
             theme: ThemeChoice::default(),
             color_theme: ColorTheme::BlueMoon,
+            rounded_corners: true,
+            transparency: false,
+            frame_opacity: 0.62,
+            editor_opacity: 0.84,
+            background_blur: true,
             ui_font: "Geist".to_string(),
             ui_font_size: 13.0,
             mono_font: "Geist Mono".to_string(),
@@ -518,6 +554,7 @@ impl Default for Settings {
                 .map(String::from)
                 .to_vec(),
             explorer_follow_active: false,
+            restore_tabs: true,
             log_level: LogLevel::default(),
             git_executable: None,
             git_fetch_automatically: true,
@@ -667,6 +704,31 @@ fn parse_settings(content: &str) -> Settings {
     if let Some(value) = flag("document_icons") {
         settings.document_icons = value;
     }
+    if let Some(value) = flag("rounded_corners") {
+        settings.rounded_corners = value;
+    }
+    if let Some(value) = flag("transparency") {
+        settings.transparency = value;
+    }
+    if let Some(value) = flag("background_blur") {
+        settings.background_blur = value;
+    }
+    let opacity = |key: &str| {
+        let value = table.get(key)?;
+        let number = value
+            .as_float()
+            .or_else(|| value.as_integer().map(|whole| whole as f64))?;
+        number.is_finite().then(|| round_opacity(number as f32))
+    };
+    if let Some(value) = opacity("frame_opacity") {
+        settings.frame_opacity = value;
+    }
+    if let Some(value) = opacity("editor_opacity") {
+        settings.editor_opacity = value;
+    }
+    if let Some(value) = flag("restore_tabs") {
+        settings.restore_tabs = value;
+    }
     if let Some(value) = flag("explorer_follow_active") {
         settings.explorer_follow_active = value;
     }
@@ -764,6 +826,40 @@ mod tests {
     fn a_missing_file_gives_the_defaults() {
         let dir = tempfile::tempdir().expect("temp dir");
         assert_eq!(read_settings(dir.path()), Settings::default());
+    }
+
+    #[test]
+    fn the_window_is_round_and_opaque_by_default() {
+        let settings = parse_settings("");
+        assert!(settings.rounded_corners);
+        assert_eq!(settings.translucency(), None);
+    }
+
+    #[test]
+    fn transparency_reads_its_opacities_in_range() {
+        let settings = parse_settings(
+            "transparency = true\nframe_opacity = 0.1\neditor_opacity = 1\nbackground_blur = false",
+        );
+        assert_eq!(
+            settings.translucency(),
+            Some(Translucency {
+                chrome: 0.3,
+                content: 1.0,
+                blur: false,
+            })
+        );
+        assert_eq!(
+            parse_settings("frame_opacity = \"thin\"").frame_opacity,
+            0.62
+        );
+    }
+
+    #[test]
+    fn an_opacity_is_written_as_the_user_reads_it() {
+        #[allow(clippy::expect_used)]
+        let text = toml::to_string(&Settings::default()).expect("the settings are valid TOML");
+        assert!(text.contains("frame_opacity = 0.62\n"));
+        assert!(text.contains("editor_opacity = 0.84\n"));
     }
 
     #[test]
@@ -892,6 +988,12 @@ mod tests {
             document_icons: true,
             explorer_exclude: vec!["dist".to_string(), "*.log".to_string()],
             explorer_follow_active: true,
+            restore_tabs: false,
+            rounded_corners: false,
+            transparency: true,
+            frame_opacity: 0.5,
+            editor_opacity: 0.9,
+            background_blur: false,
             log_level: LogLevel::Debug,
             git_executable: Some(PathBuf::from("/opt/git/bin/git")),
             git_fetch_automatically: false,

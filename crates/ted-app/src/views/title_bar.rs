@@ -3,7 +3,8 @@
 //! manager), then lists the recent folders and files, each with an X that takes it off the list,
 //! and the two Open actions. Typing in the filter keeps the recents that match (#139). With a
 //! folder or a file open, the search box of the
-//! global search sits in the middle of the window. At the right, the settings gear, then the window controls
+//! global search sits in the middle of the window. At the right, a pending update
+//! (#213) and the settings gear, then the window controls
 //! drawn by gpui-kit's `TitleBar`.
 
 use std::path::PathBuf;
@@ -56,6 +57,7 @@ impl AppView {
                     .child(div().w(px(1.0)).h(px(16.0)).mx(px(4.0)).bg(palette.border))
                     .child(no_drag(self.render_switcher(&palette, cx)))
                     .child(div().flex_1())
+                    .children(self.render_update_button(cx).map(no_drag))
                     .child(no_drag(render_settings_gear(&palette, cx))),
             );
         // Not in the empty state, which lists the recents itself.
@@ -278,9 +280,10 @@ fn render_search_trigger(
     cx: &mut Context<AppView>,
 ) -> impl IntoElement {
     let fg_muted = palette.fg_muted;
-    // As the 1.6.0 design (#198, option B), with a 1 px border in the gray of the fields instead of
-    // its 2 px, and a hover that only lightens the background, with no accent.
-    let hover_bg = palette.raised.blend(palette.hover);
+    // As Postino's (#210): hovered, an `accent` border with a soft glow around it, both from the
+    // color theme, and a lighter text; pressed, the ring of a focused field.
+    let accent = palette.accent;
+    let accent_subtle = palette.accent_subtle;
     h_flex()
         .id("title-bar-search")
         .group(SEARCH_TRIGGER_GROUP)
@@ -295,7 +298,17 @@ fn render_search_trigger(
         .border_1()
         .border_color(palette.border_strong)
         .text_color(palette.fg_subtle)
-        .hover(move |style| style.bg(hover_bg).text_color(fg_muted))
+        .hover(move |style| {
+            style
+                .border_color(accent)
+                .text_color(fg_muted)
+                .shadow(search_glow(accent))
+        })
+        .active(move |style| {
+            style.border_color(accent).shadow(vec![
+                BoxShadow::new(px(0.0), px(0.0), accent_subtle).spread_radius(px(3.0)),
+            ])
+        })
         // An `svg`, not an `Icon`: an `Icon` takes its color when built, so a hover never reaches it.
         .child(
             svg()
@@ -319,6 +332,15 @@ fn render_search_trigger(
                 .child(hints::SEARCH),
         )
         .on_click(cx.listener(|view, _, window, cx| view.open_search(window, cx)))
+}
+
+/// The hover glow of the search box: a close and a wider layer of `accent`, centered on the
+/// border, so the light fades out softly around it.
+fn search_glow(accent: Hsla) -> Vec<BoxShadow> {
+    vec![
+        BoxShadow::new(px(0.0), px(0.0), accent.opacity(0.55)).blur_radius(px(5.0)),
+        BoxShadow::new(px(0.0), px(0.0), accent.opacity(0.35)).blur_radius(px(15.0)),
+    ]
 }
 
 fn no_drag(control: impl IntoElement) -> impl IntoElement {

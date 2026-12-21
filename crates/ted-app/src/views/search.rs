@@ -243,6 +243,7 @@ impl AppView {
             markdown: self.active_markdown(cx).is_some(),
             updates: self.updater_enabled(cx),
             git: self.feature_on(crate::state::features::Feature::Git),
+            repository: self.git.read(cx).state.repo().is_some(),
             format: self.feature_on(crate::state::features::Feature::Format),
         };
         let actions: Vec<ActionRow> = ActionId::available(context)
@@ -394,6 +395,13 @@ fn boxed_action(action: ActionId) -> Option<Box<dyn Action>> {
         OpenSwitcher => Box::new(actions::OpenSwitcher),
         FileSymbols => Box::new(actions::GoToFileSymbol),
         FormatFile => Box::new(actions::FormatFile),
+        GitPull => Box::new(actions::GitPull),
+        GitPush => Box::new(actions::GitPush),
+        GitFetch => Box::new(actions::GitFetch),
+        GitCommit => Box::new(actions::GitCommit),
+        GitSwitchBranch => Box::new(actions::GitSwitchBranch),
+        NewBranch => Box::new(actions::NewBranch),
+        GitHistory => Box::new(actions::GitHistory),
         FolderSymbols => Box::new(actions::GoToFolderSymbol),
         Find => Box::new(telaio_editor::views::find::OpenFind),
         Replace => Box::new(telaio_editor::views::find::OpenReplace),
@@ -675,5 +683,12 @@ fn action_icon(action: ActionId) -> Lucide {
         FileSymbols => Lucide::AtSign,
         FolderSymbols => Lucide::Hash,
         FormatFile => Lucide::WandSparkles,
+        GitPull => Lucide::ArrowDown,
+        GitPush => Lucide::ArrowUp,
+        GitFetch => Lucide::RefreshCw,
+        GitCommit => Lucide::GitCommitHorizontal,
+        GitSwitchBranch => Lucide::GitBranch,
+        NewBranch => Lucide::GitBranchPlus,
+        GitHistory => Lucide::GitGraph,
     }
 }

@@ -39,6 +39,7 @@ impl AppView {
             .on_reorder(move |from, to, _, cx| {
                 let _ = reorder.update(cx, |view, cx| {
                     view.documents.move_tab(from, to);
+                    view.tabs_changed(cx);
                     cx.notify();
                 });
             });

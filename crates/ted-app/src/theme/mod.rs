@@ -45,6 +45,8 @@ pub fn apply_settings(cx: &mut App, settings: &Settings) {
 fn theme_family(settings: &Settings) -> telaio_ui::ThemeFamily {
     telaio_ui::ThemeFamily::new("ted")
         .color_theme(settings.color_theme)
+        .square_corners(!settings.rounded_corners)
+        .translucency(settings.translucency())
         .fonts(telaio_ui::Fonts {
             ui_family: settings.ui_font.clone().into(),
             ui_size: settings.ui_font_size,

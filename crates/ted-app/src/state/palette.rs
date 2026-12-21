@@ -55,6 +55,14 @@ pub enum ActionId {
     FolderSymbols,
     /// Format the file (#120).
     FormatFile,
+    // Git (#211).
+    GitPull,
+    GitPush,
+    GitFetch,
+    GitCommit,
+    GitSwitchBranch,
+    NewBranch,
+    GitHistory,
 }
 
 /// What is open, which decides the actions listed: one that would do nothing is left out.
@@ -72,6 +80,8 @@ pub struct Context {
     pub updates: bool,
     /// Git is on (#170): the Git panel toggle.
     pub git: bool,
+    /// The folder is in a Git repository: its commands (#211).
+    pub repository: bool,
     /// Format the file is on (#120).
     pub format: bool,
 }
@@ -109,6 +119,17 @@ impl ActionId {
             }
             if context.git {
                 actions.push(ToggleGit);
+            }
+            if context.repository {
+                actions.extend([
+                    GitPull,
+                    GitPush,
+                    GitFetch,
+                    GitCommit,
+                    GitSwitchBranch,
+                    NewBranch,
+                    GitHistory,
+                ]);
             }
         }
         if context.folder || context.document {
@@ -163,6 +184,13 @@ impl ActionId {
             FileSymbols => "search.action.file_symbols",
             FolderSymbols => "search.action.folder_symbols",
             FormatFile => "search.action.format_file",
+            GitPull => "search.action.git_pull",
+            GitPush => "search.action.git_push",
+            GitFetch => "search.action.git_fetch",
+            GitCommit => "search.action.git_commit",
+            GitSwitchBranch => "search.action.git_switch_branch",
+            NewBranch => "search.action.git_new_branch",
+            GitHistory => "search.action.git_history",
         };
         t!(key).into_owned()
     }
@@ -290,9 +318,10 @@ mod tests {
             markdown: true,
             updates: true,
             git: true,
+            repository: true,
             format: true,
         });
-        assert_eq!(all.len(), 31);
+        assert_eq!(all.len(), 38);
     }
 
     #[test]
@@ -304,6 +333,7 @@ mod tests {
             markdown: true,
             updates: true,
             git: true,
+            repository: true,
             format: true,
         });
         for action in all {
@@ -311,6 +341,26 @@ mod tests {
             assert!(!label.starts_with("search."), "{label}");
         }
         assert_eq!(t!("search.action.new_file", locale = "es"), "Nuevo archivo");
+    }
+
+    #[test]
+    fn the_git_commands_are_found_by_name_in_a_repository() {
+        let context = Context {
+            folder: true,
+            git: true,
+            ..Context::default()
+        };
+        assert!(!ActionId::available(context).contains(&ActionId::GitPull));
+        let actions = ActionId::available(Context {
+            repository: true,
+            ..context
+        });
+        let labels: Vec<String> = actions.iter().map(|action| action.label()).collect();
+        let best = |query: &str| actions[rank_labels(query, &labels)[0].index];
+        assert_eq!(best("git pull"), ActionId::GitPull);
+        assert_eq!(best("pull"), ActionId::GitPull);
+        assert_eq!(best("git push"), ActionId::GitPush);
+        assert_eq!(best("commit"), ActionId::GitCommit);
     }
 
     #[test]

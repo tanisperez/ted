@@ -168,6 +168,42 @@ _version: 2
 "settings.startup.new_file":
   en: "New file"
   es: "Archivo nuevo"
+"settings.window.title":
+  en: "Window"
+  es: "Ventana"
+"settings.window.corners":
+  en: "Rounded corners"
+  es: "Esquinas redondeadas"
+"settings.window.corners_description":
+  en: "Linux only. Off, the window is square."
+  es: "Solo en Linux. Sin marcar, la ventana es cuadrada."
+"settings.window.transparency":
+  en: "Transparency (experimental)"
+  es: "Transparencia (experimental)"
+"settings.window.transparency_description":
+  en: "Shows the desktop behind the window."
+  es: "Deja ver el escritorio detrás de la ventana."
+"settings.window.frame_opacity":
+  en: "Frame opacity"
+  es: "Opacidad del marco"
+"settings.window.editor_opacity":
+  en: "Editor opacity"
+  es: "Opacidad del editor"
+"settings.window.blur":
+  en: "Blur"
+  es: "Difuminado"
+"settings.window.blur_description":
+  en: "The system draws it and sets its strength. GNOME has none."
+  es: "Lo hace el sistema, que decide su intensidad. En GNOME no hay."
+"settings.folder.title":
+  en: "Opening a folder"
+  es: "Al abrir una carpeta"
+"settings.folder.restore_tabs":
+  en: "Restore its tabs"
+  es: "Recuperar las pestañas"
+"settings.folder.restore_tabs_description":
+  en: "Opens the files you had in that folder again. With Git, each branch remembers its own."
+  es: "Vuelve a abrir los archivos que tenías en esa carpeta. Con Git, cada rama recuerda los suyos."
 "settings.saving.title":
   en: "Saving"
   es: "Al guardar"
