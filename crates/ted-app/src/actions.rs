@@ -74,6 +74,14 @@ actions!(
         GitPull,
         /// Pushes the current branch, as the branch menu's Push (`Ctrl+Shift+K`, #159).
         GitPush,
+        /// Fetches from the remote, as the branch menu's Fetch (#211).
+        GitFetch,
+        /// Shows the Git panel with the focus in the commit message (#211).
+        GitCommit,
+        /// Opens the branch menu of the status bar (#211).
+        GitSwitchBranch,
+        /// Shows the history tab, as the branch menu's History (#211).
+        GitHistory,
         /// Asks for the name of a new branch from the current one (`Ctrl+Alt+N`, #159).
         NewBranch,
         /// Shows the next tab, wrapping around (`Ctrl+Tab`).

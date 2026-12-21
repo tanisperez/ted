@@ -32,7 +32,7 @@ use views::AppView;
 fn main() -> ExitCode {
     // `--help`, `--version` and a wrong option print and exit before anything else: no
     // settings, no log. Everything else is a path to open.
-    let paths = match ted_cli::start(std::env::args_os().skip(1)) {
+    let mut paths = match ted_cli::start(std::env::args_os().skip(1)) {
         Ok(paths) => paths,
         Err(code) => return code,
     };
@@ -81,7 +81,16 @@ fn main() -> ExitCode {
         settings.show_whats_new,
         state::whats_new::NOTES.is_some(),
     );
+    // The first start after an update opens what was open before it (#215).
+    let updated = matches!(
+        &last_seen,
+        state::whats_new::LastSeen::Version(last) if last != state::whats_new::VERSION
+    );
     if state::whats_new::records(state::whats_new::VERSION) {
+        if updated && paths.is_empty() {
+            paths = state::session::last_open();
+            log::info!("updated, opening again {} paths", paths.len());
+        }
         state::config::record_version(state::whats_new::VERSION);
     }
     if show_whats_new {
@@ -257,6 +266,7 @@ fn remember_window_size(
     cx.on_window_closed(move |cx, _| {
         let mut state = last.get();
         if let Some(view) = closing.upgrade() {
+            view.update(cx, |view, _| view.save_on_exit());
             state.explorer_width = Some(view.read(cx).explorer_width().round());
         }
         state::window::save(&state)

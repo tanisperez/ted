@@ -18,6 +18,7 @@ pub mod mermaid;
 pub mod open_queue;
 pub mod palette;
 pub mod recents;
+pub mod session;
 pub mod settings;
 pub mod shortcuts;
 pub mod status;

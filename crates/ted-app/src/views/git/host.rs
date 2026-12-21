@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui_kit::component::Icon;
+use gpui_kit::component::{Icon, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use telaio_editor::{EditorState, EditorView};
@@ -61,7 +61,11 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> (Entity<GitModel>, Entity<GitPanel>, Rc<dyn GitHost>) {
         let git = cx.new(|cx| GitModel::new(config, window, cx));
-        cx.observe(&git, |_, _, cx| cx.notify()).detach();
+        cx.observe_in(&git, window, |view, _, window, cx| {
+            view.follow_branch(window, cx);
+            cx.notify();
+        })
+        .detach();
         cx.subscribe_in(&git, window, |view, _, event, window, cx| {
             view.git_event(*event, window, cx)
         })
@@ -107,6 +111,47 @@ impl AppView {
             Some(Target::Folder(root)) if self.explorer.is_some() => Some(root),
             _ => None,
         }
+    }
+
+    /// Commit, from the global search (#211): shows the Git panel with the focus in the message.
+    pub(crate) fn show_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.git.read(cx).state.repo().is_none() {
+            return;
+        }
+        if !(self.explorer_visible && self.side_panel == SidePanel::Git) {
+            self.toggle_side_panel(SidePanel::Git, cx);
+        }
+        let input = self.git.read(cx).commit_input.clone();
+        input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// Switch branch, from the global search (#211): opens the branch menu of the status bar.
+    pub(crate) fn open_branch_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The menu hangs from the branch, which shows once its status is known.
+        if self.git.read(cx).state.branch_label().is_none() {
+            return;
+        }
+        let menu = self.branch_menu.read(cx).menu().clone();
+        if menu.read(cx).is_open() {
+            return;
+        }
+        // Closing the menu leaves the focus in its field, which is gone, and the shortcuts would
+        // stop working: it goes back to where it was, unless what was picked opened a dialog.
+        let previous = window.focused(cx);
+        self.branch_menu_closed =
+            Some(cx.observe_in(&menu, window, move |view, menu, window, cx| {
+                if menu.read(cx).is_open() {
+                    return;
+                }
+                view.branch_menu_closed = None;
+                if !window.has_active_dialog(cx) {
+                    previous
+                        .as_ref()
+                        .unwrap_or(&view.focus_handle)
+                        .focus(window, cx);
+                }
+            }));
+        menu.update(cx, |menu, cx| menu.open(window, cx));
     }
 
     /// Makes the Git page of the Settings modal, when it opens.

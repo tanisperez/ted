@@ -26,10 +26,11 @@ use telaio_ui::components::{
 };
 
 use crate::actions::{
-    ChangeLanguage, CloseTab, CycleMarkdownView, GitPull, GitPush, GoToFileSymbol,
-    GoToFolderSymbol, NewBranch, NewFile, NewWindow, NextTab, OpenFile, OpenFolder,
-    OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts, OpenSwitcher, PreviousTab, Save,
-    ShowWhatsNew, ToggleExplorer, ToggleGit, ZoomIn, ZoomOut, ZoomReset,
+    ChangeLanguage, CloseTab, CycleMarkdownView, GitCommit, GitFetch, GitHistory, GitPull, GitPush,
+    GitSwitchBranch, GoToFileSymbol, GoToFolderSymbol, NewBranch, NewFile, NewWindow, NextTab,
+    OpenFile, OpenFolder, OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts,
+    OpenSwitcher, PreviousTab, Save, ShowWhatsNew, ToggleExplorer, ToggleGit, ZoomIn, ZoomOut,
+    ZoomReset,
 };
 use crate::state::launch::{self, LaunchError, Target};
 use crate::state::recents::{self, Recents};
@@ -219,6 +220,8 @@ pub struct AppView {
     /// The comparer's split (the left side's share of the width), remembered while ted runs
     /// The branch menu of the status bar.
     pub(crate) branch_menu: Entity<telaio_git_ui::BranchMenu>,
+    /// Gives the focus back when the branch menu opened from the global search closes.
+    pub(crate) branch_menu_closed: Option<Subscription>,
     /// The Find in files window, made the first time it opens, and whether it shows.
     pub(crate) find_files: Option<(Entity<super::find_files::FindFilesView>, Subscription)>,
     pub(crate) find_files_open: bool,
@@ -252,6 +255,8 @@ pub struct AppView {
     pub(crate) definitions: super::definition::Definitions,
     /// Format the file: its last failure and notice (#120).
     pub(crate) formatting: super::format::Formatting,
+    /// The tabs of the open folder, by branch (#214).
+    pub(crate) session: super::session::Session,
     /// Checks the open file on disk when the window gets the focus back.
     _activation: Subscription,
 }
@@ -323,6 +328,7 @@ impl AppView {
             welcome_scroll: ScrollHandle::new(),
             git,
             branch_menu,
+            branch_menu_closed: None,
             language_menu,
             find_files: None,
             find_files_open: false,
@@ -339,8 +345,15 @@ impl AppView {
             search: None,
             definitions: Default::default(),
             formatting: Default::default(),
+            session: Default::default(),
             _activation: activation,
         };
+        // Quitting does not always close the window first (the updater's restart).
+        cx.on_app_quit(|view, _| {
+            view.save_on_exit();
+            async {}
+        })
+        .detach();
         view.detect_git(cx);
         view.follow_document_icons(cx);
         view.update_title(window, cx);
@@ -575,6 +588,8 @@ impl AppView {
     fn open_target(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         self.recents.add(&target);
         recents::save(&self.recents);
+        self.save_session();
+        self.session = Default::default();
         self.documents.clear();
         self.content = Content::Documents;
         match target {
@@ -616,7 +631,8 @@ impl AppView {
                 self.explorer = Some((explorer, subscription));
                 self.explorer_visible = true;
                 self.side_panel = SidePanel::Files;
-                self.target = Some(Target::Folder(root));
+                self.target = Some(Target::Folder(root.clone()));
+                self.start_session(root, window, cx);
                 self.discover_git_repo(cx);
                 self.update_title(window, cx);
                 cx.notify();
@@ -634,19 +650,26 @@ impl AppView {
             self.activate_document(index, window, cx);
             return;
         }
+        let document = self.unread_document(path.clone());
+        let id = document.id;
+        self.documents.open(document);
+        self.load(id, path, window, cx);
+        self.document_shown(window, cx);
+    }
+
+    /// A document for `path`, whose file is not read yet.
+    pub(crate) fn unread_document(&mut self, path: PathBuf) -> Document {
         let id = self.next_document;
         self.next_document += 1;
-        self.documents.open(Document {
+        Document {
             id,
-            path: Some(path.clone()),
+            path: Some(path),
             untitled: 0,
             view: DocumentView::Loading,
             title: None,
             _subscription: None,
             markdown: None,
-        });
-        self.load(id, path, window, cx);
-        self.document_shown(window, cx);
+        }
     }
 
     /// Creates a new untitled document (`Ctrl+N`) in a new tab, next to what is open. In file
@@ -860,6 +883,8 @@ impl AppView {
     /// After another document became the active one: focus its editor, reveal it in the
     /// explorer and retitle the window.
     pub(crate) fn document_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.read_active(window, cx);
+        self.tabs_changed(cx);
         // Without a folder, the title bar's switcher names the file shown.
         if self.explorer.is_none()
             && let Some(document) = self.documents.active()
@@ -875,6 +900,12 @@ impl AppView {
                     // So F7, Shift+F7 and F4 work after a tab switch.
                     let focus = diff.read(cx).focus_handle().clone();
                     focus.focus(window, cx);
+                } else if matches!(
+                    document.view,
+                    DocumentView::History(_) | DocumentView::WhatsNew(_)
+                ) {
+                    // The editor that had it no longer shows, and the shortcuts need one that does.
+                    self.focus_handle.focus(window, cx);
                 }
                 // Only while the explorer follows the active tab (#181), off by default.
                 if self.settings.explorer_follow_active
@@ -983,7 +1014,7 @@ impl AppView {
         let Some(index) = self.documents.position(|document| document.id == id) else {
             return;
         };
-        let was_active = self.documents.active_index() == Some(index);
+        let active = self.documents.active().map(|document| document.id);
         let closed = self.documents.close(index);
         // Its preview tabs go with it.
         if let Some(editor) = closed.as_ref().and_then(Document::editor) {
@@ -994,9 +1025,11 @@ impl AppView {
             self.target = None;
             self.content = Content::Welcome;
         }
-        if was_active {
+        // The one closed was active, or its preview was.
+        if self.documents.active().map(|document| document.id) != active {
             self.document_shown(window, cx);
         } else {
+            self.tabs_changed(cx);
             cx.notify();
         }
     }
@@ -1133,7 +1166,13 @@ impl AppView {
 
     /// Loads `path` in the background into the document `id`. A big file shows its start first,
     /// then the whole text replaces it, keeping the cursor and the scroll.
-    fn load(&mut self, id: u64, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn load(
+        &mut self,
+        id: u64,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
             let config_path = path.clone();
@@ -1546,6 +1585,17 @@ impl Render for AppView {
                     git.start_push(confirm, window, cx)
                 })
             }))
+            // The other Git actions of the global search (#211).
+            .on_action(cx.listener(|this, _: &GitFetch, window, cx| {
+                this.git.update(cx, |git, cx| git.fetch(false, window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &GitCommit, window, cx| this.show_commit(window, cx)))
+            .on_action(cx.listener(|this, _: &GitSwitchBranch, window, cx| {
+                this.open_branch_menu(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &GitHistory, window, cx| this.open_git_history(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &NewBranch, window, cx| {
                 this.git.update(cx, |git, cx| {
                     if git.state.repo().is_some() {

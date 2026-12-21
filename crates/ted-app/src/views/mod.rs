@@ -24,6 +24,7 @@ mod root;
 pub(crate) mod scrollbars;
 mod search;
 mod search_symbols;
+mod session;
 mod settings;
 mod settings_fonts;
 mod status_bar;

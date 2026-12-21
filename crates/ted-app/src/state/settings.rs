@@ -449,6 +449,8 @@ pub struct Settings {
     /// Whether the explorer selects the file of the active tab each time the tab changes (#181).
     /// Off by default: the explorer stays where it was.
     pub explorer_follow_active: bool,
+    /// Opening a folder brings back its tabs, those of the current Git branch (#214).
+    pub restore_tabs: bool,
     /// How much is written to the log file.
     pub log_level: LogLevel,
     /// The git executable to use, `None` to search the `PATH`. Absent from the file when
@@ -518,6 +520,7 @@ impl Default for Settings {
                 .map(String::from)
                 .to_vec(),
             explorer_follow_active: false,
+            restore_tabs: true,
             log_level: LogLevel::default(),
             git_executable: None,
             git_fetch_automatically: true,
@@ -666,6 +669,9 @@ fn parse_settings(content: &str) -> Settings {
     }
     if let Some(value) = flag("document_icons") {
         settings.document_icons = value;
+    }
+    if let Some(value) = flag("restore_tabs") {
+        settings.restore_tabs = value;
     }
     if let Some(value) = flag("explorer_follow_active") {
         settings.explorer_follow_active = value;
@@ -892,6 +898,7 @@ mod tests {
             document_icons: true,
             explorer_exclude: vec!["dist".to_string(), "*.log".to_string()],
             explorer_follow_active: true,
+            restore_tabs: false,
             log_level: LogLevel::Debug,
             git_executable: Some(PathBuf::from("/opt/git/bin/git")),
             git_fetch_automatically: false,

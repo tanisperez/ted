@@ -156,3 +156,24 @@ _version: 2
 "search.hint_clear_at":
   en: "Delete the @ to search files"
   es: "Borra la @ para buscar archivos"
+"search.action.git_pull":
+  en: "Git: Pull"
+  es: "Git: Pull"
+"search.action.git_push":
+  en: "Git: Push"
+  es: "Git: Push"
+"search.action.git_fetch":
+  en: "Git: Fetch"
+  es: "Git: Fetch"
+"search.action.git_commit":
+  en: "Git: Commit"
+  es: "Git: Commit"
+"search.action.git_switch_branch":
+  en: "Git: Switch branch"
+  es: "Git: Cambiar de rama"
+"search.action.git_new_branch":
+  en: "Git: New branch"
+  es: "Git: Nueva rama"
+"search.action.git_history":
+  en: "Git: History"
+  es: "Git: Historial"
