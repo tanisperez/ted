@@ -176,7 +176,7 @@ impl Render for FindResultsView {
             .track_focus(&self.focus_handle)
             .size_full()
             .py(px(6.0))
-            .bg(palette.bg)
+            .bg(palette.sheet)
             .child(list)
     }
 }

@@ -21,6 +21,7 @@ use gpui_kit::component::Root;
 use gpui_kit::*;
 use ted_cli::IDENTITY;
 use telaio_app::{logging, window};
+use telaio_ui::Translucency;
 
 use state::settings::{LogLevel, ThemeChoice};
 use state::window::WindowState;
@@ -126,6 +127,7 @@ fn main() -> ExitCode {
             ..window::WindowSizes::default()
         };
         let mut window_options = window::options(cx, &IDENTITY, sizes);
+        window_options.window_background = Translucency::window_background(settings.translucency());
         let saved_window = state::window::load();
         if let Some(saved) = saved_window {
             window_options.window_bounds = Some(saved_window_bounds(&saved, sizes, cx));

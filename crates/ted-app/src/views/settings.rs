@@ -1,10 +1,12 @@
 //! The Settings modal: opened from the title bar gear and `Ctrl ,` / `Cmd ,`, closed with the
 //! cross, Escape or a click outside, as Postino's (`views/settings.rs`), with its categories in
-//! the same order (#208): Appearance (language, theme, mode, interface font), Editor (font,
+//! the same order (#208): Appearance (language, theme, mode, interface font, window), Editor (font,
 //! display, cursor, occurrences, indentation), Files, Languages, Git, Features and About.
 //!
 //! Every control writes `AppView::settings` and calls [`AppView::apply_settings`], which applies
 //! the change at once and saves `settings.toml`: there is no Save button.
+
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -17,9 +19,10 @@ use rust_i18n::t;
 use telaio_ui::ColorTheme;
 use telaio_ui::components::{
     GhostButton, LabeledRow, NumberStepper, SecondaryButton, SectionHeading, SegmentedControl,
-    SegmentedItem, SettingsCategory as NavCategory, SettingsLayout, ThemeCard, ThemePicker,
-    settings_dialog, switch_halo, text_field,
+    SegmentedItem, SettingsCategory as NavCategory, SettingsLayout, Slider, SliderEvent,
+    SliderState, ThemeCard, ThemePicker, settings_dialog, switch_halo, text_field,
 };
+use telaio_ui::translucency::{OPACITY_RANGE, OPACITY_STEP, Translucency, round_opacity};
 
 use crate::state::launch::shorten_path;
 use crate::state::locale::{self, LANGUAGES, LanguageChoice};
@@ -45,6 +48,9 @@ use telaio_editor::{CursorShape, OccurrenceColor};
 const ABOUT_ICON_SIZE: f32 = 48.0;
 /// Width of the exclude patterns field.
 const EXCLUDE_FIELD_WIDTH: f32 = 260.0;
+/// Width of an opacity slider, and of its value beside it, wide enough for "100 %".
+const OPACITY_SLIDER_WIDTH: f32 = 160.0;
+const OPACITY_VALUE_WIDTH: f32 = 42.0;
 /// Side of an occurrences color swatch, and width of the field of a color of the user's.
 const OCCURRENCE_SWATCH_SIZE: f32 = 22.0;
 const OCCURRENCE_FIELD_WIDTH: f32 = 96.0;
@@ -98,6 +104,7 @@ impl AppView {
         .detach();
         self.occurrences_input = Some(input);
         self.font_selects = Some(FontSelects::new(&self.settings, window, cx));
+        self.opacity_sliders = Some(OpacitySliders::new(&self.settings, window, cx));
         self.create_git_settings(window, cx);
         if self.feature_on(Feature::Format) {
             self.create_format_inputs(window, cx);
@@ -135,6 +142,7 @@ impl AppView {
         let settings = &self.settings;
         theme::apply_settings(cx, settings);
         telaio_ui::ThemeChoice::from(settings.theme).apply(Some(window), cx);
+        window.set_background_appearance(Translucency::window_background(settings.translucency()));
         apply_editor_settings(settings, cx);
         self.apply_languages_to_editors(cx);
         let settings = &self.settings;
@@ -226,6 +234,7 @@ impl AppView {
         if let Some(fonts) = &self.font_selects {
             fonts.refresh(&self.settings, true, window, cx);
         }
+        self.opacity_sliders = Some(OpacitySliders::new(&self.settings, window, cx));
         self.apply_settings(window, cx);
         if let Some(page) = &self.git_settings {
             page.update(cx, |page, cx| page.refresh(window, cx));
@@ -292,6 +301,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
     let settings = view.settings.clone();
     let category = view.settings_category;
     let exclude_input = view.exclude_input.clone();
+    let opacity_sliders = view.opacity_sliders.clone();
     let occurrences_input = view.occurrences_input.clone();
     let (ui_picker, mono_picker) = match &view.font_selects {
         Some(fonts) => (
@@ -342,6 +352,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             color_theme_section(weak.clone(), settings.color_theme),
             theme_section(weak.clone(), settings.theme),
             interface_section(weak.clone(), &settings, ui_picker),
+            window_section(weak.clone(), &palette, &settings, opacity_sliders.as_ref()),
         ],
         SettingsCategory::Editor => vec![
             font_section(weak.clone(), &palette, &settings, mono_picker),
@@ -392,6 +403,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
         SettingsCategory::Files => {
             let mut sections = vec![
                 startup_section(weak.clone(), &settings),
+                folder_section(weak.clone(), &palette, &settings),
                 saving_section(weak.clone(), &palette, &settings),
                 explorer_section(exclude_input.as_ref(), cx),
             ];
@@ -701,6 +713,148 @@ fn interface_section(
         })
         .child(LabeledRow::new(t!("settings.font_size"), stepper))
         .into_any_element()
+}
+
+/// "Window": the corners on Linux (#209) and the transparency (#212), whose rows show only while it
+/// is on.
+fn window_section(
+    weak: WeakEntity<AppView>,
+    palette: &Palette,
+    settings: &Settings,
+    sliders: Option<&OpacitySliders>,
+) -> AnyElement {
+    let opacity = |label: SharedString, state: &Entity<SliderState>, value: f32| {
+        LabeledRow::new(
+            label.clone(),
+            h_flex()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .w(px(OPACITY_SLIDER_WIDTH))
+                        .child(Slider::new(state).accessibility_label(label)),
+                )
+                .child(
+                    div()
+                        .w(px(OPACITY_VALUE_WIDTH))
+                        .text_right()
+                        .child(format!("{:.0} %", value * 100.0)),
+                ),
+        )
+    };
+    v_flex()
+        .gap(px(14.0))
+        .child(SectionHeading::new(t!("settings.window.title")))
+        .when(cfg!(target_os = "linux"), |section| {
+            section.child(
+                LabeledRow::new(
+                    t!("settings.window.corners"),
+                    toggle(
+                        "settings-rounded-corners",
+                        weak.clone(),
+                        palette,
+                        settings.rounded_corners,
+                        |settings, on| settings.rounded_corners = on,
+                    ),
+                )
+                .description(t!("settings.window.corners_description")),
+            )
+        })
+        .child(
+            LabeledRow::new(
+                t!("settings.window.transparency"),
+                toggle(
+                    "settings-transparency",
+                    weak.clone(),
+                    palette,
+                    settings.transparency,
+                    |settings, on| settings.transparency = on,
+                ),
+            )
+            .description(t!("settings.window.transparency_description")),
+        )
+        .when_some(
+            sliders.filter(|_| settings.transparency),
+            |section, sliders| {
+                section
+                    .child(opacity(
+                        t!("settings.window.frame_opacity").into(),
+                        &sliders.frame,
+                        settings.frame_opacity,
+                    ))
+                    .child(opacity(
+                        t!("settings.window.editor_opacity").into(),
+                        &sliders.editor,
+                        settings.editor_opacity,
+                    ))
+                    .child(
+                        LabeledRow::new(
+                            t!("settings.window.blur"),
+                            toggle(
+                                "settings-background-blur",
+                                weak,
+                                palette,
+                                settings.background_blur,
+                                |settings, on| settings.background_blur = on,
+                            ),
+                        )
+                        .description(t!("settings.window.blur_description")),
+                    )
+            },
+        )
+        .into_any_element()
+}
+
+/// The two opacity sliders of Settings, made each time it opens.
+#[derive(Clone)]
+pub(crate) struct OpacitySliders {
+    frame: Entity<SliderState>,
+    editor: Entity<SliderState>,
+    _subscriptions: Rc<[Subscription; 2]>,
+}
+
+impl OpacitySliders {
+    fn new(settings: &Settings, window: &mut Window, cx: &mut Context<AppView>) -> Self {
+        let (frame, frame_changes) =
+            opacity_slider(settings.frame_opacity, window, cx, |settings, value| {
+                settings.frame_opacity = value
+            });
+        let (editor, editor_changes) =
+            opacity_slider(settings.editor_opacity, window, cx, |settings, value| {
+                settings.editor_opacity = value
+            });
+        Self {
+            frame,
+            editor,
+            _subscriptions: Rc::new([frame_changes, editor_changes]),
+        }
+    }
+}
+
+/// A slider at `value` that gives `set` each new one, applied while it moves.
+fn opacity_slider(
+    value: f32,
+    window: &mut Window,
+    cx: &mut Context<AppView>,
+    set: fn(&mut Settings, f32),
+) -> (Entity<SliderState>, Subscription) {
+    let state = cx.new(|_| {
+        SliderState::new()
+            .min(*OPACITY_RANGE.start())
+            .max(*OPACITY_RANGE.end())
+            .step(OPACITY_STEP)
+            .default_value(value)
+    });
+    let changes = cx.subscribe_in(
+        &state,
+        window,
+        move |view, _, event: &SliderEvent, window, cx| {
+            if let SliderEvent::Change(value) = event {
+                let value = round_opacity(value.start());
+                view.change(window, cx, |settings| set(settings, value));
+            }
+        },
+    );
+    (state, changes)
 }
 
 /// "Font": the editor font, its size, the line height and a preview of the three.
@@ -1038,6 +1192,27 @@ fn startup_section(weak: WeakEntity<AppView>, settings: &Settings) -> AnyElement
         .child(
             LabeledRow::new(t!("settings.startup.label"), control)
                 .description(t!("settings.startup.description")),
+        )
+        .into_any_element()
+}
+
+/// "Opening a folder": whether its tabs come back (#214).
+fn folder_section(weak: WeakEntity<AppView>, palette: &Palette, settings: &Settings) -> AnyElement {
+    v_flex()
+        .gap(px(14.0))
+        .child(SectionHeading::new(t!("settings.folder.title")))
+        .child(
+            LabeledRow::new(
+                t!("settings.folder.restore_tabs"),
+                toggle(
+                    "settings-restore-tabs",
+                    weak,
+                    palette,
+                    settings.restore_tabs,
+                    |settings, on| settings.restore_tabs = on,
+                ),
+            )
+            .description(t!("settings.folder.restore_tabs_description")),
         )
         .into_any_element()
 }

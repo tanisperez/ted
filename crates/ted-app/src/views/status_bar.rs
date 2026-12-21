@@ -103,7 +103,7 @@ impl AppView {
             .gap(px(16.0))
             .pl(px(4.0))
             .pr_3()
-            .bg(palette.surface)
+            .bg(palette.chrome)
             .window_bottom_corners(window, cx)
             .border_t_1()
             .border_color(palette.border)
@@ -170,7 +170,6 @@ impl AppView {
             .children(self.render_definition_status(&palette))
             .children(self.render_format_status(&palette))
             .child(div().flex_1())
-            .children(self.render_update_item(&palette, cx))
             .children(status.map(|status| {
                 h_flex()
                     .gap(px(16.0))

@@ -89,12 +89,13 @@ description: The Git panel of ted: see what changed in a folder, choose what to 
     <li>The arrow at the end of a branch opens its submenu: check out, a new branch from it, rename and delete. A branch with commits that are not merged anywhere asks again before it is deleted.</li>
     <li>Type a name that does not exist and press <kbd>Ctrl</kbd> <kbd>Enter</kbd> to create that branch from the current one and check it out.</li>
 </ul>
+<p>The same actions are in the <a href="folders-and-tabs.html">global search</a> (<kbd>Ctrl</kbd> <kbd>K</kbd>): type <code>git</code> to list them.</p>
 <p>When you check out another branch with uncommitted changes, ted asks what to do with them:</p>
 <ul>
     <li><strong>Stash and check out</strong> keeps them in a stash named after the branch they belong to (<code>ted-auto:main</code>). When you come back to that branch, ted restores them and says so.</li>
     <li><strong>Bring changes</strong> takes them to the other branch, which only works when they do not conflict with it.</li>
 </ul>
-<p>After a checkout or a pull, the explorer follows the files on disk, and an open file that changed is reloaded, asking first when it has unsaved changes. A rejected push offers <strong>Pull and push</strong>.</p>
+<p>The tabs follow the branch too: each one <a href="folders-and-tabs.html#restore-tabs">remembers its own</a>. After a checkout or a pull, the explorer follows the files on disk, and an open file that changed is reloaded, asking first when it has unsaved changes. A rejected push offers <strong>Pull and push</strong>.</p>
 
 <h2 id="status">Keeping it current</h2>
 <p>ted reads the status again by itself, and only when something may have changed, so an idle window does no work:</p>

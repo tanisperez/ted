@@ -3,7 +3,8 @@
 //! manager), then lists the recent folders and files, each with an X that takes it off the list,
 //! and the two Open actions. Typing in the filter keeps the recents that match (#139). With a
 //! folder or a file open, the search box of the
-//! global search sits in the middle of the window. At the right, the settings gear, then the window controls
+//! global search sits in the middle of the window. At the right, a pending update
+//! (#213) and the settings gear, then the window controls
 //! drawn by gpui-kit's `TitleBar`.
 
 use std::path::PathBuf;
@@ -56,6 +57,7 @@ impl AppView {
                     .child(div().w(px(1.0)).h(px(16.0)).mx(px(4.0)).bg(palette.border))
                     .child(no_drag(self.render_switcher(&palette, cx)))
                     .child(div().flex_1())
+                    .children(self.render_update_button(cx).map(no_drag))
                     .child(no_drag(render_settings_gear(&palette, cx))),
             );
         // Not in the empty state, which lists the recents itself.

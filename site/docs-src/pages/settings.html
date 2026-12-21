@@ -18,6 +18,11 @@ description: Every setting of ted, its default, and the settings.toml file.
         <tr><td>Mode</td><td>System</td><td>Light, Dark, or System, which follows the light or dark mode of your desktop. Every theme has both.</td></tr>
         <tr><td>Interface, Font</td><td>Geist</td><td>The font of the interface: Geist, bundled with ted so every platform looks the same, or any font installed on your system. Type in the list to search it.</td></tr>
         <tr><td>Interface, Font size</td><td>13 px</td><td>The size of the interface text, 11 to 16.</td></tr>
+        <tr><td>Window, Rounded corners</td><td>On</td><td>Linux only: ted draws the frame of its window there. Off, the window is square (<code>rounded_corners</code>).</td></tr>
+        <tr><td>Window, Transparency</td><td>Off</td><td>Experimental. Shows the desktop behind the window (<code>transparency</code>). Menus and dialogs stay opaque.</td></tr>
+        <tr><td>Window, Frame opacity</td><td>62 %</td><td>With Transparency on, how solid the title bar, the explorer, the tabs and the status bar are, 30 to 100 % (<code>frame_opacity</code>, 0.3 to 1).</td></tr>
+        <tr><td>Window, Editor opacity</td><td>84 %</td><td>With Transparency on, how solid the background of the text is (<code>editor_opacity</code>).</td></tr>
+        <tr><td>Window, Blur</td><td>On</td><td>With Transparency on, blurs what is behind (<code>background_blur</code>). Your system draws the blur and sets its strength, so ted can only turn it on or off. GNOME has no blur: there the window is just see-through.</td></tr>
     </tbody>
 </table></div>
 
@@ -47,6 +52,7 @@ description: Every setting of ted, its default, and the settings.toml file.
     <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
     <tbody>
         <tr><td>Startup, Show</td><td>Welcome screen</td><td>What ted shows when it starts without a file or folder: the welcome screen with the recent ones, or a new empty file ready to type.</td></tr>
+        <tr><td>Opening a folder, Restore its tabs</td><td>On</td><td>Opens the files you had in that folder again, those of the current Git branch; see <a href="folders-and-tabs.html#restore-tabs">Tabs that come back</a> (<code>restore_tabs</code>).</td></tr>
         <tr><td>Trim trailing whitespace</td><td>On</td><td>Saving removes the spaces and tabs at the end of every line.</td></tr>
         <tr><td>Insert final newline</td><td>On</td><td>Saving ends the file with a line break.</td></tr>
         <tr><td>Exclude</td><td><code>.git, target, node_modules</code></td><td>What the explorer hides, comma separated, in the <code>.gitignore</code> syntax (<code>*.log</code>, <code>/build</code>). Applied when you press <kbd>Enter</kbd> or leave the field. What <code>.gitignore</code> files list is not hidden but shown in orange.</td></tr>
@@ -101,6 +107,11 @@ description: Every setting of ted, its default, and the settings.toml file.
 language = "auto"
 theme = "system"
 color_theme = "blue_moon"
+rounded_corners = true                # Linux only
+transparency = false
+frame_opacity = 0.62                  # with transparency, 0.3 to 1.0
+editor_opacity = 0.84
+background_blur = true
 ui_font = "Geist"
 ui_font_size = 13.0
 mono_font = "Geist Mono"
@@ -125,6 +136,7 @@ trim_trailing_whitespace = true
 insert_final_newline = true
 highlight_max_size_mb = 4
 explorer_exclude = [".git", "target", "node_modules"]
+restore_tabs = true                   # open the tabs a folder had
 log_level = "info"
 git_fetch_automatically = true
 git_confirm_discard = true

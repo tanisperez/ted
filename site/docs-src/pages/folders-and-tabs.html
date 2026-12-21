@@ -18,7 +18,7 @@ description: Working on a folder in ted: the explorer, tabs, switching and closi
 
 <h2 id="search">Search files and actions</h2>
 <p><kbd>Ctrl</kbd> <kbd>K</kbd>, or the search box of the title bar, opens a list at the top of the window. Type part of a file's name or path to find it in the open folder: the letters do not have to be together, so <code>srb</code> finds <code>src/status_bar.rs</code>, and a match in the file name comes before one in its folders. Type a <code>/</code> to match the folders too (<code>state/root</code>). With nothing typed it lists the recent files.</p>
-<p>The same list holds the actions, with their keys: open a file or a folder, save, the panels, find, go to line, wrap, zoom, settings and the keyboard shortcuts. <kbd>↑</kbd> and <kbd>↓</kbd> move, <kbd>Enter</kbd> opens the file in a tab or runs the action, <kbd>Esc</kbd> closes the list.</p>
+<p>The same list holds the actions, with their keys: open a file or a folder, save, the panels, find, go to line, wrap, zoom, settings and the keyboard shortcuts. In a Git repository they include <strong>Git: Pull</strong>, <strong>Push</strong>, <strong>Fetch</strong>, <strong>Commit</strong>, <strong>Switch branch</strong>, <strong>New branch</strong> and <strong>History</strong>, so typing <code>git pull</code> pulls. <kbd>↑</kbd> and <kbd>↓</kbd> move, <kbd>Enter</kbd> opens the file in a tab or runs the action, <kbd>Esc</kbd> closes the list.</p>
 <p>The files searched are the ones the explorer would show: <code>.gitignore</code> and the <a href="settings.html#files">Exclude</a> setting apply. The folder is read again each time the list opens, in the background, so new files show up. In a folder with more than 200 000 files only the first ones are searched, and the list says so. Without a folder, as when ted opens a single file, the list searches the recent files and the actions.</p>
 <p>Starting the query with <code>@</code> lists the symbols of the open file instead, and with <code>#</code> those of the whole folder: see <a href="editing.html#go-to-symbol">Go to symbol</a>.</p>
 
@@ -32,6 +32,9 @@ description: Working on a folder in ted: the explorer, tabs, switching and closi
     <li>Right click a tab, or press <kbd>Shift</kbd> <kbd>F10</kbd> or the menu key for the active one, for <strong>Close</strong>, <strong>Close others</strong>, <strong>Close to the right</strong>, <strong>Close to the left</strong>, <strong>Close saved</strong>, <strong>Close all</strong> and, for a file, <strong>Copy path</strong>, <strong>Copy relative path</strong> and <strong>Show in file manager</strong>. Items that would close nothing are greyed out. When some of the tabs to close have unsaved changes, ted asks once for all of them: <strong>Save all</strong>, <strong>Don't save</strong> or <strong>Cancel</strong>. A file that cannot be saved stays open.</li>
     <li>Drag a tab to reorder it. When the tabs do not fit, the bar scrolls and its arrows and list button appear.</li>
 </ul>
+<h3 id="restore-tabs">Tabs that come back</h3>
+<p>ted remembers the tabs of each folder, their order and the one shown, and opens them again the next time you open it. In a Git repository each branch has its own: check out another branch and its tabs replace the ones on screen, come back and yours return. A tab with unsaved changes always stays, and a branch you never worked on keeps the tabs you have. Files that no longer exist are skipped.</p>
+<p>Turn it off with <strong>Restore its tabs</strong> in <a href="settings.html#files">Settings, Files</a>.</p>
 
 <h2>Several windows</h2>
 <p><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> opens another window, empty, as running <code>ted</code> again. Each window is independent: closing one leaves the others open.</p>

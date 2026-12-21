@@ -780,7 +780,7 @@ impl Render for ExplorerView {
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .size_full()
-            .bg(palette.surface)
+            .bg(palette.chrome)
             .on_action(cx.listener(|view, _: &SelectPrevious, _, cx| view.move_selection(-1, cx)))
             .on_action(cx.listener(|view, _: &SelectNext, _, cx| view.move_selection(1, cx)))
             .on_action(cx.listener(|view, _: &CollapseOrParent, _, cx| {

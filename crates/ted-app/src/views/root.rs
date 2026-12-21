@@ -206,6 +206,8 @@ pub struct AppView {
     pub(crate) settings_scroll: ScrollHandle,
     /// The exclude patterns field of the Settings modal, made when it opens.
     pub(crate) exclude_input: Option<Entity<InputState>>,
+    /// The opacity sliders of Settings (#212), made each time it opens.
+    pub(crate) opacity_sliders: Option<super::settings::OpacitySliders>,
     /// The custom occurrences color field of Settings, while it is open (#133).
     pub(crate) occurrences_input: Option<Entity<InputState>>,
     /// The font pickers of Settings, made when it opens (#208).
@@ -322,6 +324,7 @@ impl AppView {
             settings_category: SettingsCategory::default(),
             settings_scroll: ScrollHandle::default(),
             exclude_input: None,
+            opacity_sliders: None,
             occurrences_input: None,
             font_selects: None,
             git_settings: None,
@@ -1452,8 +1455,14 @@ impl Render for AppView {
         log::trace!("render AppView");
         let palette = cx.palette();
         let content = match &self.content {
-            Content::Welcome => div().flex_1().min_h_0().child(self.render_welcome(cx)),
-            Content::Message(title, detail) => self.render_message(title, detail.as_ref(), cx),
+            Content::Welcome => div()
+                .flex_1()
+                .min_h_0()
+                .when(palette.is_translucent(), |view| view.bg(palette.ground))
+                .child(self.render_welcome(cx)),
+            Content::Message(title, detail) => self
+                .render_message(title, detail.as_ref(), cx)
+                .when(palette.is_translucent(), |view| view.bg(palette.ground)),
             Content::Documents => {
                 self.ensure_markdown_preview(cx);
                 let document = match self.documents.active().map(|document| &document.view) {
@@ -1492,6 +1501,9 @@ impl Render for AppView {
                             .hint(crate::actions::hints::OPEN_FILE),
                     ),
                 };
+                // Under every document, once: the documents are clear in a translucent window.
+                let document =
+                    document.when(palette.is_translucent(), |view| view.bg(palette.ground));
                 match self.shows_tabs() {
                     true => v_flex()
                         .flex_1()
@@ -1696,7 +1708,8 @@ impl Render for AppView {
             )
             .size_full()
             .relative()
-            .bg(palette.bg)
+            // Translucent, each panel paints its own part and nothing goes under them all.
+            .bg(palette.sheet)
             .window_corners(window, cx)
             .text_color(palette.fg)
             .child(self.render_title_bar(window, cx))

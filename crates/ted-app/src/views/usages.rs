@@ -718,7 +718,7 @@ impl Render for UsagesView {
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| view.on_key(event, cx)))
             .size_full()
-            .bg(palette.bg)
+            .bg(palette.sheet)
             .child(self.render_header(cx))
             .child(body)
             .into_any_element()

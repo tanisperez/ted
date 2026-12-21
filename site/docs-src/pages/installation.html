@@ -98,15 +98,15 @@ $ sudo pacman -U ted-editor-0.7.0-1-x86_64.pkg.tar.zst
     <tbody>
         <tr><td>apt, dnf, zypper</td><td>With your system updates. ted never updates itself on Linux.</td></tr>
         <tr><td>Arch package</td><td>Install the package of the new release with <code>sudo pacman -U</code>.</td></tr>
-        <tr><td>Install script</td><td>In-app updater, in your home folder (the default <code>~/.local</code>). In a system folder such as <code>/usr/local</code>, the status bar tells you when a new version exists and copies the install command: close ted and run it again with <code>sudo</code>.</td></tr>
-        <tr><td>AppImage, tarball</td><td>The status bar tells you when a new version exists and opens the release page. Download the new file and replace the old one.</td></tr>
+        <tr><td>Install script</td><td>In-app updater, in your home folder (the default <code>~/.local</code>). In a system folder such as <code>/usr/local</code>, a button in the title bar tells you when a new version exists and copies the install command: close ted and run it again with <code>sudo</code>.</td></tr>
+        <tr><td>AppImage, tarball</td><td>A button in the title bar tells you when a new version exists and opens the release page. Download the new file and replace the old one.</td></tr>
         <tr><td>Windows installer</td><td>In-app updater.</td></tr>
-        <tr><td>Windows portable zip</td><td>The status bar tells you when a new version exists and opens the release page. Download the new zip and replace <code>ted.exe</code>.</td></tr>
+        <tr><td>Windows portable zip</td><td>A button in the title bar tells you when a new version exists and opens the release page. Download the new zip and replace <code>ted.exe</code>.</td></tr>
         <tr><td>macOS disk image</td><td>In-app updater.</td></tr>
         <tr><td>Built from source</td><td>Pull and build again. Local builds have no updater.</td></tr>
     </tbody>
 </table></div>
-<p>The in-app updater checks a few seconds after launch, and again once a day while ted stays open, until it finds a new version. When one exists it downloads it, verifies its checksum and shows <strong>Update ready, restart</strong> in the status bar. Nothing is installed until you click it. When the download fails, the status bar still says the version is available, with a link to the release page to get it by hand. You can turn the automatic check off in <a href="settings.html#about">Settings, About</a>.</p>
+<p>The in-app updater checks a few seconds after launch, and again once a day while ted stays open, until it finds a new version. When one exists it downloads it, verifies its checksum and shows <strong>Update to</strong> and its number in a button at the right of the title bar, which pulses three times when it appears. Click it and choose <strong>Restart now</strong>, or <strong>Release notes</strong> to read what changes first. Nothing is installed until then, and ted opens again in the folder you had. When the download fails, the button says the version is available and opens the release page to get it by hand. You can turn the automatic check off in <a href="settings.html#about">Settings, About</a>.</p>
 
 <h2>Building from source</h2>
 <p>ted builds with the stable Rust toolchain. On Linux it needs the development packages of Wayland, X11, xkbcommon, fontconfig and Vulkan; the <a href="https://github.com/tanisperez/ted#building-from-source">README</a> lists them.</p>

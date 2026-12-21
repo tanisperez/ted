@@ -108,8 +108,18 @@ Expo/React Native conventions here.
   feature), the global search's palette and fuzzy matching (`CommandPalette`) and the features'
   hooks and Settings cards (`telaio_app::features`) are telaio's; ted keeps its glue, its rows
   and its settings.
+- Window (decided on 2026-12-21): rounded corners on Linux are a setting, on by default (#209).
+  Transparency is experimental and off by default (#212): the frame and the editor have an opacity
+  each, and the blur is on or off, since gpui gives no radius. Colors: `palette.chrome` for the
+  frame, `palette.ground` once under the document (`views/root.rs`), `palette.sheet` in the views
+  over it, never `surface` or `bg` for those (telaio's `translucency`).
+- A pending update is an accent button in the title bar that pulses three times (#213,
+  telaio's `title_bar_button`), not an item of the status bar.
+- Tabs come back per folder and Git branch (#214): `state/session.rs` holds the lists, one file per
+  folder under `sessions/`, and `views/session.rs` the glue. After an update ted opens again what it
+  had (`last-open.toml`, #215).
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
-  `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`, `ted colores`, `ted temas`, `ted 1.8.0`). UI changes are designed there first; read its pages with
+  `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`, `ted colores`, `ted temas`, `ted 1.8.0`, `ted 1.9.0`). UI changes are designed there first; read its pages with
   the Artifact tool, never a local copy. There is no local `design_system/` folder any more
   (removed on 2026-11-07).
 

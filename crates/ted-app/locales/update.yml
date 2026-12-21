@@ -18,3 +18,6 @@ _version: 2
 "update.check_for_updates":
   en: "Check for updates"
   es: "Buscar actualizaciones"
+"update.reopens_folder":
+  en: "It opens again in the folder you have now."
+  es: "Se vuelve a abrir en la carpeta que tienes ahora."
