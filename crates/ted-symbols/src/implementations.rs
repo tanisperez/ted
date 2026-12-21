@@ -183,11 +183,6 @@ impl SymbolIndex {
         found
     }
 
-    /// Whether some type of the folder extends or implements one named `name`. Cheap.
-    pub fn has_subtypes(&self, name: &str) -> bool {
-        self.by_supertype.contains_key(name)
-    }
-
     fn file(&self, path: &Path) -> Option<&IndexedFile> {
         self.files.get(*self.by_path.get(path)?)?.as_ref()
     }

@@ -528,6 +528,15 @@ mod tests {
             index.by_name.len(),
             started.elapsed()
         );
+        // The arrows of the gutter (#218), for an interface with many implementations.
+        let path = root.join(
+            "spring-beans/src/main/java/org/springframework/beans/factory/BeanFactory.java",
+        );
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            let started = Instant::now();
+            let arrows = index.inheritance(&path, &text).len();
+            println!("{arrows} arrows of BeanFactory in {:.0?}", started.elapsed());
+        }
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         for line in status.lines().filter(|line| line.starts_with("VmHWM")) {
             println!("{line}");
