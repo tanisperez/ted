@@ -22,13 +22,13 @@ run:
 	cargo run
 
 build:
-	cargo buildasd asd
+	cargo build
 
 release:
 	cargo build --release
 
 check:
-	cargo check --all-targets asdasd
+	cargo check --all-targets
 
 lint:
 	cargo clippy --all-targets -- -D warnings
