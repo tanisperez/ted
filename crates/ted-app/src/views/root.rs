@@ -933,10 +933,12 @@ impl AppView {
                     // So F7, Shift+F7 and F4 work after a tab switch.
                     let focus = diff.read(cx).focus_handle().clone();
                     focus.focus(window, cx);
-                } else if matches!(
-                    document.view,
-                    DocumentView::History(_) | DocumentView::WhatsNew(_)
-                ) {
+                } else if let DocumentView::Preview(preview) = &document.view {
+                    preview.read(cx).focus_handle(cx).focus(window, cx);
+                } else if let DocumentView::Usages(usages) = &document.view {
+                    // Its arrows and Enter.
+                    usages.read(cx).focus_handle(cx).focus(window, cx);
+                } else {
                     // The editor that had it no longer shows, and the shortcuts need one that does.
                     self.focus_handle.focus(window, cx);
                 }
