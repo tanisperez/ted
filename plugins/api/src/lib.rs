@@ -23,8 +23,10 @@
 mod analysis;
 #[doc(hidden)]
 pub mod guest;
+mod panel;
 
 pub use analysis::{Analysis, Color, Link};
+pub use panel::{Empty, File, Folder, Icon, Item, Panel, Row, Run};
 
 /// A plugin. ted makes one when it first needs it and keeps it until it closes.
 pub trait Plugin: Default {
@@ -34,6 +36,13 @@ pub trait Plugin: Default {
     fn analyze(&mut self, language: &str, text: &str) -> Analysis {
         let _ = (language, text);
         Analysis::default()
+    }
+
+    /// What the panel with the id `panel` of the manifest shows. Called when it opens and when the
+    /// files of `folder` change. ted keeps nothing of the last one but which rows are running.
+    fn panel(&mut self, panel: &str, folder: &Folder) -> Panel {
+        let _ = (panel, folder);
+        Panel::default()
     }
 }
 

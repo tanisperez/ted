@@ -8,15 +8,18 @@ mod host;
 mod languages;
 mod manifest;
 mod package;
+mod panels;
 mod runtime;
 mod store;
 
 pub use host::Host;
 pub use languages::add_languages;
 pub use manifest::{
-    API_VERSION, LanguageIcon, LanguageManifest, Manifest, ManifestError, Permissions, PluginId,
+    API_VERSION, Icon, LanguageIcon, LanguageManifest, Manifest, ManifestError, PanelKeys,
+    PanelManifest, Permissions, PluginId,
 };
 pub use package::{InstallError, Package, PackageError};
+pub use panels::{Empty, Folder, PanelContent, PanelError, PluginPanel, Row, Run, panels};
 pub use runtime::{Limits, ModuleError, Plugin, Runtime, Stopped};
 pub use semver::Version;
 pub use store::{Installed, installed, remove};

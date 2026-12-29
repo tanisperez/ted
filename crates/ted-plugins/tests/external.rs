@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use pretty_assertions::assert_eq;
-use ted_plugins::{Host, Package, Version, add_languages, installed};
+use ted_plugins::{
+    Folder, Host, Icon, Package, Row, Run, Version, add_languages, installed, panels,
+};
 use telaio_syntax::{ConfigTarget, Highlight, Language, SyntaxTree};
 use telaio_text::Buffer;
 
@@ -38,6 +40,58 @@ fn every_package_installs() {
     for plugin in installed(root.path(), &ted()) {
         assert_eq!(plugin.manifest.map(|_| ()), Ok(()), "{}", plugin.id);
     }
+}
+
+/// Installs the package of `id` in `root` and gives it back as ted finds it.
+fn install(id: &str, root: &Path, host: &Host) -> ted_plugins::Installed {
+    let path = packages()
+        .into_iter()
+        .find(|path| (path.file_name().unwrap().to_str().unwrap()).starts_with(&format!("{id}-")))
+        .unwrap();
+    Package::open(&path, &ted())
+        .unwrap()
+        .install(root, host.runtime())
+        .unwrap();
+    installed(root, &ted()).remove(0)
+}
+
+#[test]
+#[ignore = "needs make plugins"]
+fn npm() {
+    let root = tempfile::tempdir().unwrap();
+    let host = Host::new(root.path());
+    let panel = panels(&host, &install("npm", root.path(), &host)).remove(0);
+    let folder = Folder {
+        name: "shop".into(),
+        language: "en".into(),
+        programs: vec!["npm".into()],
+        files: vec![(
+            "web/package.json".into(),
+            r#"{"scripts":{"dev":"vite"}}"#.into(),
+        )],
+    };
+    assert_eq!(
+        panel.describe(&folder).unwrap().rows,
+        [
+            Row::Heading {
+                icon: Some(Icon::Package),
+                text: "web".into(),
+                detail: "web".into(),
+            },
+            Row::Item {
+                text: "dev".into(),
+                detail: "vite".into(),
+                run: Some(Run {
+                    program: "npm".into(),
+                    args: vec!["run".into(), "dev".into()],
+                    dir: "web".into(),
+                }),
+            },
+        ]
+    );
+    panel.restart();
+    let nothing = panel.describe(&Folder::default()).unwrap();
+    assert!(nothing.rows.is_empty() && nothing.empty.is_some());
 }
 
 #[test]

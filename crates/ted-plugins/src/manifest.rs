@@ -102,6 +102,47 @@ pub struct Manifest {
     pub homepage: Option<String>,
     pub permissions: Permissions,
     pub languages: Vec<LanguageManifest>,
+    pub panels: Vec<PanelManifest>,
+}
+
+/// An icon of ted, for the panels and what is in them. The set is part of the API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Icon {
+    Book,
+    Bug,
+    Code,
+    Database,
+    File,
+    Folder,
+    Globe,
+    List,
+    Package,
+    Server,
+    Terminal,
+    /// Something is wrong. It has its own color.
+    Warning,
+}
+
+/// A side panel a plugin adds.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PanelManifest {
+    /// What the messages about it call it.
+    pub id: String,
+    pub title: String,
+    pub icon: Icon,
+    #[serde(default)]
+    pub keys: PanelKeys,
+}
+
+/// The keys a plugin suggests for its panel, written as in `settings.toml` (`Alt+3`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PanelKeys {
+    /// On Linux and Windows.
+    pub default: Option<String>,
+    pub mac: Option<String>,
 }
 
 /// The icon of the files of a language, one of ted's.
@@ -179,6 +220,8 @@ struct File {
     permissions: Permissions,
     #[serde(default)]
     languages: Vec<LanguageTable>,
+    #[serde(default)]
+    panels: Vec<PanelManifest>,
 }
 
 impl Manifest {
@@ -227,8 +270,29 @@ impl Manifest {
             homepage: file.homepage,
             permissions: file.permissions,
             languages: read_languages(file.languages)?,
+            panels: check_panels(file.panels)?,
         })
     }
+}
+
+/// Checks the panels of a plugin.
+fn check_panels(panels: Vec<PanelManifest>) -> Result<Vec<PanelManifest>, ManifestError> {
+    for (index, panel) in panels.iter().enumerate() {
+        if PluginId::new(&panel.id).is_none() {
+            return Err(field(
+                "panels.id",
+                "is not lowercase letters, digits and dashes",
+            ));
+        }
+        if panels[..index].iter().any(|other| other.id == panel.id) {
+            return Err(field("panels", "has the same one twice"));
+        }
+        check_text("panels.title", &panel.title, 40)?;
+        for keys in [&panel.keys.default, &panel.keys.mac].into_iter().flatten() {
+            check_text("panels.keys", keys, 40)?;
+        }
+    }
+    Ok(panels)
 }
 
 /// Checks the languages of a plugin.
@@ -325,7 +389,7 @@ fn check_text(name: &'static str, text: &str, most: usize) -> Result<(), Manifes
 }
 
 /// Control characters, and the ones of Unicode that take no room or change the direction.
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
@@ -450,6 +514,36 @@ analyze = true
             parse(&format!("{NPM}{line}")).unwrap().languages[0].comment,
             Some(CommentDefinition::Line("--".into()))
         );
+    }
+
+    #[test]
+    fn panels() {
+        let panel = "[[panels]]\nid = \"scripts\"\ntitle = \"npm\"\nicon = \"package\"\n";
+        let keys = "keys = { default = \"Alt+3\", mac = \"Ctrl+3\" }\n";
+        let manifest = parse(&format!("{NPM}{panel}{keys}")).unwrap();
+        assert_eq!(
+            manifest.panels,
+            [PanelManifest {
+                id: "scripts".into(),
+                title: "npm".into(),
+                icon: Icon::Package,
+                keys: PanelKeys {
+                    default: Some("Alt+3".into()),
+                    mac: Some("Ctrl+3".into()),
+                },
+            }]
+        );
+        assert!(parse(&format!("{NPM}{panel}")).is_ok());
+        assert!(parse(&format!("{NPM}{panel}{panel}")).is_err());
+        for (from, to) in [
+            ("scripts", "../a"),
+            ("npm", ""),
+            ("package", "rocket"),
+            ("icon", "image"),
+        ] {
+            let text = panel.replacen(from, to, 1);
+            assert!(parse(&format!("{NPM}{text}")).is_err(), "{to}");
+        }
     }
 
     #[test]

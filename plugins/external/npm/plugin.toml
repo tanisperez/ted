@@ -1,0 +1,18 @@
+id = "npm"
+name = "npm"
+version = "1.0.0"
+api = 1
+ted = "2.0"
+description = "The scripts of every package.json, in a panel."
+author = "The ted project"
+homepage = "https://ted.tanis.codes/plugins/npm"
+
+[permissions]
+run = ["npm"]
+read = ["package.json"]
+
+[[panels]]
+id = "scripts"
+title = "npm"
+icon = "package"
+keys = { default = "Alt+3", mac = "Ctrl+3" }
