@@ -1,0 +1,76 @@
+title: Writing plugins
+description: Making a plugin for ted in Rust - the template, the manifest, trying it, its package and the catalog.
+---
+<h1>Writing plugins</h1>
+<p class="lead">A plugin is a WebAssembly module and a manifest in one file, the same for Linux, Windows and macOS. It is written in Rust with the <code>ted-plugin-api</code> crate, and ted has what it takes to make one, try it and pack it.</p>
+<p>The API is <strong>experimental</strong> in ted 2.0: it may change in any version.</p>
+
+<h2>Start one</h2>
+<p>It needs <a href="https://rustup.rs">Rust</a> and its WebAssembly target:</p>
+
+```shell
+$ rustup target add wasm32-unknown-unknown
+$ ted --new-plugin orders       # the name of the folder is the id of the plugin
+```
+
+<p>The new plugin already works: a panel with the headings of the <code>README.md</code> of the open folder.</p>
+
+```text title="orders"
+plugin.toml     the manifest: what it is, what it adds and what it may do
+Cargo.toml
+src/lib.rs      the code
+assets/         optional: files that go in the package
+```
+
+<h2>Try it</h2>
+<ol>
+    <li><code>ted --dev-plugin orders ~/shop</code> opens ted on a folder to use the plugin on.</li>
+    <li><code>ted --build-plugin orders</code>, in another terminal, builds it. ted loads it by itself, and the status bar says so.</li>
+    <li>Change something and build it again.</li>
+</ol>
+<p>If the plugin fails, its panel says the message and the line of the code. <code>cargo test</code>, in its folder, runs its tests without ted.</p>
+<p>A plugin opened this way is not installed: it is gone the next time ted opens.</p>
+
+<h2>The manifest</h2>
+
+```toml title="plugin.toml"
+id = "orders"
+name = "Orders"
+version = "0.1.0"
+api = 1
+ted = "2.0"
+description = "The orders of the shop, in a panel."
+author = "Your name"
+
+[permissions]
+http = ["https://orders.example.com"]
+
+[[panels]]
+id = "list"
+title = "Orders"
+icon = "package"
+```
+
+<p>A plugin gets nothing it does not ask for in <code>[permissions]</code>, and the <a href="plugins.html#permissions">user sees it</a> before installing:</p>
+<div class="table"><table>
+    <thead><tr><th>Key</th><th>What for</th></tr></thead>
+    <tbody>
+        <tr><td><code>run</code></td><td>The programs its rows run, by name.</td></tr>
+        <tr><td><code>read</code></td><td>The files of the open folder it is given, by name.</td></tr>
+        <tr><td><code>http</code></td><td>The servers it asks.</td></tr>
+        <tr><td><code>editor</code></td><td><code>"read"</code> or <code>"write"</code>: the open file, when one of its commands is used.</td></tr>
+    </tbody>
+</table></div>
+
+<h2>What it can add</h2>
+<ul>
+    <li><strong>Panels</strong>: rows, buttons, fields, tables, long lists and drawings. The plugin says what there is and ted paints it, so it looks as the rest of ted.</li>
+    <li><strong>Commands</strong>, in the global search and in the menu of the editor, with a key if it is free.</li>
+    <li><strong>Languages</strong>: their colors, links, errors, completion and what a word is.</li>
+    <li><strong>Settings</strong>, with a page of their own. The secret ones go in the keyring of the system.</li>
+</ul>
+<p>All of them, with every field and an example of each, are in the <a href="https://github.com/tanisperez/ted/blob/main/docs/plugins.md">reference</a>. The plugins of <a href="https://github.com/tanisperez/ted/tree/main/plugins/external">npm and JSP</a> are two complete ones: a panel and a language.</p>
+
+<h2>Share it</h2>
+<p><code>ted --build-plugin orders</code> leaves the package in <code>orders/target/orders-0.1.0.tedplugin</code>. Whoever has that file installs it with <a href="plugins.html"><strong>Install from file…</strong></a>.</p>
+<p>To have it in the catalog, open a pull request as the <a href="https://github.com/tanisperez/ted/blob/main/docs/plugins.md#the-catalog">reference</a> says.</p>

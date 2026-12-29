@@ -2,7 +2,7 @@ title: Files and folders
 description: Where ted keeps its settings, its recent files list, its window size and its log file on each system.
 ---
 <h1>Files and folders</h1>
-<p class="lead">ted keeps four files of its own. It never writes anywhere else except the files you save.</p>
+<p class="lead">ted keeps a few files of its own. It never writes anywhere else except the files you save.</p>
 
 <div class="table"><table>
     <thead><tr><th>File</th><th>Linux</th><th>macOS</th><th>Windows</th></tr></thead>
@@ -11,10 +11,12 @@ description: Where ted keeps its settings, its recent files list, its window siz
         <tr><td>Recent folders and files</td><td><code>~/.config/ted/recents.toml</code></td><td><code>~/Library/Application Support/ted/recents.toml</code></td><td><code>%APPDATA%\ted\recents.toml</code></td></tr>
         <tr><td>Window size</td><td><code>~/.config/ted/window.toml</code></td><td><code>~/Library/Application Support/ted/window.toml</code></td><td><code>%APPDATA%\ted\window.toml</code></td></tr>
         <tr><td>Last version that ran</td><td><code>~/.config/ted/last-version.txt</code></td><td><code>~/Library/Application Support/ted/last-version.txt</code></td><td><code>%APPDATA%\ted\last-version.txt</code></td></tr>
+        <tr><td>Plugins</td><td><code>~/.config/ted/plugins</code></td><td><code>~/Library/Application Support/ted/plugins</code></td><td><code>%APPDATA%\ted\plugins</code></td></tr>
+        <tr><td>Trusted folders</td><td><code>~/.config/ted/trusted-folders.toml</code></td><td><code>~/Library/Application Support/ted/trusted-folders.toml</code></td><td><code>%APPDATA%\ted\trusted-folders.toml</code></td></tr>
         <tr><td>Log file</td><td><code>~/.local/state/ted/ted.log</code></td><td><code>~/Library/Logs/ted/ted.log</code></td><td><code>%LOCALAPPDATA%\ted\logs\ted.log</code></td></tr>
     </tbody>
 </table></div>
-<p>On Linux, <code>XDG_CONFIG_HOME</code> and <code>XDG_STATE_HOME</code> move the first three and the last one.</p>
+<p>On Linux, <code>XDG_CONFIG_HOME</code> and <code>XDG_STATE_HOME</code> move the log file and the others.</p>
 
 <h2>Window size</h2>
 <p>When the window closes, ted saves its size and whether it was maximized, and opens with them the next time, always centered. A window closed while minimized keeps the size it had before. The window is never smaller than 1024 × 640. Deleting <code>window.toml</code> goes back to the default size.</p>

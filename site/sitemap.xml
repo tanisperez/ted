@@ -40,6 +40,9 @@
         <loc>https://ted.tanis.codes/docs/saving.html</loc>
     </url>
     <url>
+        <loc>https://ted.tanis.codes/docs/plugins.html</loc>
+    </url>
+    <url>
         <loc>https://ted.tanis.codes/docs/keyboard-shortcuts.html</loc>
     </url>
     <url>
@@ -50,6 +53,9 @@
     </url>
     <url>
         <loc>https://ted.tanis.codes/docs/files-and-folders.html</loc>
+    </url>
+    <url>
+        <loc>https://ted.tanis.codes/docs/writing-plugins.html</loc>
     </url>
     <url>
         <loc>https://ted.tanis.codes/docs/troubleshooting.html</loc>

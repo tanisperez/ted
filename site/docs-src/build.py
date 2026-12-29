@@ -47,12 +47,14 @@ NAV = [
         ("highlighting.html", "Syntax highlighting"),
         ("big-files.html", "Big files and logs"),
         ("saving.html", "Saving and changes on disk"),
+        ("plugins.html", "Plugins"),
     ]),
     ("Reference", [
         ("keyboard-shortcuts.html", "Keyboard shortcuts"),
         ("settings.html", "Settings"),
         ("command-line.html", "Command line"),
         ("files-and-folders.html", "Files and folders"),
+        ("writing-plugins.html", "Writing plugins"),
     ]),
     ("Help", [
         ("troubleshooting.html", "Troubleshooting"),
