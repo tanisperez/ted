@@ -17,6 +17,7 @@ pub const UPDATER: UpdaterConfig = UpdaterConfig {
     owner: "tanisperez",
     repo: "ted",
     app_name: "ted",
+    dir_name: "ted",
     url_env: "TED_UPDATE_URL",
     version: env!("CARGO_PKG_VERSION"),
 };
