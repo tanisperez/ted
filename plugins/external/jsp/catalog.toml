@@ -1,0 +1,6 @@
+# What the catalog says of the plugin, besides its plugin.toml.
+about = "Colors for the scriptlets, the directives and the expression language of JSP pages, over those of their HTML. Ctrl+click goes to the included pages and to the Java classes."
+keywords = "java html web taglib"
+
+[notes]
+"1.0.0" = "First version."

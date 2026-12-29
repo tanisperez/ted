@@ -24,9 +24,12 @@ _version: 2
 "plugins.page.included":
   en: "Included in ted"
   es: "Incluidos en ted"
+"plugins.page.catalog":
+  en: "Catalog"
+  es: "Catálogo"
 "plugins.page.none":
-  en: "None yet. Install one from a file."
-  es: "Ninguno todavía. Instala uno desde un archivo."
+  en: "None yet. Look for them in the catalog or install one from a file."
+  es: "Ninguno todavía. Búscalos en el catálogo o instala uno desde un archivo."
 "plugins.page.install":
   en: "Install from file…"
   es: "Instalar desde archivo…"
@@ -111,6 +114,54 @@ _version: 2
 "plugins.permission.editor_write":
   en: "Reads and changes the open file"
   es: "Lee y cambia el archivo abierto"
+"plugins.catalog.search":
+  en: "Search plugins"
+  es: "Buscar plugins"
+"plugins.catalog.reading":
+  en: "Reading the catalog…"
+  es: "Leyendo el catálogo…"
+"plugins.catalog.failed":
+  en: "The catalog cannot be read"
+  es: "No se puede leer el catálogo"
+"plugins.catalog.failed_text":
+  en: "Check the connection. What is installed still works."
+  es: "Comprueba la conexión. Lo instalado sigue funcionando."
+"plugins.catalog.none":
+  en: "No plugin matches"
+  es: "Ningún plugin coincide"
+"plugins.catalog.none_text":
+  en: "Try another word."
+  es: "Prueba con otra palabra."
+"plugins.catalog.installed":
+  en: "Installed"
+  es: "Instalado"
+"plugins.catalog.installing":
+  en: "Installing…"
+  es: "Instalando…"
+"plugins.catalog.retry":
+  en: "Try again"
+  es: "Reintentar"
+"plugins.catalog.no_download":
+  en: "It could not be downloaded. Check the connection."
+  es: "No se ha podido descargar. Comprueba la conexión."
+"plugins.catalog.different":
+  en: "The file is not the one of the catalog. It has not been installed."
+  es: "El archivo no es el del catálogo. No se ha instalado."
+"plugins.update.to":
+  en: "Update to %{version}"
+  es: "Actualizar a %{version}"
+"plugins.update.asks_one":
+  en: "%{name} %{version} asks for a new permission"
+  es: "%{name} %{version} pide un permiso nuevo"
+"plugins.update.asks_more":
+  en: "%{name} %{version} asks for new permissions"
+  es: "%{name} %{version} pide permisos nuevos"
+"plugins.update.accept":
+  en: "Update"
+  es: "Actualizar"
+"plugins.permission.besides":
+  en: "Besides %{names}, which it already had."
+  es: "Además de %{names}, que ya tenía."
 "plugins.permission.run_text":
   en: "Nothing else, and only in folders you trust."
   es: "Nada más, y solo en carpetas de confianza."

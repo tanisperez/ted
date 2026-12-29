@@ -20,6 +20,7 @@ mod languages;
 mod location;
 mod logo;
 mod markdown;
+mod plugin_catalog;
 mod plugin_controls;
 mod plugin_drawing;
 mod plugin_install;

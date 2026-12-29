@@ -67,6 +67,8 @@ semver = "1"
 ureq = { version = "3.4", features = ["platform-verifier", "charset"] }
 # The addresses of those requests, as gpui builds it.
 url = "2.5"
+# The hash of what the catalog of plugins has (#232), as the updater does.
+sha2 = "0.11"
 # Stops the programs when a signal ends ted.
 signal-hook = { version = "0.3", default-features = false, features = ["iterator"] }
 # Stops a program with everything it started: process groups on Unix, job objects on Windows.

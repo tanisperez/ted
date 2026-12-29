@@ -82,6 +82,26 @@ workflow by hand on `main` with a tag:
 
 The packages are always built from the tag; the workflow itself comes from `main`.
 
+## Releasing a plugin
+
+Each plugin of `plugins/external` has its own version and its own tag, apart from those of ted:
+
+1. Set the version in its `plugin.toml` and its `Cargo.toml`, and add what changes to `[notes]` of its
+   `catalog.toml`. Commit and push.
+2. Push the tag:
+
+   ```
+   git tag plugin-npm-1.0.0
+   git push origin plugin-npm-1.0.0
+   ```
+
+The workflow `plugin.yml` builds and tests it, creates its GitHub release with the package, adds the
+version to `plugins/catalog` with a commit in `main`, and publishes the website. The release is always a
+**pre-release**: the updater of ted and the download page read the latest release, and the APT and DNF
+repositories come from the last stable ones.
+
+The website has no page of plugins until the first one is published.
+
 ## Packages
 
 Targets: Linux x86_64 (built on Ubuntu 22.04, glibc 2.35), Windows x86_64, macOS arm64. The

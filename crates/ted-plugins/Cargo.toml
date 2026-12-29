@@ -13,6 +13,7 @@ log = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 telaio-syntax = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }

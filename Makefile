@@ -64,3 +64,4 @@ plugins-check: plugins
 	cd plugins/external && cargo clippy --all-targets --all-features -- -D warnings
 	cd plugins/external && cargo test --all-features
 	cargo test -p ted-plugins --test external -- --ignored
+	plugins/catalog.py test

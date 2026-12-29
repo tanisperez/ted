@@ -9,6 +9,8 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "plugins/catalog/**"
+      - "plugins/catalog.py"
       - "packaging/linux/repo.sh"
       - ".github/workflows/website.yml"
   # A stable release publishes new packages. Pre-releases never enter the repositories.
@@ -43,6 +45,10 @@ jobs:
       # site/docs-src holds the sources of site/docs, not pages.
       - name: Assemble the site
         run: rsync -a --exclude docs-src/ --exclude README.md site/ _site/
+
+      # The plugins, for the visitors and for ted (docs/plugins.md). Nothing until one is published.
+      - name: Add the catalog of plugins
+        run: python3 plugins/catalog.py build _site
 
       # The download buttons point at the files of the latest stable release, and the pages show
       # its version. Without a stable release they keep linking to the releases page.

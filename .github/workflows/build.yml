@@ -59,6 +59,12 @@ jobs:
       - name: Test the runtime and the packages
         run: cargo test --locked -p ted-plugins -- --include-ignored
 
+      - name: Check the catalog
+        if: runner.os == 'Linux'
+        run: |
+          python3 plugins/catalog.py test
+          python3 plugins/catalog.py check ${{ github.event_name == 'pull_request' && '--download' || '' }}
+
       - name: Upload the packages
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v7

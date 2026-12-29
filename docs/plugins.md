@@ -625,3 +625,42 @@ modules are kept in a cache: after an update of ted they are compiled again on f
 
 Settings, Plugins has them all. One that is off adds nothing to ted, not even its languages, and its
 settings and its data stay for when it is on again.
+
+Settings, Plugins says when the catalog has a newer version of one. An update that may do something
+the user has not accepted asks first, showing only what is new, and the version there was goes on
+until then.
+
+## The catalog
+
+`ted.tanis.codes/plugins` lists the plugins, with a page for each one, and Settings, Plugins, Catalog
+installs them. ted reads `catalog.json` when the user opens that page, never at startup, and before
+that only to look for updates of what is installed, if the setting `check_updates` is on. It has the
+address, the SHA-256 and the `plugin.toml` of each version. ted offers the newest one that its version
+can load, shows what that manifest asks for, and installs nothing if the download has another hash or
+another manifest.
+
+`plugins/catalog` has a file per plugin, which `plugins/catalog.py add` writes from its package:
+
+```
+plugins/catalog.py add orders-1.0.0.tedplugin --info catalog.toml \
+    --url https://example.com/orders-1.0.0.tedplugin
+plugins/catalog.py check --download
+```
+
+`catalog.toml` has what the manifest does not say:
+
+```toml
+about = "What the plugin does, in a paragraph, for its page."
+keywords = "more words to find it by"
+
+[notes]
+"1.0.0" = "First version."
+```
+
+A plugin of others enters with a pull request that adds that file. The review looks at what the
+plugin asks for, and the package must be at an `https` address that does not change. A version is
+never replaced: a fix is another version. The plugins of this repository are published with a tag
+(`docs/releasing.md`).
+
+To try a catalog before it is published, serve the assembled site from the same machine and start ted
+with `TED_CATALOG_URL=http://127.0.0.1:8000/plugins/catalog.json`.

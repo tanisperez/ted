@@ -1,16 +1,18 @@
 //! Installing a plugin from a `.tedplugin` file (#233): the file, what the plugin asks for in
 //! words, and putting it in place, also of another version in use.
 
+use std::borrow::Cow;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    AppContext as _, AsyncWindowContext, Context, PathPromptOptions, WeakEntity, Window,
+    App, AppContext as _, AsyncWindowContext, Context, PathPromptOptions, Task, WeakEntity, Window,
 };
 use rust_i18n::t;
 use ted_plugins::{
-    EditorAccess, InstallError, Installed, Manifest, ManifestError, Package, PackageError,
+    EditorAccess, Host, InstallError, Installed, LanguageManifest, Manifest, ManifestError,
+    Package, PackageError, Permissions, Version,
 };
 
 use super::choice::{Choice, ChoiceStyle, Detail, Question, ask_question};
@@ -106,7 +108,7 @@ impl AppView {
         };
         let question = Question {
             title: title.into(),
-            details: permission_details(&manifest),
+            details: permission_details(&manifest, None),
             warning: t!("plugins.install.local").into(),
             ..Question::default()
         };
@@ -118,11 +120,27 @@ impl AppView {
     }
 }
 
+/// The version of ted, as the plugins see it.
+pub(super) fn ted_version() -> Option<Version> {
+    VERSION.parse().ok()
+}
+
 fn open(path: &Path) -> Result<Package, PackageError> {
-    let version = VERSION
-        .parse()
-        .map_err(|_| ManifestError::Unreadable("ted has no version".into()))?;
+    let version =
+        ted_version().ok_or_else(|| ManifestError::Unreadable("ted has no version".into()))?;
     Package::open(path, &version)
+}
+
+/// Puts `package` in the folder of the plugins, in the background.
+pub(super) fn install(
+    package: Package,
+    host: Host,
+    cx: &App,
+) -> Task<Result<Installed, InstallError>> {
+    cx.background_spawn(async move {
+        let dir = plugins_dir().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        package.install(&dir, host.runtime())
+    })
 }
 
 /// Installs `package` if the user accepts. The error is for the user.
@@ -144,29 +162,26 @@ async fn ask_and_install(
     if answer.recv().await != Ok(1) {
         return Ok(());
     }
-    let Some(dir) = plugins_dir() else {
+    let Ok(install) = cx.update(|_, cx| install(package, host, cx)) else {
         return Ok(());
     };
-    let package = Arc::new(package);
-    let install = cx.background_spawn(async move { package.install(&dir, host.runtime()) });
-    match install.await {
-        Ok(installed) => {
-            let _ = view.update(cx, |view, cx| view.plugin_installed(installed, cx));
-            Ok(())
-        }
-        Err(error) => {
-            log::warn!("a plugin was not installed: {error}");
-            Err(match error {
-                InstallError::Module(_) => t!("plugins.install.module"),
-                InstallError::Io(_) => t!("plugins.install.files"),
-            }
-            .into_owned())
-        }
+    let installed = install.await.map_err(|error| install_problem(&error))?;
+    let _ = view.update(cx, |view, cx| view.plugin_installed(installed, cx));
+    Ok(())
+}
+
+/// Why a package was not installed, for the user.
+pub(super) fn install_problem(error: &InstallError) -> String {
+    log::warn!("a plugin was not installed: {error}");
+    match error {
+        InstallError::Module(_) => t!("plugins.install.module"),
+        InstallError::Io(_) => t!("plugins.install.files"),
     }
+    .into_owned()
 }
 
 /// Why a file cannot be installed, for the user.
-fn package_problem(error: &PackageError) -> String {
+pub(super) fn package_problem(error: &PackageError) -> String {
     match error {
         PackageError::Io(_) => t!("plugins.install.unreadable").into_owned(),
         PackageError::Zip(_) | PackageError::Missing(_) => {
@@ -188,79 +203,107 @@ pub(super) fn manifest_problem(error: &ManifestError) -> String {
 }
 
 /// Everything a plugin may do, in words: its permissions, and the files of its languages, which it
-/// is given with no permission.
-fn permission_details(manifest: &Manifest) -> Vec<Detail> {
-    let permissions = &manifest.permissions;
+/// is given with no permission. With the version `before`, only what that one could not do.
+pub(super) fn permission_details(manifest: &Manifest, before: Option<&Manifest>) -> Vec<Detail> {
+    let none = Permissions::default();
+    let (asked, had) = (
+        &manifest.permissions,
+        before.map_or(&none, |before| &before.permissions),
+    );
     let mut details = Vec::new();
-    let mut add = |icon, title: String, text: String| {
+    let mut add = |icon, title: Cow<'_, str>, text: Cow<'_, str>| {
         details.push(Detail {
             icon,
-            title: title.into(),
-            text: text.into(),
+            title: title.into_owned().into(),
+            text: text.into_owned().into(),
         });
     };
-    if !permissions.run.is_empty() {
+    // What it could do already goes in the text of the rest.
+    let besides = |had: String, text: Cow<'static, str>| match had.is_empty() {
+        true => text,
+        false => t!("plugins.permission.besides", names = had),
+    };
+    let run = added(&asked.run, &had.run);
+    if !run.is_empty() {
         add(
             IconName::Terminal,
-            t!("plugins.permission.run", names = permissions.run.join(", ")).into_owned(),
-            t!("plugins.permission.run_text").into_owned(),
+            t!("plugins.permission.run", names = run.join(", ")),
+            besides(had.run.join(", "), t!("plugins.permission.run_text")),
         );
     }
-    if !permissions.read.is_empty() {
-        let names = permissions.read.join(", ");
+    let read = added(&asked.read, &had.read);
+    if !read.is_empty() {
         add(
             IconName::File,
-            t!("plugins.permission.read", names = names).into_owned(),
-            t!("plugins.permission.read_text").into_owned(),
+            t!("plugins.permission.read", names = read.join(", ")),
+            besides(had.read.join(", "), t!("plugins.permission.read_text")),
         );
     }
-    if !permissions.http.is_empty() {
-        let names = server_names(&permissions.http);
-        let text = match permissions.http.len() {
+    let http = added(&asked.http, &had.http);
+    if !http.is_empty() {
+        let text = match http.len() {
             1 => t!("plugins.permission.http_text"),
             _ => t!("plugins.permission.http_texts"),
         };
         add(
             IconName::Cloud,
-            t!("plugins.permission.http", names = names).into_owned(),
-            text.into_owned(),
+            t!("plugins.permission.http", names = server_names(&http)),
+            besides(server_names(&had.http), text),
         );
     }
-    if let Some(access) = permissions.editor {
+    if let Some(access) = asked.editor.filter(|_| asked.editor > had.editor) {
         let (icon, title) = match access {
             EditorAccess::Read => (IconName::FileText, t!("plugins.permission.editor_read")),
             EditorAccess::Write => (IconName::SquarePen, t!("plugins.permission.editor_write")),
         };
-        add(
-            icon,
-            title.into_owned(),
-            t!("plugins.permission.editor_text").into_owned(),
-        );
+        add(icon, title, t!("plugins.permission.editor_text"));
     }
-    let languages: Vec<_> = (manifest.languages.iter())
-        .filter(|language| language.analyze || language.complete || language.hover)
+    let known: Vec<_> = before.into_iter().flat_map(read_languages).collect();
+    let languages: Vec<_> = read_languages(manifest)
+        .filter(|language| {
+            !(files(language)).all(|file| known.iter().any(|k| files(k).any(|f| f == file)))
+        })
         .map(|language| language.name.as_str())
         .collect();
     let languages = languages.join(", ");
-    match (permissions.is_empty(), languages.is_empty()) {
-        (true, true) => add(
+    match (asked.is_empty(), languages.is_empty()) {
+        (true, true) if before.is_none() => add(
             IconName::ShieldCheck,
-            t!("plugins.permission.none_title").into_owned(),
-            t!("plugins.permission.none_text").into_owned(),
+            t!("plugins.permission.none_title"),
+            t!("plugins.permission.none_text"),
         ),
-        (true, false) => add(
+        (true, false) if before.is_none() => add(
             IconName::ShieldCheck,
-            t!("plugins.permission.none_title").into_owned(),
-            t!("plugins.permission.none_languages", names = languages).into_owned(),
+            t!("plugins.permission.none_title"),
+            t!("plugins.permission.none_languages", names = languages),
         ),
-        (false, false) => add(
+        (_, false) => add(
             IconName::FileCode,
-            t!("plugins.permission.languages", names = languages).into_owned(),
-            t!("plugins.permission.languages_text").into_owned(),
+            t!("plugins.permission.languages", names = languages),
+            t!("plugins.permission.languages_text"),
         ),
-        (false, true) => {}
+        (_, true) => {}
     }
     details
+}
+
+/// What `asked` has and `had` does not.
+fn added(asked: &[String], had: &[String]) -> Vec<String> {
+    (asked.iter().filter(|name| !had.contains(name)))
+        .cloned()
+        .collect()
+}
+
+/// The languages whose files the plugin is given.
+fn read_languages(manifest: &Manifest) -> impl Iterator<Item = &LanguageManifest> {
+    (manifest.languages.iter())
+        .filter(|language| language.analyze || language.complete || language.hover)
+}
+
+/// The names of the files of a language, each kind apart from the other.
+fn files(language: &LanguageManifest) -> impl Iterator<Item = (bool, &String)> {
+    let extensions = language.extensions.iter().map(|name| (true, name));
+    extensions.chain(language.file_names.iter().map(|name| (false, name)))
 }
 
 /// The servers without their `https://`. One that is not encrypted keeps its `http://`.
@@ -296,7 +339,7 @@ mod tests {
     }
 
     fn icons(rest: &str) -> Vec<IconName> {
-        (permission_details(&manifest(rest)).into_iter())
+        (permission_details(&manifest(rest), None).into_iter())
             .map(|detail| detail.icon)
             .collect()
     }
@@ -320,6 +363,37 @@ mod tests {
         assert_eq!(icons(&reads), [IconName::ShieldCheck]);
         expected.push(IconName::FileCode);
         assert_eq!(icons(&format!("{all}{reads}")), expected);
+    }
+
+    #[test]
+    fn an_update_only_asks_for_what_is_new() {
+        let details = |before: &str, after: &str| {
+            let details = permission_details(&manifest(after), Some(&manifest(before)));
+            (details.into_iter())
+                .map(|detail| detail.icon)
+                .collect::<Vec<_>>()
+        };
+        let npm = "[permissions]\nrun = [\"npm\"]\neditor = \"read\"\n";
+        assert_eq!(details("", ""), []);
+        assert_eq!(details(npm, npm), []);
+        assert_eq!(details(npm, ""), []);
+        let more = "[permissions]\nrun = [\"npm\", \"npx\"]\neditor = \"write\"\n";
+        assert_eq!(
+            details(npm, more),
+            [IconName::Terminal, IconName::SquarePen]
+        );
+        // The same language can take other files.
+        let language = |extensions: &str| {
+            format!(
+                "[[languages]]\nid = \"x\"\nname = \"X\"\nanalyze = true\n\
+                 extensions = [{extensions}]\n"
+            )
+        };
+        let (one, two) = (language("\"x\""), language("\"x\", \"env\""));
+        assert_eq!(details(&one, &one), []);
+        assert_eq!(details("", &one), [IconName::FileCode]);
+        assert_eq!(details(&one, &two), [IconName::FileCode]);
+        assert_eq!(details(&two, &one), []);
     }
 
     #[test]

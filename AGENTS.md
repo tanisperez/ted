@@ -213,6 +213,9 @@ ted-app ──> ted-workspace ──> telaio-text
   requests (#242) are ted's too (`http.rs`), each on a thread of its own and only to the servers of
   the manifest. Installing from a file (#233) is `views/plugin_install.rs`: what a plugin may do is said there
   in words, so a new permission needs its line in `permission_details`.
+  The catalog (#232) is `catalog.rs` and `views/plugin_catalog.rs`. `plugins/catalog.py` writes it
+  and its pages of the website, with the permissions in the same words, and `plugin.yml` publishes a
+  plugin when its tag (`plugin-npm-1.0.0`) is pushed, always as a pre-release.
 - `ted-tasks`: the programs ted runs for the plugins (#227): process groups on Unix and job objects
   on Windows, so stopping one stops what it started, also when a signal ends ted. The console's
   buffer, the links of its lines and the `PATH` of the user's shell. No gpui, and nothing of

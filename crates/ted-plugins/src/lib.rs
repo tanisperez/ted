@@ -5,6 +5,7 @@
 //! [`Plugin::call`], which only queues. See `docs/plugins.md` for the format and the protocol.
 
 mod canvas;
+mod catalog;
 mod client;
 mod data;
 mod host;
@@ -18,6 +19,7 @@ mod runtime;
 mod store;
 
 pub use canvas::{Align, Canvas, Paint, Shape};
+pub use catalog::{CatalogError, CatalogPlugin, DownloadError, NotOffered, Release, catalog};
 pub use client::{
     ActiveFile, Answer, Folder, Message, Notice, NoticeKind, PluginClient, PluginError, TextEdit,
 };

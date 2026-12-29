@@ -1,0 +1,220 @@
+/* The pages of the plugins, written by plugins/catalog.py. */
+
+.plugins .wrap {
+    max-width: calc(800px + 2 * var(--gutter));
+    padding-top: 48px;
+    padding-bottom: 72px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.plugins [hidden] {
+    display: none !important;
+}
+
+.plugins h1 {
+    font-size: 36px;
+}
+
+.plugins .wrap > h2,
+.plugin-none h2 {
+    font-size: 18px;
+    letter-spacing: -0.01em;
+}
+
+.plugins .wrap > h2 {
+    margin-top: 8px;
+    margin-bottom: -12px;
+}
+
+.plugins p {
+    color: var(--fg-muted);
+}
+
+.plugins .lead {
+    margin: -12px 0 0;
+    font-size: 16px;
+}
+
+.plugins ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.plugins .icon,
+.plugins .btn .icon {
+    flex: none;
+    width: 1em;
+    height: 1em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.plugins .btn .icon {
+    width: 18px;
+    height: 18px;
+}
+
+.plugin-search {
+    height: 46px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--border-strong);
+    background: var(--raised);
+    color: var(--fg-muted);
+}
+
+.plugin-search:focus-within {
+    border-color: var(--accent);
+}
+
+.plugin-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+}
+
+.plugin-search input::placeholder {
+    color: var(--fg-muted);
+    opacity: 1;
+}
+
+.plugin-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.plugin {
+    display: flex;
+    align-items: flex-start;
+    gap: 18px;
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-xl);
+    background: var(--surface);
+}
+
+.plugin > div,
+.plugin-head > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.plugin h2 {
+    font-size: 18px;
+    letter-spacing: -0.01em;
+    line-height: 1.6;
+}
+
+.plugin-icon {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--raised);
+    color: var(--accent-text);
+    font-size: 24px;
+}
+
+.plugins .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--fg-muted);
+}
+
+.facts li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.plugin-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 18px;
+}
+
+.permissions {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.permissions li {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.permissions strong,
+.versions strong {
+    font-weight: 500;
+}
+
+.permission-icon {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--r-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--fg-muted);
+}
+
+.versions li {
+    display: grid;
+    grid-template-columns: 80px 140px 1fr auto;
+    gap: 4px 16px;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+    font-size: 15px;
+}
+
+.versions span {
+    color: var(--fg-muted);
+}
+
+.plugins .hash {
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+    .versions li {
+        grid-template-columns: 1fr auto;
+    }
+
+    .versions li span:nth-of-type(2) {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+
+    .versions li span:first-of-type {
+        grid-column: 2;
+        text-align: right;
+    }
+}

@@ -260,17 +260,22 @@ impl Request {
     }
 }
 
+/// How ted connects to any server.
+pub(crate) fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    // The certificates of the system: those of a company's own authority are only there.
+    let tls = ureq::tls::TlsConfig::builder()
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .user_agent(concat!("ted/", env!("CARGO_PKG_VERSION")))
+}
+
 /// Shared, so the requests to a server use the same connections.
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        // The certificates of the system: those of a company's own authority are only there.
-        let tls = ureq::tls::TlsConfig::builder()
-            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-            .build();
-        ureq::Agent::config_builder()
-            .tls_config(tls)
-            .user_agent(concat!("ted/", env!("CARGO_PKG_VERSION")))
+        config()
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .http_status_as_error(false)
             .max_redirects(0)

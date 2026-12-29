@@ -16,6 +16,7 @@ use ted_plugins::{
     panels,
 };
 
+use super::plugin_catalog::Catalog;
 use super::plugin_install::put;
 use super::plugin_panel::{PanelSlot, plugin_icon};
 use super::root::{AppView, SidePanel};
@@ -61,6 +62,7 @@ pub(crate) struct Plugins {
     secrets: HashMap<PluginId, Option<Secrets>>,
     /// While one is installed from a file.
     pub installing: bool,
+    pub catalog: Catalog,
     /// The options open in Settings.
     pub options: Option<super::plugins_page::OptionsPage>,
 }
@@ -159,6 +161,7 @@ impl AppView {
         {
             self.plugins.secrets.remove(&id);
         }
+        self.plugins.catalog.forget(&id);
         put(&mut self.plugins.read, plugin);
         self.apply_plugins_with(Some(&id), cx);
     }
@@ -264,6 +267,7 @@ impl AppView {
             cx.spawn(async move |_, _| drop(delete.await)).detach();
         }
         self.plugins.secrets.remove(id);
+        self.plugins.catalog.forget(id);
         self.plugins.read.retain(|plugin| plugin.id != *id);
         self.change(window, cx, |settings| settings.plugins.remove(id));
         // Before its files: Windows does not delete one in use.

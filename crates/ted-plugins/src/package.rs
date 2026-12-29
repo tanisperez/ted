@@ -16,7 +16,7 @@ use crate::store::{self, Installed};
 use crate::{MANIFEST_FILE, MODULE_FILE, Manifest, ManifestError, ModuleError, Runtime};
 
 /// The most a package takes, as it is.
-const MAX_PACKAGE: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_PACKAGE: u64 = 32 * 1024 * 1024;
 /// The most its files take together.
 const MAX_UNPACKED: u64 = 128 * 1024 * 1024;
 /// The most files and folders it has.

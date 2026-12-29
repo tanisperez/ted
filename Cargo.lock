@@ -7275,6 +7275,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "telaio-syntax",
  "telaio-text",
  "tempfile",

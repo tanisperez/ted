@@ -1171,3 +1171,11 @@ kbd {
     color: var(--fg-subtle);
     font-size: 14px;
 }
+
+/* With the Plugins link (plugins/catalog.py) the menu does not fit in the narrowest phones. The
+   home page has the download first. */
+@media (max-width: 420px) {
+    .nav:has(a[href$="plugins/"]) a[href$="install.html"] {
+        display: none;
+    }
+}

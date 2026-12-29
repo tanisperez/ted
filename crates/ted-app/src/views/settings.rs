@@ -108,6 +108,10 @@ impl AppView {
         self.font_selects = Some(FontSelects::new(&self.settings, window, cx));
         self.opacity_sliders = Some(OpacitySliders::new(&self.settings, window, cx));
         self.create_keymap_page(window, cx);
+        self.plugins.catalog.close();
+        if self.settings_category == SettingsCategory::Plugins {
+            self.look_for_plugin_updates(cx);
+        }
         self.create_git_settings(window, cx);
         if self.feature_on(Feature::Format) {
             self.formatter
@@ -262,6 +266,10 @@ impl AppView {
     fn set_category(&mut self, category: SettingsCategory, cx: &mut Context<Self>) {
         self.settings_category = category;
         self.plugins.options = None;
+        self.plugins.catalog.close();
+        if category == SettingsCategory::Plugins {
+            self.look_for_plugin_updates(cx);
+        }
         self.reset_keymap_page(cx);
         self.settings_scroll.set_offset(Point::default());
         cx.notify();

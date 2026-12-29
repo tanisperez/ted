@@ -1,0 +1,96 @@
+# Publishes a version of an external plugin when its tag is pushed (plugin-npm-1.0.0): builds and
+# tests it, creates its GitHub release, adds it to the catalog on main and publishes the website
+# (docs/releasing.md).
+name: Plugin
+
+on:
+  push:
+    tags: ["plugin-*"]
+
+permissions:
+  contents: write
+  actions: write
+
+# One at a time: each one adds a commit to main.
+concurrency:
+  group: plugin
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Read the tag
+        run: |
+          name=${TAG#plugin-}
+          id=${name%-*} version=${name##*-}
+          python3 - "$id" "$version" <<'PY'
+          import pathlib, sys, tomllib
+          id, version = sys.argv[1:]
+          folder = pathlib.Path("plugins/external") / id
+          has = tomllib.loads((folder / "plugin.toml").read_text())["version"]
+          if has != version:
+              sys.exit(f"the tag is of {version} and the plugin is {has}")
+          if version not in tomllib.loads((folder / "catalog.toml").read_text())["notes"]:
+              sys.exit(f"catalog.toml has no notes for {version}")
+          PY
+          echo "ID=$id" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/external
+
+      - name: Build and test
+        run: |
+          python3 plugins/build.py
+          (cd plugins/external && cargo test --locked -p "$ID")
+          cargo test --locked -p ted-plugins --test external -- --ignored
+          cp "plugins/external/target/packages/$ID-$VERSION.tedplugin" \
+            "plugins/external/$ID/catalog.toml" "$RUNNER_TEMP"
+
+      # A pre-release: the updater of ted and the download buttons read the latest release, and the
+      # APT and DNF repositories are built from the last stable ones.
+      - name: Create the release
+        run: |
+          notes=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["notes"][sys.argv[2]])' \
+            "$RUNNER_TEMP/catalog.toml" "$VERSION")
+          gh release create "$TAG" --verify-tag --prerelease --title "$ID $VERSION (plugin)" \
+            --notes "$notes
+
+          Install it from Settings, Plugins in ted 2.0 or later." \
+            "$RUNNER_TEMP/$ID-$VERSION.tedplugin"
+
+      - name: Add it to the catalog
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B main origin/main
+          python3 plugins/catalog.py add "$RUNNER_TEMP/$ID-$VERSION.tedplugin" \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ID-$VERSION.tedplugin" \
+            --info "$RUNNER_TEMP/catalog.toml"
+          python3 plugins/catalog.py check --download
+          git add plugins/catalog
+          git commit -m "Add the plugin $ID $VERSION to the catalog"
+          git pull --rebase origin main
+          git push origin main
+
+      # A push made by a workflow does not start others.
+      - name: Publish the website
+        run: gh workflow run website.yml --ref main

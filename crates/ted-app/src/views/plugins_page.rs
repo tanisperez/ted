@@ -16,11 +16,12 @@ use ted_plugins::{
     PluginId,
 };
 use telaio_ui::components::{
-    IconButton, LabeledRow, NumberStepper, SecondaryButton, SectionLabel, select_trigger,
-    text_field,
+    IconButton, LabeledRow, NumberStepper, SecondaryButton, SectionLabel, SegmentedControl,
+    SegmentedItem, select_trigger, text_field,
 };
 
 use super::choice::{Choice, ChoiceStyle, ask};
+use super::plugin_catalog::{catalog_button, catalog_list};
 use super::plugin_controls::choice_list;
 use super::plugin_install::{manifest_problem, server_names};
 use super::plugin_panel::plugin_icon;
@@ -238,9 +239,31 @@ fn list(weak: &WeakEntity<AppView>, palette: &Palette, view: &AppView, cx: &App)
                 let _ = weak.update(cx, |view, cx| view.prompt_install_plugin(window, cx));
             })
     };
+    let tab = |label: &str, catalog: bool| {
+        let weak = weak.clone();
+        SegmentedItem::new(t!(label).into_owned())
+            .selected(view.plugins.catalog.showing == catalog)
+            .on_click(move |window, cx| {
+                let _ = weak.update(cx, |view, cx| view.show_catalog(catalog, window, cx));
+            })
+    };
+    let tabs = SegmentedControl::new("plugins-tabs")
+        .item(tab("plugins.page.installed", false))
+        .item(tab("plugins.page.catalog", true));
+    let top = h_flex()
+        .justify_between()
+        .pb(px(2.0))
+        .child(tabs)
+        .child(install);
+    if view.plugins.catalog.showing {
+        return v_flex()
+            .gap(px(8.0))
+            .child(top)
+            .child(catalog_list(weak, palette, view, cx));
+    }
     v_flex()
         .gap(px(8.0))
-        .child(h_flex().justify_end().child(install))
+        .child(top)
         .child(section("plugins.page.installed"))
         .when(installed.is_empty(), |list| {
             list.child(
@@ -256,7 +279,7 @@ fn list(weak: &WeakEntity<AppView>, palette: &Palette, view: &AppView, cx: &App)
         .children(Feature::ALL.map(|feature| feature_card(weak, palette, view, feature)))
 }
 
-fn card(palette: &Palette, icon: IconName, texts: Div) -> Div {
+pub(super) fn card(palette: &Palette, icon: IconName, texts: Div) -> Div {
     h_flex()
         .flex_none()
         .items_center()
@@ -285,7 +308,7 @@ fn card(palette: &Palette, icon: IconName, texts: Div) -> Div {
 }
 
 /// The name, with the version of an external plugin, and what is under it.
-fn card_texts(
+pub(super) fn card_texts(
     palette: &Palette,
     name: String,
     version: Option<(String, SharedString)>,
@@ -392,7 +415,7 @@ fn name_of(plugin: &Installed) -> String {
 }
 
 /// The icon of its first panel or command, which is where the user sees the plugin.
-fn icon_of(manifest: &Manifest) -> IconName {
+pub(super) fn icon_of(manifest: &Manifest) -> IconName {
     let icon = (manifest.panels.first().map(|panel| panel.icon))
         .or_else(|| manifest.commands.first()?.icon);
     match icon {
@@ -431,27 +454,20 @@ fn plugin_card(
                 _ => palette.danger,
             };
             let text = manifest_problem(error);
-            let pill = div()
-                .flex_none()
-                .px(px(8.0))
-                .py(px(2.0))
-                .rounded_full()
-                .bg(palette.raised)
-                .text_size(px(11.0))
-                .text_color(palette.fg_muted)
-                .child(t!("plugins.page.not_compatible"));
             let texts = card_texts(palette, name, None, text, color);
             return card(palette, IconName::Puzzle, texts)
-                .child(pill)
+                .child(not_compatible_pill(palette))
+                .children(catalog_button(weak, view, id))
                 .child(remove)
                 .into_any_element();
         }
     };
     let stopped =
         (view.plugin_sessions.get(id)).is_some_and(|session| session.read(cx).has_stopped());
-    let (text, color) = match stopped {
-        true => (t!("plugins.page.stopped").into_owned(), palette.danger),
-        false => (manifest.description.clone(), palette.fg_muted),
+    let (text, color) = match (stopped, view.plugins.catalog.problem(id)) {
+        (true, _) => (t!("plugins.page.stopped").into_owned(), palette.danger),
+        (false, Some(problem)) => (problem.to_string(), palette.danger),
+        (false, None) => (manifest.description.clone(), palette.fg_muted),
     };
     let version = Some((
         manifest.version.to_string(),
@@ -479,10 +495,23 @@ fn plugin_card(
     }
     let options = (!manifest.settings.is_empty())
         .then(|| options_button(weak, &name, OptionsOf::Plugin(id.clone())));
-    card.child(remove)
+    card.children(catalog_button(weak, view, id))
+        .child(remove)
         .children(options)
         .child(plugin_switch(weak, palette, view, id))
         .into_any_element()
+}
+
+pub(super) fn not_compatible_pill(palette: &Palette) -> Div {
+    div()
+        .flex_none()
+        .px(px(8.0))
+        .py(px(2.0))
+        .rounded_full()
+        .bg(palette.raised)
+        .text_size(px(11.0))
+        .text_color(palette.fg_muted)
+        .child(t!("plugins.page.not_compatible"))
 }
 
 /// What `permissions` let a plugin do, in a few words each.
@@ -529,7 +558,7 @@ fn permission_texts(permissions: &Permissions) -> Vec<(IconName, String)> {
     texts
 }
 
-fn permission_pills(permissions: &Permissions, palette: &Palette) -> Div {
+pub(super) fn permission_pills(permissions: &Permissions, palette: &Palette) -> Div {
     let pill = |(icon, text): (IconName, String)| {
         h_flex()
             .h(px(18.0))
