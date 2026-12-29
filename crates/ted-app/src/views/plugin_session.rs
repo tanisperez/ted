@@ -8,29 +8,44 @@
 //! 4. Any answer may ask its servers for something (#242). ted makes each request, and the plugin
 //!    gets the response. This goes on while its panels are hidden, and ends with the folder.
 //!
+//! 5. The user runs a command (#244), maybe with no panel shown. If the plugin may see the open file
+//!    (#245), it goes with the command, and any answer from then on can change it, unless its text
+//!    has changed meanwhile.
+//! 6. A panel asked for a look every so often (#247): a tick, only while it shows and the window is
+//!    active.
+//!
 //! The messages go one at a time and in order, so an answer is never older than the one shown.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use rust_i18n::t;
 use ted_plugins::{
-    Answer, Folder, Item, Message, PanelContent, PluginClient, PluginError, Request, Requests,
+    ActiveFile, Answer, Folder, Item, Message, Notice, NoticeKind, PanelContent, PluginClient,
+    PluginError, Request, Requests,
 };
 use ted_tasks::{find_program, forget_search_path, search_path};
 use ted_workspace::{FolderWatcher, NamedFiles};
+use telaio_editor::views::editor::{EditorEvent, EditorView};
 
 use crate::state::launch::display_name;
+use crate::state::plugin_edits;
 
 /// How many rows of a long list are asked for at once.
 pub(crate) const ROW_BLOCK: usize = 100;
 /// How many blocks of a long list are kept.
 const MAX_BLOCKS: usize = 60;
+/// The shortest and the longest time between two looks of a panel, in seconds.
+const MIN_TICK: u64 = 5;
+const MAX_TICK: u64 = 24 * 60 * 60;
+/// The biggest file a command gets, in bytes.
+const MAX_FILE: usize = 16 * 1024 * 1024;
 /// How long the files have to stay still before they are read again.
 const CHANGES_PAUSE: Duration = Duration::from_millis(200);
 
@@ -44,9 +59,28 @@ struct LongList {
     wanted: Range<usize>,
 }
 
+/// The panel that looks again by itself.
+struct Ticker {
+    every: Duration,
+    /// When its time started.
+    since: Instant,
+    /// Waiting for it, while the panel shows and the window is active.
+    waiting: Option<Task<()>>,
+}
+
+/// What a plugin asks of the window.
+pub(crate) enum SessionEvent {
+    Notice(Notice),
+    /// Show this panel of the plugin.
+    ShowPanel(String),
+}
+
+impl EventEmitter<SessionEvent> for PluginSession {}
+
 pub(crate) struct PluginSession {
     plugin: PluginClient,
-    root: PathBuf,
+    /// `None` with a file alone: only its commands are used then.
+    root: Option<PathBuf>,
     excludes: Vec<String>,
     /// The panels that show now.
     shown: Vec<String>,
@@ -76,10 +110,22 @@ pub(crate) struct PluginSession {
     requests: Requests,
     /// The ones being made, by their id.
     fetching: HashMap<String, Task<()>>,
+    /// The commands that wait for the plugin to know the folder.
+    commands: Vec<Message>,
+    /// The editor of the last command and the version of the text the plugin has.
+    editor: Option<(WeakEntity<EditorView>, u64)>,
+    /// Whether the user is in this window.
+    active: bool,
+    tickers: HashMap<String, Ticker>,
 }
 
 impl PluginSession {
-    pub fn new(plugin: PluginClient, root: PathBuf, excludes: Vec<String>) -> Self {
+    pub fn new(
+        plugin: PluginClient,
+        root: Option<PathBuf>,
+        excludes: Vec<String>,
+        active: bool,
+    ) -> Self {
         Self {
             plugin,
             root,
@@ -100,11 +146,15 @@ impl PluginSession {
             start: 0,
             requests: Requests::default(),
             fetching: HashMap::new(),
+            commands: Vec::new(),
+            editor: None,
+            active,
+            tickers: HashMap::new(),
         }
     }
 
-    pub fn root(&self) -> &PathBuf {
-        &self.root
+    pub fn root(&self) -> Option<&PathBuf> {
+        self.root.as_ref()
     }
 
     /// What `panel` shows, or why nothing. `None` until the plugin says.
@@ -125,36 +175,188 @@ impl PluginSession {
             }
         }
         self.load(None, cx);
+        self.wait_ticks(cx);
     }
 
     /// `panel` does not show any more. With none, nothing is watched.
-    pub fn hide(&mut self, panel: &str) {
+    pub fn hide(&mut self, panel: &str, cx: &mut Context<Self>) {
         self.shown.retain(|shown| shown != panel);
         if self.shown.is_empty() {
-            self.loading = None;
+            if self.commands.is_empty() {
+                self.loading = None;
+            }
             self.watching = None;
+        }
+        self.wait_ticks(cx);
+    }
+
+    /// The user comes to this window, or goes.
+    pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
+        self.active = active;
+        self.wait_ticks(cx);
+    }
+
+    /// Makes the panels that ask for it look again by themselves, the ones shown in a window with
+    /// the user. The others wait for nothing.
+    fn wait_ticks(&mut self, cx: &mut Context<Self>) {
+        for (panel, ticker) in &mut self.tickers {
+            if !self.active || !self.shown.contains(panel) {
+                ticker.waiting = None;
+                continue;
+            }
+            if ticker.waiting.is_some() {
+                continue;
+            }
+            let left = ticker.every.saturating_sub(ticker.since.elapsed());
+            let panel = panel.clone();
+            ticker.waiting = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(left).await;
+                let _ = this.update(cx, |session, cx| session.tick(panel, cx));
+            }));
+        }
+    }
+
+    fn tick(&mut self, panel: String, cx: &mut Context<Self>) {
+        if let Some(ticker) = self.tickers.get_mut(&panel) {
+            ticker.since = Instant::now();
+            // This task: it ends here by itself.
+            if let Some(task) = ticker.waiting.take() {
+                task.detach();
+            }
+        }
+        self.requests.restart();
+        // One that takes longer than its time has no more of them waiting.
+        let queued = |message: &Message| matches!(message, Message::Tick { panel: other } if *other == panel);
+        if !self.queue.iter().any(queued) {
+            self.tell(Message::Tick { panel }, cx);
+        }
+        self.wait_ticks(cx);
+    }
+
+    /// The user ran the command `id`, with the text of `editor` if the plugin may see it.
+    pub fn command(
+        &mut self,
+        id: String,
+        value: String,
+        editor: Option<&Entity<EditorView>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.problem.is_some() {
+            self.start_again();
+        }
+        self.requests.restart();
+        let editor = editor.filter(|_| self.plugin.permissions.editor.is_some());
+        let Some(editor) = editor else {
+            self.editor = None;
+            return self.run_command(id, value, None, cx);
+        };
+        let state = &editor.read(cx).state;
+        if state.buffer.len() > MAX_FILE {
+            let text = t!("plugins.notice.too_big", name = self.plugin.name).into_owned();
+            return self.notify(NoticeKind::Error, text, cx);
+        }
+        self.editor = Some((editor.downgrade(), state.buffer.version()));
+        let path = state.path.as_deref().unwrap_or(Path::new(""));
+        let inside = (self.root.as_deref()).and_then(|root| path.strip_prefix(root).ok());
+        let mut file = ActiveFile {
+            path: match inside {
+                Some(inside) => {
+                    let parts = inside.iter().map(|part| part.to_string_lossy());
+                    parts.collect::<Vec<_>>().join("/")
+                }
+                None => (path.file_name())
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            },
+            language: state.syntax.language.name().to_string(),
+            cursor: state.selection().head,
+            selections: (state.selections().iter())
+                .map(|selection| selection.range())
+                .collect(),
+            text: String::new(),
+        };
+        file.selections
+            .sort_by_key(|range| (range.start, range.end));
+        let rope = state.buffer.rope().clone();
+        cx.spawn(async move |this, cx| {
+            let text = cx.background_spawn(async move { rope.to_string() }).await;
+            let _ = this.update(cx, |session, cx| {
+                file.text = text;
+                session.run_command(id, value, Some(Box::new(file)), cx);
+            });
+        })
+        .detach();
+    }
+
+    fn run_command(
+        &mut self,
+        id: String,
+        value: String,
+        file: Option<Box<ActiveFile>>,
+        cx: &mut Context<Self>,
+    ) {
+        let command = Message::Command { id, value, file };
+        // With no panel shown nobody has looked at the files.
+        let old = self.shown.is_empty() && !self.plugin.permissions.read.is_empty();
+        if self.folder.is_some() && !old {
+            return self.tell(command, cx);
+        }
+        self.commands.push(command);
+        self.load(None, cx);
+    }
+
+    fn notify(&self, kind: NoticeKind, text: String, cx: &mut Context<Self>) {
+        cx.emit(SessionEvent::Notice(Notice { text, kind }));
+    }
+
+    /// Makes the changes of the plugin in the file of the last command, as one step to undo.
+    fn edit(&mut self, edits: Vec<ted_plugins::TextEdit>, cx: &mut Context<Self>) {
+        // Its places are the ones of the text before, so the next answer cannot change it again.
+        let done = self.editor.take().is_some_and(|(editor, version)| {
+            let change = |editor: &mut EditorView, cx: &mut Context<EditorView>| {
+                let state = &mut editor.state;
+                if state.buffer.version() != version || !plugin_edits::apply(state, edits) {
+                    return false;
+                }
+                cx.emit(EditorEvent::Changed);
+                cx.notify();
+                true
+            };
+            editor.update(cx, change).unwrap_or(false)
+        });
+        if !done {
+            let text = t!("plugins.notice.not_written", name = self.plugin.name).into_owned();
+            self.notify(NoticeKind::Error, text, cx);
         }
     }
 
     /// The refresh button: also looks for the programs again, and starts a plugin that failed.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         forget_search_path();
-        if self.problem.take().is_some() {
-            self.plugin.restart();
-            self.start += 1;
-            self.contents.clear();
-            self.long.clear();
-            self.sent_events = self.queued_events;
-            self.answered_events = self.queued_events;
-            self.folder = None;
-            // Of the one before.
-            self.queue.clear();
-            self.requests = Requests::default();
-            self.fetching.clear();
+        if self.problem.is_some() {
+            self.start_again();
         }
         self.old = true;
         self.load(None, cx);
         cx.notify();
+    }
+
+    /// Starts the plugin again after a problem. It has to be told the folder.
+    fn start_again(&mut self) {
+        self.problem = None;
+        self.plugin.restart();
+        self.start += 1;
+        self.contents.clear();
+        self.long.clear();
+        self.sent_events = self.queued_events;
+        self.answered_events = self.queued_events;
+        self.folder = None;
+        self.old = true;
+        // Of the one before.
+        self.queue.clear();
+        self.requests = Requests::default();
+        self.fetching.clear();
+        self.tickers.clear();
+        self.editor = None;
     }
 
     /// The user clicked on something of `panel` that is for the plugin, or changed a control.
@@ -246,8 +448,13 @@ impl PluginSession {
                 cx.background_executor().timer(CHANGES_PAUSE).await;
             }
             let load = cx.background_spawn(async move {
-                let files =
-                    known.unwrap_or_else(|| NamedFiles::find(&root, &excludes, &permissions.read));
+                // Without a folder there are no files to look for.
+                let names = match root {
+                    Some(_) => permissions.read.as_slice(),
+                    None => &[],
+                };
+                let root = root.unwrap_or_default();
+                let files = known.unwrap_or_else(|| NamedFiles::find(&root, &excludes, names));
                 let programs = match permissions.run.is_empty() {
                     true => Vec::new(),
                     false => {
@@ -259,7 +466,10 @@ impl PluginSession {
                     }
                 };
                 let folder = Folder {
-                    name: display_name(&root),
+                    name: match root.as_os_str().is_empty() {
+                        true => String::new(),
+                        false => display_name(&root),
+                    },
                     language,
                     programs,
                     files: files.read(),
@@ -268,7 +478,9 @@ impl PluginSession {
             });
             let (files, folder) = load.await;
             let _ = this.update(cx, |session, cx| {
-                session.watch(&files, cx);
+                if !session.shown.is_empty() {
+                    session.watch(&files, cx);
+                }
                 session.loaded(files, folder, cx);
             });
         }));
@@ -276,14 +488,15 @@ impl PluginSession {
 
     fn loaded(&mut self, files: NamedFiles, folder: Folder, cx: &mut Context<Self>) {
         let same = (self.folder.as_ref()).is_some_and(|(_, last)| **last == folder);
-        if same && !self.old {
-            return;
+        if !same || self.old {
+            let folder = Arc::new(folder);
+            self.folder = Some((files, folder.clone()));
+            self.requests.restart();
+            let refresh = std::mem::take(&mut self.old);
+            self.queue.push_back(Message::Folder { folder, refresh });
         }
-        let folder = Arc::new(folder);
-        self.folder = Some((files, folder.clone()));
-        self.requests.restart();
-        let refresh = std::mem::take(&mut self.old);
-        self.tell(Message::Folder { folder, refresh }, cx);
+        self.queue.extend(self.commands.drain(..));
+        self.work(cx);
     }
 
     /// Watches the folders of `files`, instead of the ones before.
@@ -370,8 +583,20 @@ impl PluginSession {
                 panels,
                 rows,
                 requests,
+                edits,
+                notice,
+                show,
             }) => {
                 self.problem = None;
+                if !edits.is_empty() {
+                    self.edit(edits, cx);
+                }
+                if let Some(notice) = notice.filter(|notice| !notice.text.is_empty()) {
+                    cx.emit(SessionEvent::Notice(notice));
+                }
+                if let Some(panel) = show {
+                    cx.emit(SessionEvent::ShowPanel(panel));
+                }
                 if let Some((panel, block)) = asked {
                     self.rows_came(&panel, block, rows);
                 }
@@ -387,18 +612,47 @@ impl PluginSession {
                             self.long.remove(&panel);
                         }
                     }
+                    self.set_ticker(&panel, content.every);
                     self.contents.insert(panel, Rc::new(content));
                 }
+                self.wait_ticks(cx);
                 if self.requests.add(requests) {
                     self.fetch(cx);
                 } else {
                     let problem = "it never stops making requests".into();
-                    self.problem = Some(PluginError::Answer(problem));
+                    self.fail(PluginError::Answer(problem), cx);
                 }
             }
-            Err(problem) => self.problem = Some(problem),
+            Err(problem) => self.fail(problem, cx),
         }
         cx.notify();
+    }
+
+    /// The panels say why. Without one, the status bar does.
+    fn fail(&mut self, problem: PluginError, cx: &mut Context<Self>) {
+        self.tickers.clear();
+        self.problem = Some(problem);
+        if self.shown.is_empty() {
+            let text = t!("plugins.panel.stopped", name = self.plugin.name).into_owned();
+            self.notify(NoticeKind::Error, text, cx);
+        }
+    }
+
+    /// `panel` asks to look again every so many seconds, or not to.
+    fn set_ticker(&mut self, panel: &str, every: Option<u64>) {
+        let Some(every) = every else {
+            self.tickers.remove(panel);
+            return;
+        };
+        let every = Duration::from_secs(every.clamp(MIN_TICK, MAX_TICK));
+        if self.tickers.get(panel).map(|ticker| ticker.every) != Some(every) {
+            let ticker = Ticker {
+                every,
+                since: Instant::now(),
+                waiting: None,
+            };
+            self.tickers.insert(panel.to_string(), ticker);
+        }
     }
 
     fn rows_came(&mut self, panel: &str, block: usize, mut rows: Vec<Item>) {

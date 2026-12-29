@@ -16,18 +16,20 @@ mod runtime;
 mod store;
 
 pub use canvas::{Align, Canvas, Paint, Shape};
-pub use client::{Answer, Folder, Message, PluginClient, PluginError};
+pub use client::{
+    ActiveFile, Answer, Folder, Message, Notice, NoticeKind, PluginClient, PluginError, TextEdit,
+};
 pub use host::Host;
 pub use http::{Method, Request, RequestError, Requests, Response};
 pub use languages::add_languages;
 pub use manifest::{
-    API_VERSION, Icon, LanguageIcon, LanguageManifest, Manifest, ManifestError, PanelKeys,
-    PanelManifest, Permissions, PluginId,
+    API_VERSION, CommandManifest, EditorAccess, Icon, LanguageIcon, LanguageManifest, Manifest,
+    ManifestError, PanelManifest, Permissions, PluginId, SuggestedKeys,
 };
 pub use package::{InstallError, Package, PackageError};
 pub use panels::{
-    Action, Badge, Cell, Column, Control, Empty, Item, Order, PanelContent, PluginPanel, Row,
-    RowButton, Run, Table, TableRow, Tone, panels, visible_rows,
+    Action, Badge, Cell, Column, Control, Empty, Item, Order, PanelContent, PluginCommand,
+    PluginPanel, Row, RowButton, Run, Table, TableRow, Tone, commands, panels, visible_rows,
 };
 pub use runtime::{Limits, ModuleError, Plugin, Runtime, Stopped};
 pub use semver::Version;

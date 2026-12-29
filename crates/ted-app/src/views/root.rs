@@ -32,8 +32,8 @@ use crate::actions::{
     ChangeLanguage, CloseTab, CycleMarkdownView, GitCommit, GitFetch, GitHistory, GitPull, GitPush,
     GitSwitchBranch, GoToFileSymbol, GoToFolderSymbol, NewBranch, NewFile, NewWindow, NextTab,
     OpenFile, OpenFolder, OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts,
-    OpenSwitcher, PreviousTab, Save, ShowPluginPanel, ShowWhatsNew, ToggleExplorer, ToggleGit,
-    ZoomIn, ZoomOut, ZoomReset,
+    OpenSwitcher, PreviousTab, RunPluginCommand, Save, ShowPluginPanel, ShowWhatsNew,
+    ToggleExplorer, ToggleGit, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::state::launch::{self, LaunchError, Target};
 use crate::state::recents::{self, Recents};
@@ -263,6 +263,11 @@ pub struct AppView {
     pub(crate) session: super::session::Session,
     /// The panels of the installed plugins (#226).
     pub(crate) plugin_panels: Vec<super::plugin_panel::PanelSlot>,
+    pub(crate) plugin_commands: Vec<ted_plugins::PluginCommand>,
+    /// What a plugin says in the status bar (#247), and what takes it away.
+    pub(crate) plugin_notice: Option<(ted_plugins::Notice, Option<Task<()>>)>,
+    /// Whether the user is in this window.
+    pub(crate) window_active: bool,
     /// The talk with each of their plugins in the open folder.
     pub(crate) plugin_sessions:
         HashMap<ted_plugins::PluginId, Entity<super::plugin_session::PluginSession>>,
@@ -271,6 +276,7 @@ pub struct AppView {
     console: Entity<super::console::ConsoleView>,
     /// Checks the open file on disk when the window gets the focus back.
     _activation: Subscription,
+    _focus_lost: Subscription,
 }
 
 impl AppView {
@@ -284,10 +290,26 @@ impl AppView {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let activation = cx.observe_window_activation(window, |this, window, cx| {
+            this.window_active = window.is_window_active();
+            for session in this.plugin_sessions.values() {
+                let active = this.window_active;
+                session.update(cx, |session, cx| session.set_active(active, cx));
+            }
             if window.is_window_active() {
                 this.check_disk(window, cx);
                 this.git
                     .update(cx, |git, cx| git.window_activated(window, cx));
+            }
+        });
+        // What had it no longer shows, as the field of a side panel that is hidden: the shortcuts
+        // need something that does.
+        let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
+            if window.has_active_dialog(cx) {
+                return;
+            }
+            match this.editor().cloned() {
+                Some(editor) => editor.read(cx).focus_handle().clone().focus(window, cx),
+                None => this.focus_handle.focus(window, cx),
             }
         });
         let (git, git_panel, git_host) =
@@ -385,10 +407,14 @@ impl AppView {
             formatter,
             session: Default::default(),
             plugin_panels: Vec::new(),
+            plugin_commands: Vec::new(),
+            plugin_notice: None,
+            window_active: true,
             plugin_sessions: HashMap::new(),
             tasks,
             console,
             _activation: activation,
+            _focus_lost: focus_lost,
         };
         // Quitting does not always close the window first (the updater's restart).
         cx.on_app_quit(|view, cx| {
@@ -1783,6 +1809,9 @@ impl Render for AppView {
             .on_action(cx.listener(|this, action: &ShowPluginPanel, _, cx| {
                 this.toggle_plugin_panel(&action.panel, cx)
             }))
+            .on_action(cx.listener(|this, action: &RunPluginCommand, _, cx| {
+                this.run_plugin_command(action, cx)
+            }))
             .size_full()
             .relative()
             // Translucent, each panel paints its own part and nothing goes under them all.
@@ -1855,9 +1884,18 @@ pub(crate) fn new_editor(mut state: EditorState, cx: &mut Context<EditorView>) -
                 Box::new(crate::actions::FormatFile),
             );
         }
+        let mut plugins = telaio_ui::components::MenuEntries::new();
+        for (title, key) in cx
+            .try_global::<super::plugins::PluginMenu>()
+            .iter()
+            .flat_map(|menu| &menu.0)
+        {
+            plugins = plugins.action(title.clone(), Box::new(RunPluginCommand::new(key.clone())));
+        }
         top.section(entries)
             .section(telaio_editor::line_entries(edit))
             .section(telaio_editor::fold_entries())
+            .section(plugins)
     });
     editor
 }

@@ -171,9 +171,11 @@ impl AppView {
             }))
             .children(self.definitions.read(cx).render_status(&palette))
             .children(ted_format::status(&self.formatter, &palette, cx))
+            .children(self.render_notice(&palette, cx))
             .child(div().flex_1())
             .children(status.map(|status| {
                 h_flex()
+                    .flex_none()
                     .gap(px(16.0))
                     .children(words)
                     .when_some(occurrences.filter(|_| shows_cursor), |row, label| {

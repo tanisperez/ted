@@ -13,6 +13,7 @@ pub mod launch;
 pub mod locale;
 pub mod open_queue;
 pub mod palette;
+pub mod plugin_edits;
 pub mod recents;
 pub mod session;
 pub mod settings;

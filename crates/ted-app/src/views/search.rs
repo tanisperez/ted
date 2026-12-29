@@ -22,6 +22,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
+use ted_plugins::PluginClient;
 use ted_workspace::{ExplorerFilter, FileIndex, index_files};
 use telaio_ui::components::command_palette::{PALETTE_WIDTH, highlighted_with};
 use telaio_ui::components::{
@@ -30,10 +31,12 @@ use telaio_ui::components::{
 };
 
 use crate::actions;
+use crate::state::keymap;
 use crate::state::launch::{Target, shorten_path};
 use crate::state::palette::{self, ActionId, MAX_FILE_RESULTS, Match, Mode, SymbolHit};
 use crate::theme::{Palette, PaletteExt};
 
+use super::plugin_panel::plugin_icon;
 use super::root::AppView;
 use super::search_symbols::{Preview, SharedPreview, SymbolSource, render_symbols};
 use ted_ui::{file_icon, file_kind};
@@ -189,11 +192,31 @@ struct FileRow {
     positions: Vec<usize>,
 }
 
+/// What an action row runs.
+#[derive(Clone)]
+enum RowAction {
+    Ted(ActionId),
+    /// A panel or a command of a plugin (#244), by its name in the keymap.
+    PluginPanel(SharedString, Lucide),
+    PluginCommand(SharedString, Lucide),
+}
+
+impl RowAction {
+    fn icon(&self) -> Lucide {
+        match self {
+            RowAction::Ted(action) => action_icon(*action),
+            RowAction::PluginPanel(_, icon) | RowAction::PluginCommand(_, icon) => *icon,
+        }
+    }
+}
+
 /// One action row, with its shortcut worked out when the palette opened.
 #[derive(Clone)]
 struct ActionRow {
-    action: ActionId,
+    action: RowAction,
     label: String,
+    /// The plugin it is of.
+    plugin: Option<SharedString>,
     shortcut: Option<SharedString>,
 }
 
@@ -249,10 +272,12 @@ impl AppView {
         let actions: Vec<ActionRow> = ActionId::available(context)
             .into_iter()
             .map(|action| ActionRow {
-                action,
+                action: RowAction::Ted(action),
                 label: action.label(),
+                plugin: None,
                 shortcut: shortcut_of(action, window),
             })
+            .chain(self.plugin_rows(root.is_some(), editor.is_some(), window))
             .collect();
 
         let weak = cx.weak_entity();
@@ -279,6 +304,35 @@ impl AppView {
                     cx,
                 )
             });
+    }
+
+    /// The panels and the commands of the plugins, those that do something now.
+    fn plugin_rows(&self, folder: bool, editor: bool, window: &Window) -> Vec<ActionRow> {
+        let panels = (self.plugin_panels.iter()).filter(|_| folder).map(|slot| {
+            let icon = plugin_icon(slot.source.manifest.icon);
+            let key = SharedString::from(slot.source.key());
+            (&slot.source.plugin, RowAction::PluginPanel(key, icon))
+        });
+        let commands = (self.plugin_commands.iter())
+            .filter(|command| editor || !command.manifest.menu)
+            .map(|command| {
+                let icon = command.manifest.icon.map_or(Lucide::Puzzle, plugin_icon);
+                let key = SharedString::from(command.key());
+                (&command.plugin, RowAction::PluginCommand(key, icon))
+            });
+        let row = |(plugin, action): (&PluginClient, RowAction)| {
+            let (RowAction::PluginPanel(key, _) | RowAction::PluginCommand(key, _)) = &action
+            else {
+                return None;
+            };
+            Some(ActionRow {
+                label: keymap::find(key)?.label(),
+                plugin: Some(plugin.name.clone().into()),
+                shortcut: shortcut_in(&*row_action(&action)?, KeyContext::default(), window),
+                action,
+            })
+        };
+        commands.chain(panels).filter_map(row).collect()
     }
 
     /// Lists the folder's files again in the background, unless a listing of it already runs.
@@ -353,7 +407,11 @@ fn shortcut_of(action: ActionId, window: &Window) -> Option<SharedString> {
         true => KeyContext::parse(EDITOR_CONTEXT).ok()?,
         false => KeyContext::default(),
     };
-    let binding = window.highest_precedence_binding_for_action_in_context(&*boxed, context)?;
+    shortcut_in(&*boxed, context, window)
+}
+
+fn shortcut_in(action: &dyn Action, context: KeyContext, window: &Window) -> Option<SharedString> {
+    let binding = window.highest_precedence_binding_for_action_in_context(action, context)?;
     // A binding may be a sequence (VS Code's Ctrl+K Ctrl+O).
     let strokes = binding.keystrokes().iter();
     let strokes: Vec<String> = strokes
@@ -372,6 +430,18 @@ fn is_editor_action(action: ActionId) -> bool {
             | ActionId::FoldBlock
             | ActionId::UnfoldBlock
     )
+}
+
+fn row_action(action: &RowAction) -> Option<Box<dyn Action>> {
+    match action {
+        RowAction::Ted(action) => boxed_action(*action),
+        RowAction::PluginPanel(panel, _) => Some(Box::new(actions::ShowPluginPanel {
+            panel: panel.clone(),
+        })),
+        RowAction::PluginCommand(command, _) => {
+            Some(Box::new(actions::RunPluginCommand::new(command.clone())))
+        }
+    }
 }
 
 /// The gpui action an [`ActionId`] dispatches.
@@ -527,9 +597,9 @@ fn render_palette(
         _ => false,
     };
     let file_paths: Vec<PathBuf> = files.into_iter().map(|row| row.path).collect();
-    let action_ids: Vec<ActionId> = ranked_actions
+    let row_actions: Vec<RowAction> = ranked_actions
         .iter()
-        .map(|(row, _, _)| row.action)
+        .map(|(row, _, _)| row.action.clone())
         .collect();
     let (files_section, groups) = match actions_first {
         true => (1, [action_group, file_group]),
@@ -544,9 +614,9 @@ fn render_palette(
         .on_confirm(move |index_path, window, cx| {
             let confirmed = match index_path.section == files_section {
                 true => file_paths.get(index_path.row).cloned().map(Confirmed::File),
-                false => action_ids
+                false => row_actions
                     .get(index_path.row)
-                    .copied()
+                    .cloned()
                     .map(Confirmed::Action),
             };
             let Some(confirmed) = confirmed else {
@@ -560,7 +630,7 @@ fn render_palette(
 
 enum Confirmed {
     File(PathBuf),
-    Action(ActionId),
+    Action(RowAction),
 }
 
 /// Opens a file, or runs an action as its key would, from where the focus was before.
@@ -577,13 +647,13 @@ fn run(
         }
         Confirmed::Action(action) => {
             // The editor actions only reach a focused editor.
-            if is_editor_action(action)
+            if matches!(action, RowAction::Ted(action) if is_editor_action(action))
                 && let Some(editor) = &editor
             {
                 let focus = editor.read(cx).focus_handle().clone();
                 focus.focus(window, cx);
             }
-            if let Some(boxed) = boxed_action(action) {
+            if let Some(boxed) = row_action(&action) {
                 // On the next turn, once the dialog is gone from the dispatch tree.
                 window.defer(cx, move |window, cx| window.dispatch_action(boxed, cx));
             }
@@ -648,8 +718,22 @@ fn render_file_row(row: &FileRow, palette: &Palette) -> AnyElement {
 /// shortcut at the right.
 fn render_action_row(row: &ActionRow, positions: &[usize], cx: &App) -> AnyElement {
     palette_row(
-        icon_leading(action_icon(row.action), cx),
-        highlighted(&row.label, positions, cx),
+        icon_leading(row.action.icon(), cx),
+        h_flex()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(highlighted(&row.label, positions, cx)),
+            )
+            .children(row.plugin.clone().map(|plugin| {
+                div()
+                    .flex_none()
+                    .text_size(px(12.0))
+                    .text_color(cx.palette().fg_subtle)
+                    .child(plugin)
+            })),
         row.shortcut.clone(),
         cx,
     )

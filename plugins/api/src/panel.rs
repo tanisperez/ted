@@ -133,6 +133,9 @@ pub struct Panel {
     /// Shown instead of anything else but the controls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub canvas: Option<Canvas>,
+    /// See [`Panel::every`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub every: Option<u64>,
     pub empty: Option<Empty>,
 }
 
@@ -228,6 +231,9 @@ pub enum Action {
         /// Anything the plugin needs to know what was clicked.
         value: String,
     },
+    /// Runs a command of the plugin, which gets the open file:
+    /// [`Plugin::command`](crate::Plugin::command).
+    Command { id: String, value: String },
 }
 
 /// A program and its arguments. It is not run by a shell.
@@ -284,6 +290,12 @@ impl Panel {
 
     pub fn table(&mut self, table: Table) {
         self.table = Some(table);
+    }
+
+    /// Asks for [`Plugin::tick`](crate::Plugin::tick) every so many seconds, 5 at least, while the
+    /// panel shows and the user is in ted.
+    pub fn every(&mut self, seconds: u64) {
+        self.every = Some(seconds);
     }
 
     pub fn canvas(&mut self, canvas: Canvas) {
@@ -416,6 +428,13 @@ impl Action {
 
     pub fn event(id: impl Into<String>, value: impl Into<String>) -> Self {
         Self::Event {
+            id: id.into(),
+            value: value.into(),
+        }
+    }
+
+    pub fn command(id: impl Into<String>, value: impl Into<String>) -> Self {
+        Self::Command {
             id: id.into(),
             value: value.into(),
         }

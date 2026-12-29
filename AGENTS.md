@@ -202,7 +202,9 @@ ted-app ──> ted-workspace ──> telaio-text
   link, copy, event) and ted does it (#243). Every message has the same answer (`client.rs`), and
   `views/plugin_session.rs` sends them in order, one session for each plugin and folder. What a
   panel can have (#240) is painted by `views/plugin_controls.rs`, `plugin_rows.rs` and
-  `plugin_drawing.rs`. The HTTP
+  `plugin_drawing.rs`. The commands (#244) are entries of the keymap, as the panels, and any answer can
+  have a notice, a panel to show or edits of the file of the last command, which are dropped if its
+  text has changed (`state/plugin_edits.rs`, #245). The HTTP
   requests (#242) are ted's too (`http.rs`), each on a thread of its own and only to the servers of
   the manifest.
 - `ted-tasks`: the programs ted runs for the plugins (#227): process groups on Unix and job objects

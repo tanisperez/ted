@@ -47,14 +47,16 @@ homepage = "https://ted.tanis.codes/plugins/npm"   # Optional
 [permissions]
 run = ["npm"]             # The programs it may run, by name
 read = ["package.json"]   # The files of the open folder it is given, by name
-http = ["https://example.com"]   # The servers its panels may ask
+http = ["https://example.com"]   # The servers it may ask
+editor = "read"           # Or "write". The open file, when one of its commands is used
 ```
 
 A key ted does not know is an error: it could be a permission the user would not be told about.
 `api` and `ted` are checked first, so a plugin for a later ted says which one it needs.
 
 A plugin never runs a program, reads a file nor opens a connection by itself. It says which program a
-row of its panel runs, and ted runs it. ted gives it the files, and makes its requests.
+row of its panel row of its panel runs, and ted runs it. ted gives it the files, makes its requests and writes in the
+open file.
 
 A server is `http://` or `https://`, its name and its port if it is not the usual one, with nothing
 after it. There are no wildcards. A plugin that reads files and has servers can send them what it
@@ -146,9 +148,28 @@ The icons: `book`, `bug`, `calendar`, `check`, `clock`, `cloud`, `code`, `copy`,
 `stop`, `tag`, `terminal`, `trash`, `upload`, `user` and `warning`, which has the color of the
 warnings.
 
+## Commands
+
+A command is something a plugin does when the user asks for it, each one in a `[[commands]]` table:
+
+```toml
+[[commands]]
+id = "insert"               # What the messages call it. No panel has the same one
+title = "Insert the number of an order"
+icon = "server"             # Optional
+keys = { default = "Ctrl+Alt+O", mac = "Cmd+Alt+O" }   # Optional
+menu = true                 # Optional
+```
+
+It is in the global search, with the name of the plugin, and in Settings, Keyboard, as the panels. It
+works with the panels hidden, and with a file open and no folder.
+
+`menu` is for the commands about the open file: they are also in the menu of the editor, and they
+only show with a file open. It needs `permissions.editor`.
+
 ## Messages
 
-A plugin with panels is told what happens, and what it answers is always the same: the content of
+A plugin with panels or commands is told what happens, and what it answers is always the same: the content of
 the panels that show now, and what it asks its servers. A message is one line of JSON. `type` says
 which one it is, and `panels` has the ids of the panels that show now, none if they are hidden.
 
@@ -157,6 +178,8 @@ which one it is, and `panels` has the ids of the panels that show now, none if t
 | `folder` | The first one, when something of the folder changes, and when the user looks again | The ones below |
 | `show` | A panel shows that was hidden | |
 | `event` | The user clicked on something with an `event` action, pressed a button or changed a control | `panel`, `id`, `value` and `values`, what every control of the panel has |
+| `command` | The user used a command | `id`, `value` and `file`. See "The open file" |
+| `tick` | The time a panel asked for has passed | `panel` |
 | `rows` | Rows of a long list are about to be seen | `panel`, `start` and `end`, which is not included |
 | `response` | A server answered, or it did not | See "Requests" |
 
@@ -168,7 +191,7 @@ The texts of the files follow the line of `folder`, one after another, with noth
 
 | Field | |
 | --- | --- |
-| `name` | The name of the open folder |
+| `name` | The name of the open folder. Empty with a file alone |
 | `language` | The language of ted, `en` or `es`. The plugin writes its texts in it |
 | `programs` | The programs of `permissions.run` that are installed |
 | `files` | The files with a name of `permissions.read`: the path from the folder, with `/`, and the bytes of its text. Without `node_modules` nor what the explorer hides. 500 at most, of 1 MB each and 16 MB together |
@@ -192,8 +215,8 @@ The answer, in JSON:
 }
 ```
 
-`empty` shows when there is nothing else under the controls, and with `retry` it has a button that looks at the folder and
-the programs again. A panel that is not in the answer stays as it was. A plugin answers `{}` to a
+`empty` shows when there is nothing else under the controls, and with `retry` it has a button that
+looks at the folder and the programs again. A panel that is not in the answer stays as it was. A plugin answers `{}` to a
 message it does not know.
 
 `action` is what a click on the row does:
@@ -205,8 +228,49 @@ message it does not know.
 | `link` | Opens the browser | `url`, with `http://` or `https://` |
 | `copy` | Copies a text | `text` |
 | `event` | Tells the plugin | `id` and `value` |
+| `command` | Runs a command of the plugin | `id` and `value` |
 
 A program without permission, or a path out of the open folder, makes the whole answer invalid.
+
+The answer of any message can also have:
+
+| Field | |
+| --- | --- |
+| `notice` | A line for the status bar: `text` and `kind`, which is `info`, `success` or `error`. There is one at a time. It goes after 5 seconds, or with a click. An error stays until the click or the next one |
+| `show` | The id of a panel of the plugin to show, with its first field ready to write |
+| `edits` | Changes of the open file. See below |
+
+A panel with `"every": 30` gets a `tick` every 30 seconds, 5 at least, to ask its server again. Only
+while it shows and the user is in the window of ted: when they come back late, it gets one at once.
+
+### The open file
+
+With `permissions.editor`, a `command` has the open file, and its text follows the line:
+
+```
+{"type":"command","panels":[],"id":"insert","value":"","file":{"path":"src/a.ts","language":"TypeScript","cursor":12,"selections":[[8,12]]}}
+```
+
+- `path` is from the open folder. Out of it, it is only the name of the file, and it is empty for one
+  that has not been saved yet.
+- `cursor` and `selections` are in bytes of the text. There is always one selection at least: an
+  empty one is a cursor.
+- `file` is `null` with no file open or without the permission.
+- A file over 16 MB is not sent: the user is told, and the command does not run.
+
+With `editor = "write"`, the answer can change the file:
+
+```json
+{"edits": [{"start": 8, "end": 12, "text": "A-1042"}]}
+```
+
+1. The places are the ones of the text the plugin got, in order and without overlaps.
+2. They are one step to undo. The text uses `\n`, and ted writes the line ending of the file.
+3. The answer can come later. For example, the command asks a server, and the answer to its response
+   has the `edits`.
+4. If the user has written in the file meanwhile, nothing changes, and the status bar says so. An
+   edit never goes to another place. After one answer with `edits`, the next one needs another
+   command.
 
 ### Rows
 

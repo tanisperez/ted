@@ -85,12 +85,23 @@ pub struct Permissions {
     pub read: Vec<String>,
     /// The servers it may send requests to, as in `https://example.com`.
     pub http: Vec<String>,
+    /// The file the user has open, when one of its commands is used.
+    pub editor: Option<EditorAccess>,
+}
+
+/// What a plugin may do with the text of the open file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EditorAccess {
+    Read,
+    /// And change it.
+    Write,
 }
 
 impl Permissions {
     /// Whether it asks for nothing.
     pub fn is_empty(&self) -> bool {
-        self.run.is_empty() && self.read.is_empty() && self.http.is_empty()
+        self.run.is_empty() && self.read.is_empty() && self.http.is_empty() && self.editor.is_none()
     }
 }
 
@@ -107,6 +118,7 @@ pub struct Manifest {
     pub permissions: Permissions,
     pub languages: Vec<LanguageManifest>,
     pub panels: Vec<PanelManifest>,
+    pub commands: Vec<CommandManifest>,
 }
 
 /// An icon of ted, for the panels and what is in them. The set is part of the API.
@@ -162,13 +174,29 @@ pub struct PanelManifest {
     pub title: String,
     pub icon: Icon,
     #[serde(default)]
-    pub keys: PanelKeys,
+    pub keys: SuggestedKeys,
 }
 
-/// The keys a plugin suggests for its panel, written as in `settings.toml` (`Alt+3`).
+/// Something a plugin does when the user asks for it: in the global search, with its keys or in the
+/// menu of the editor.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandManifest {
+    /// What the messages about it call it. No panel of the plugin has the same one.
+    pub id: String,
+    pub title: String,
+    pub icon: Option<Icon>,
+    #[serde(default)]
+    pub keys: SuggestedKeys,
+    /// It is for the open file: it is in the menu of the editor, and only shows with one.
+    #[serde(default)]
+    pub menu: bool,
+}
+
+/// The keys a plugin suggests for a panel or a command, written as in `settings.toml` (`Alt+3`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct PanelKeys {
+pub struct SuggestedKeys {
     /// On Linux and Windows.
     pub default: Option<String>,
     pub mac: Option<String>,
@@ -251,6 +279,8 @@ struct File {
     languages: Vec<LanguageTable>,
     #[serde(default)]
     panels: Vec<PanelManifest>,
+    #[serde(default)]
+    commands: Vec<CommandManifest>,
 }
 
 impl Manifest {
@@ -290,6 +320,8 @@ impl Manifest {
                 "has something that is not a server, as in \"https://example.com\"",
             ));
         }
+        let panels = check_panels(file.panels)?;
+        let commands = check_commands(file.commands, &panels, &file.permissions)?;
         Ok(Self {
             id: PluginId::new(&file.id).ok_or_else(|| {
                 field(
@@ -305,7 +337,8 @@ impl Manifest {
             homepage: file.homepage,
             permissions: file.permissions,
             languages: read_languages(file.languages)?,
-            panels: check_panels(file.panels)?,
+            panels,
+            commands,
         })
     }
 }
@@ -323,11 +356,44 @@ fn check_panels(panels: Vec<PanelManifest>) -> Result<Vec<PanelManifest>, Manife
             return Err(field("panels", "has the same one twice"));
         }
         check_text("panels.title", &panel.title, 40)?;
-        for keys in [&panel.keys.default, &panel.keys.mac].into_iter().flatten() {
-            check_text("panels.keys", keys, 40)?;
-        }
+        check_keys("panels.keys", &panel.keys)?;
     }
     Ok(panels)
+}
+
+fn check_keys(name: &'static str, keys: &SuggestedKeys) -> Result<(), ManifestError> {
+    for keys in [&keys.default, &keys.mac].into_iter().flatten() {
+        check_text(name, keys, 40)?;
+    }
+    Ok(())
+}
+
+/// Checks the commands of a plugin.
+fn check_commands(
+    commands: Vec<CommandManifest>,
+    panels: &[PanelManifest],
+    permissions: &Permissions,
+) -> Result<Vec<CommandManifest>, ManifestError> {
+    for (index, command) in commands.iter().enumerate() {
+        if PluginId::new(&command.id).is_none() {
+            return Err(field(
+                "commands.id",
+                "is not lowercase letters, digits and dashes",
+            ));
+        }
+        // Both are names of the keymap.
+        if commands[..index].iter().any(|other| other.id == command.id)
+            || panels.iter().any(|panel| panel.id == command.id)
+        {
+            return Err(field("commands", "has the id of another one or of a panel"));
+        }
+        check_text("commands.title", &command.title, 60)?;
+        check_keys("commands.keys", &command.keys)?;
+        if command.menu && permissions.editor.is_none() {
+            return Err(field("commands.menu", "needs `permissions.editor`"));
+        }
+    }
+    Ok(commands)
 }
 
 /// Checks the languages of a plugin.
@@ -562,7 +628,7 @@ analyze = true
                 id: "scripts".into(),
                 title: "npm".into(),
                 icon: Icon::Package,
-                keys: PanelKeys {
+                keys: SuggestedKeys {
                     default: Some("Alt+3".into()),
                     mac: Some("Ctrl+3".into()),
                 },

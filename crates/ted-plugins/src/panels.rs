@@ -9,7 +9,7 @@ use url::Url;
 
 use crate::client::PluginClient;
 use crate::manifest::is_invisible;
-use crate::{Canvas, Host, Icon, Installed, PanelManifest, Permissions};
+use crate::{Canvas, CommandManifest, Host, Icon, Installed, PanelManifest, Permissions};
 
 /// The most rows a panel shows.
 const MAX_ROWS: usize = 20_000;
@@ -35,16 +35,39 @@ pub fn panels(host: &Host, installed: &Installed) -> Vec<PluginPanel> {
     let Ok(manifest) = &installed.manifest else {
         return Vec::new();
     };
-    let plugin = PluginClient {
-        plugin: host.plugin(installed),
-        name: manifest.name.clone(),
-        permissions: manifest.permissions.clone(),
-    };
+    let plugin = PluginClient::new(host, installed, manifest);
     let panel = |panel: &PanelManifest| PluginPanel {
         plugin: plugin.clone(),
         manifest: panel.clone(),
     };
     manifest.panels.iter().map(panel).collect()
+}
+
+/// A command of an installed plugin. Cheap to clone.
+#[derive(Debug, Clone)]
+pub struct PluginCommand {
+    pub plugin: PluginClient,
+    pub manifest: CommandManifest,
+}
+
+/// The commands of `installed`. The plugin does not start until one of them is used.
+pub fn commands(host: &Host, installed: &Installed) -> Vec<PluginCommand> {
+    let Ok(manifest) = &installed.manifest else {
+        return Vec::new();
+    };
+    let plugin = PluginClient::new(host, installed, manifest);
+    let command = |command: &CommandManifest| PluginCommand {
+        plugin: plugin.clone(),
+        manifest: command.clone(),
+    };
+    manifest.commands.iter().map(command).collect()
+}
+
+impl PluginCommand {
+    /// What tells it from the commands and the panels of every plugin.
+    pub fn key(&self) -> String {
+        format!("{}/{}", self.plugin.id(), self.manifest.id)
+    }
 }
 
 impl PluginPanel {
@@ -69,6 +92,8 @@ pub struct PanelContent {
     pub total: Option<usize>,
     /// Shown instead of anything else but the controls.
     pub canvas: Option<Canvas>,
+    /// Every how many seconds the plugin wants to look again, while the panel shows.
+    pub every: Option<u64>,
     /// Shown when there is nothing else.
     pub empty: Option<Empty>,
 }
@@ -252,6 +277,12 @@ pub enum Action {
     },
     /// Tells the plugin.
     Event {
+        id: String,
+        #[serde(default)]
+        value: String,
+    },
+    /// Runs a command of the plugin.
+    Command {
         id: String,
         #[serde(default)]
         value: String,
@@ -501,7 +532,7 @@ impl Action {
                 url.len()
             }
             Action::Copy { text } => text.len(),
-            Action::Event { id, value } => id.len() + value.len(),
+            Action::Event { id, value } | Action::Command { id, value } => id.len() + value.len(),
         };
         match long > MAX_ACTION {
             true => Err("an action is too long".into()),

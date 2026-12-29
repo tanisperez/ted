@@ -14,6 +14,25 @@ pub struct ShowPluginPanel {
     pub panel: SharedString,
 }
 
+/// Runs a command of a plugin, with the open file if it may see it.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = ted, no_json)]
+pub struct RunPluginCommand {
+    /// The plugin and the command, as in `orders/find`.
+    pub command: SharedString,
+    /// Empty, or what the row of the plugin that runs it says.
+    pub value: SharedString,
+}
+
+impl RunPluginCommand {
+    pub fn new(command: impl Into<SharedString>) -> Self {
+        Self {
+            command: command.into(),
+            value: SharedString::default(),
+        }
+    }
+}
+
 actions!(
     ted,
     [

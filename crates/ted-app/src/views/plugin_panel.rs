@@ -4,7 +4,6 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -12,14 +11,15 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use ted_plugins::{Action, Empty, Icon as PluginIcon, PanelContent, PluginPanel};
+use ted_plugins::{Action, Empty, Icon as PluginIcon, PanelContent, PluginClient, PluginPanel};
 use telaio_ui::components::{EmptyState, IconButton, SecondaryButton, SectionLabel};
 
 use super::explorer::{HEADER_BUTTON_SIZE, HEADER_ICON_SIZE};
 use super::plugin_controls::Field;
-use super::plugin_session::PluginSession;
+use super::plugin_session::{PluginSession, SessionEvent};
 use super::root::{AppView, SidePanel};
 use super::tasks::{TaskKey, Tasks};
+use crate::actions::RunPluginCommand;
 use crate::theme::PaletteExt;
 use crate::theme::metrics::EXPLORER_HEADER_HEIGHT;
 
@@ -84,6 +84,8 @@ pub(crate) struct PluginPanelView {
     pub(super) fields: HashMap<String, Field>,
     /// The field being written, until the plugin is told.
     pub(super) typing: Option<(String, Task<()>)>,
+    /// A command has shown it: its first field takes the focus once it is there.
+    pub(super) wants_focus: bool,
     /// The number of the last event of this panel.
     pub(super) last_event: u64,
     /// The rows the user has opened or closed, by their key.
@@ -126,6 +128,7 @@ impl PluginPanelView {
             content: None,
             fields: HashMap::new(),
             typing: None,
+            wants_focus: false,
             last_event: 0,
             folds: HashMap::new(),
             visible: Vec::new(),
@@ -177,7 +180,9 @@ impl PluginPanelView {
                     .update(cx, |app, cx| app.toggle_task(key, window, cx));
             }
             Action::Open { path, line } => {
-                let path = self.session.read(cx).root().join(path);
+                let Some(path) = self.session.read(cx).root().map(|root| root.join(path)) else {
+                    return;
+                };
                 // A folder would open in place of this one.
                 if path.is_dir() {
                     return;
@@ -190,6 +195,15 @@ impl PluginPanelView {
             Action::Link { url } => cx.open_url(&url),
             Action::Copy { text } => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             Action::Event { id, value } => self.tell(id, value, cx),
+            Action::Command { id, value } => {
+                let command = RunPluginCommand {
+                    command: format!("{}/{id}", self.source.plugin.id()).into(),
+                    value: value.into(),
+                };
+                let _ = self
+                    .app
+                    .update(cx, |app, cx| app.run_plugin_command(&command, cx));
+            }
         }
     }
 
@@ -236,6 +250,7 @@ impl PluginPanelView {
 impl Render for PluginPanelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_controls(window, cx);
+        self.take_focus(window, cx);
         let palette = cx.palette();
         let stopped = self.session.read(cx).content(&self.source.manifest.id);
         let stopped = matches!(stopped, Some(Err(_)));
@@ -304,33 +319,64 @@ impl AppView {
             (true, SidePanel::Plugin(index)) => Some(index),
             _ => None,
         };
-        let root = self.open_folder().cloned();
         let app = cx.weak_entity();
         let tasks = self.tasks.clone();
-        let excludes = self.settings.explorer_exclude.clone();
-        for (index, slot) in self.plugin_panels.iter_mut().enumerate() {
-            if shown != Some(index) {
-                if let Some(session) = self.plugin_sessions.get(slot.source.plugin.id()) {
-                    session.update(cx, |session, _| session.hide(&slot.source.manifest.id));
+        for index in 0..self.plugin_panels.len() {
+            let source = self.plugin_panels[index].source.clone();
+            if shown != Some(index) || self.open_folder().is_none() {
+                if let Some(session) = self.plugin_sessions.get(source.plugin.id()) {
+                    session.update(cx, |session, cx| session.hide(&source.manifest.id, cx));
                 }
                 continue;
             }
-            let Some(root) = root.clone() else { continue };
-            let source = slot.source.clone();
-            let session = match self.plugin_sessions.entry(source.plugin.id().clone()) {
-                Entry::Occupied(entry) => entry.get().clone(),
-                Entry::Vacant(entry) => {
-                    let (plugin, excludes) = (source.plugin.clone(), excludes.clone());
-                    let session = cx.new(|_| PluginSession::new(plugin, root, excludes));
-                    entry.insert(session).clone()
-                }
-            };
+            let session = self.plugin_session(&source.plugin, cx);
             let panel = source.manifest.id.clone();
-            slot.view.get_or_insert_with(|| {
+            self.plugin_panels[index].view.get_or_insert_with(|| {
                 let (session, tasks, app) = (session.clone(), tasks.clone(), app.clone());
                 cx.new(|cx| PluginPanelView::new(source, session, tasks, app, cx))
             });
             session.update(cx, |session, cx| session.show(&panel, cx));
+        }
+    }
+
+    /// The talk with `plugin` in the open folder, or with the file alone.
+    pub(super) fn plugin_session(
+        &mut self,
+        plugin: &PluginClient,
+        cx: &mut Context<Self>,
+    ) -> Entity<PluginSession> {
+        if let Some(session) = self.plugin_sessions.get(plugin.id()) {
+            return session.clone();
+        }
+        let root = self.open_folder().cloned();
+        let excludes = self.settings.explorer_exclude.clone();
+        let (client, active) = (plugin.clone(), self.window_active);
+        let session = cx.new(|_| PluginSession::new(client, root, excludes, active));
+        let id = plugin.id().clone();
+        cx.subscribe(&session, move |view, _, event, cx| match event {
+            SessionEvent::Notice(notice) => view.show_notice(notice.clone(), cx),
+            SessionEvent::ShowPanel(panel) => view.show_plugin_panel(&format!("{id}/{panel}"), cx),
+        })
+        .detach();
+        self.plugin_sessions
+            .insert(plugin.id().clone(), session.clone());
+        session
+    }
+
+    /// Shows the panel named `key` for a command, and its first field takes the focus.
+    fn show_plugin_panel(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(index) = (self.plugin_panels.iter()).position(|slot| slot.source.key() == key)
+        else {
+            return;
+        };
+        if !self.explorer_visible || self.side_panel != SidePanel::Plugin(index) {
+            self.toggle_side_panel(SidePanel::Plugin(index), cx);
+        }
+        if let Some(view) = self.plugin_panel(index).cloned() {
+            view.update(cx, |view, cx| {
+                view.wants_focus = true;
+                cx.notify();
+            });
         }
     }
 

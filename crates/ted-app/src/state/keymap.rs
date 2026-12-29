@@ -123,14 +123,24 @@ pub struct Command {
     /// `None` for ted's.
     vscode: Option<&'static str>,
     eclipse: Option<&'static str>,
-    /// The title of the panel of a plugin that it shows. Its id is the one of the panel.
-    pub panel: Option<&'static str>,
+    /// What it is of a plugin. Its id is the one there.
+    pub plugin: Option<PluginTitle>,
+}
+
+/// What a command of a plugin does, with its title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginTitle {
+    /// Shows this panel.
+    Panel(&'static str),
+    /// The plugin does it.
+    Command(&'static str),
 }
 
 impl Command {
     pub fn label(&self) -> String {
-        match self.panel {
-            Some(title) => t!("keymap.show_panel", name = title).into_owned(),
+        match self.plugin {
+            Some(PluginTitle::Panel(title)) => t!("keymap.show_panel", name = title).into_owned(),
+            Some(PluginTitle::Command(title)) => title.into(),
             None => t!(format!("shortcuts.action.{}", self.id)).into_owned(),
         }
     }
@@ -180,7 +190,7 @@ const fn command(
         ted,
         vscode: None,
         eclipse: None,
-        panel: None,
+        plugin: None,
     }
 }
 
@@ -307,41 +317,48 @@ pub const COMMANDS: &[Command] = &[
     command("new_branch", "ted::NewBranch", Group::Git, Scope::Window, os("ctrl-alt-n", "cmd-alt-n")),
 ];
 
-/// The panels of the plugins, as commands. They are kept for the life of the process, once each.
+/// The panels and the commands of the plugins. They are kept for the life of the process, once each.
 static PLUGIN_COMMANDS: RwLock<Vec<&'static Command>> = RwLock::new(Vec::new());
 
-/// A panel of a plugin, to be a command.
-pub struct PanelCommand {
-    /// The plugin and the panel, with a `/`: no command of ted has one.
+/// A panel or a command of a plugin, to be in the keymap.
+pub struct PluginEntry {
+    /// The plugin and the panel or the command, with a `/`: no command of ted has one.
     pub id: String,
     pub plugin: String,
     pub title: String,
+    pub is_panel: bool,
     /// The keys it suggests on this system, written as in `settings.toml`.
     pub keys: Option<String>,
 }
 
-/// Makes `panels` the commands of the plugins, instead of the ones before.
-pub fn set_plugin_commands(panels: Vec<PanelCommand>) {
+/// Makes `entries` the commands of the plugins, instead of the ones before.
+pub fn set_plugin_commands(entries: Vec<PluginEntry>) {
     let mut commands = PLUGIN_COMMANDS
         .write()
         .unwrap_or_else(PoisonError::into_inner);
-    let new = panels.into_iter().map(|panel| {
-        let keys = panel.keys.as_deref().and_then(|keys| {
+    let new = entries.into_iter().map(|entry| {
+        let keys = entry.keys.as_deref().and_then(|keys| {
             let read = parse_text(keys);
             if read.is_none() {
-                log::warn!("{}: {keys:?} are not keys, ignored", panel.id);
+                log::warn!("{}: {keys:?} are not keys, ignored", entry.id);
             }
             read
         });
         let command = Command {
-            id: keep(&panel.id),
-            action: "ted::ShowPluginPanel",
-            group: Group::Plugin(keep(&panel.plugin)),
+            id: keep(&entry.id),
+            action: match entry.is_panel {
+                true => "ted::ShowPluginPanel",
+                false => "ted::RunPluginCommand",
+            },
+            group: Group::Plugin(keep(&entry.plugin)),
             scope: Scope::Window,
             ted: keep(&keys.unwrap_or_default()),
             vscode: None,
             eclipse: None,
-            panel: Some(keep(&panel.title)),
+            plugin: Some(match entry.is_panel {
+                true => PluginTitle::Panel(keep(&entry.title)),
+                false => PluginTitle::Command(keep(&entry.title)),
+            }),
         };
         match commands.iter().find(|known| ***known == command) {
             Some(known) => *known,
@@ -417,7 +434,7 @@ impl Keymap {
         // The keys shown go before the other ones: Ctrl+H replaces in ted and VS Code alone.
         for (plugins, shown) in [(false, true), (false, false), (true, true)] {
             for (command, keys) in &mut resolved {
-                if command.panel.is_some() != plugins
+                if command.plugin.is_some() != plugins
                     || self.custom.contains_key(command.id)
                     || (!shown && keys.is_empty())
                 {
@@ -913,10 +930,11 @@ mod tests {
     /// One test for all of it: the commands of the plugins are of the whole process.
     #[test]
     fn the_panels_of_the_plugins() {
-        let panel = |id: &str, keys: &str| PanelCommand {
+        let panel = |id: &str, keys: &str| PluginEntry {
             id: id.into(),
             plugin: "Tests".into(),
             title: "tests".into(),
+            is_panel: !id.ends_with("wrong"),
             keys: Some(keys.into()),
         };
         let (free, taken) = ("ctrl-alt-shift-f9", "alt-2");

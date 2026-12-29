@@ -14,8 +14,10 @@ use telaio_ui::components::{
 };
 
 use super::root::AppView;
-use crate::actions::ShowPluginPanel;
-use crate::state::keymap::{self, BaseKeymap, COMMANDS, Command, Group, Keymap, Owner, Stroke};
+use crate::actions::{RunPluginCommand, ShowPluginPanel};
+use crate::state::keymap::{
+    self, BaseKeymap, COMMANDS, Command, Group, Keymap, Owner, PluginTitle, Stroke,
+};
 use crate::state::settings::SettingsCategory;
 use crate::theme::Palette;
 
@@ -72,10 +74,11 @@ fn binding(
     context: Option<&str>,
     cx: &App,
 ) -> Result<KeyBinding, String> {
-    let action = match command.panel {
-        Some(_) => Box::new(ShowPluginPanel {
+    let action: Box<dyn Action> = match command.plugin {
+        Some(PluginTitle::Panel(_)) => Box::new(ShowPluginPanel {
             panel: command.id.into(),
         }),
+        Some(PluginTitle::Command(_)) => Box::new(RunPluginCommand::new(command.id)),
         None => cx
             .build_action(command.action, None)
             .map_err(|error| error.to_string())?,
@@ -370,7 +373,7 @@ fn command_row(
     let id = command.id;
     let base = current.base_key(command).unwrap_or_default();
     // The keys a plugin suggests may be taken: it did not lose them, it never had them.
-    let suggested = (command.panel.is_some() && keys.is_empty() && !base.is_empty())
+    let suggested = (command.plugin.is_some() && keys.is_empty() && !base.is_empty())
         .then(|| match current.custom.contains_key(id) {
             true => None,
             false => current.owner(id, &base),

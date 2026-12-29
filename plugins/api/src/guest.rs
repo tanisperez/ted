@@ -4,7 +4,11 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Event, File, Folder, Item, Panel, Plugin, Request, RequestError, Response, Ted};
+use crate::context::Asked;
+use crate::{
+    Event, File, Folder, Item, Notice, OpenFile, Panel, Plugin, Request, RequestError, Response,
+    Ted,
+};
 
 /// The plugin with its message and its answer, which stay in memory until the next message.
 #[derive(Default)]
@@ -38,6 +42,14 @@ enum Header {
         #[serde(default)]
         values: BTreeMap<String, String>,
     },
+    Command {
+        id: String,
+        value: String,
+        file: Option<FileLine>,
+    },
+    Tick {
+        panel: String,
+    },
     Rows {
         panel: String,
         start: usize,
@@ -51,6 +63,15 @@ enum Header {
         headers: Vec<(String, String)>,
         error: Option<RequestError>,
     },
+}
+
+/// The open file. Its text follows the line.
+#[derive(Deserialize)]
+struct FileLine {
+    path: String,
+    language: String,
+    cursor: usize,
+    selections: Vec<(usize, usize)>,
 }
 
 /// The panels ted shows now, in any message.
@@ -69,6 +90,38 @@ struct Answer<'a> {
     rows: Option<Vec<Item>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     requests: Vec<Request>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    edits: Vec<Edit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notice: Option<Notice>,
+    /// A panel to show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Edit {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
+impl<'a> Answer<'a> {
+    fn new(panels: BTreeMap<&'a str, Panel>, rows: Option<Vec<Item>>, asked: Asked) -> Self {
+        let edits = asked.edits.into_iter().map(|(range, text)| Edit {
+            start: range.start,
+            end: range.end,
+            text,
+        });
+        Self {
+            panels,
+            rows,
+            requests: asked.requests,
+            edits: edits.collect(),
+            notice: asked.notice,
+            show: asked.show,
+        }
+    }
 }
 
 impl<P: Plugin> Guest<P> {
@@ -132,13 +185,25 @@ impl<P: Plugin> Guest<P> {
                 };
                 plugin.event(&event, ted);
             }
+            Header::Command { id, value, file } => {
+                ted.set_file(file.map(|file| {
+                    OpenFile {
+                        path: file.path,
+                        language: file.language,
+                        text: body.to_string(),
+                        cursor: file.cursor,
+                        selections: (file.selections.into_iter())
+                            .map(|(start, end)| start..end)
+                            .collect(),
+                    }
+                }));
+                plugin.command(&id, &value, ted);
+            }
+            Header::Tick { panel } => plugin.tick(&panel, ted),
             // The panels stay as they are, or asking for rows would never end.
             Header::Rows { panel, start, end } => {
-                let answer = Answer {
-                    panels: BTreeMap::new(),
-                    rows: Some(plugin.rows(&panel, start..end.max(start), ted)),
-                    requests: ted.take_requests(),
-                };
+                let rows = plugin.rows(&panel, start..end.max(start), ted);
+                let answer = Answer::new(BTreeMap::new(), Some(rows), ted.take_asked());
                 let _ = serde_json::to_writer(&mut self.answer, &answer);
                 return &self.answer;
             }
@@ -163,11 +228,7 @@ impl<P: Plugin> Guest<P> {
         let panels = (shown.iter())
             .map(|panel| (panel.as_str(), plugin.panel(panel, ted)))
             .collect();
-        let answer = Answer {
-            panels,
-            rows: None,
-            requests: ted.take_requests(),
-        };
+        let answer = Answer::new(panels, None, ted.take_asked());
         // Writing to memory does not fail.
         let _ = serde_json::to_writer(&mut self.answer, &answer);
         &self.answer
@@ -421,6 +482,64 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&crate::Control::from(choice)).unwrap_or_default(),
             r#"{"type":"choice","id":"state","label":"","options":[["all","All"]],"value":"all"}"#
+        );
+    }
+
+    /// Quotes what is selected, and shows its panel for anything else.
+    #[derive(Default)]
+    struct Quote;
+
+    impl Plugin for Quote {
+        fn command(&mut self, id: &str, _: &str, ted: &mut Ted) {
+            match (id, ted.file()) {
+                ("quote", Some(file)) => {
+                    for range in &file.selections {
+                        ted.replace(range.end..range.end, "'");
+                        ted.replace(range.start..range.start, "'");
+                    }
+                    ted.notice(Notice::success(format!(
+                        "{} {}",
+                        file.path,
+                        file.selected()
+                    )));
+                }
+                _ => ted.show_panel("p"),
+            }
+        }
+
+        fn panel(&mut self, _: &str, _: &mut Ted) -> Panel {
+            let mut panel = Panel::default();
+            panel.every(30);
+            panel
+        }
+
+        fn tick(&mut self, panel: &str, ted: &mut Ted) {
+            ted.notice(Notice::error(panel));
+        }
+    }
+
+    #[test]
+    fn commands_edits_and_notices() {
+        let mut guest = Guest::<Quote>::default();
+        let command = concat!(
+            r#"{"type":"command","panels":[],"id":"quote","value":"","file":"#,
+            r#"{"path":"a","language":"Text","cursor":3,"selections":[[0,3],[4,6]]}}"#,
+            "\nñu ab"
+        );
+        assert_eq!(
+            answer(&mut guest, command),
+            concat!(
+                r#"{"panels":{},"edits":[{"start":0,"end":0,"text":"'"},{"start":3,"end":3,"text":"'"},"#,
+                r#"{"start":4,"end":4,"text":"'"},{"start":6,"end":6,"text":"'"}],"#,
+                r#""notice":{"text":"a ñu","kind":"success"}}"#
+            )
+        );
+        let command = r#"{"type":"command","panels":[],"id":"find","value":"","file":null}"#;
+        assert_eq!(answer(&mut guest, command), r#"{"panels":{},"show":"p"}"#);
+        let tick = r#"{"type":"tick","panels":["p"],"panel":"p"}"#;
+        assert_eq!(
+            answer(&mut guest, tick),
+            r#"{"panels":{"p":{"rows":[],"every":30,"empty":null}},"notice":{"text":"p","kind":"error"}}"#
         );
     }
 

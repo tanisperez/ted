@@ -79,6 +79,7 @@ mod analysis;
 mod canvas;
 mod context;
 mod control;
+mod editor;
 #[doc(hidden)]
 pub mod guest;
 mod http;
@@ -89,6 +90,7 @@ pub use analysis::{Analysis, Color, Link};
 pub use canvas::{Align, Canvas, Circle, Line, Paint, Rect, Shape};
 pub use context::Ted;
 pub use control::{Button, Check, Choice, Control, Text};
+pub use editor::{Notice, NoticeKind, OpenFile};
 pub use http::{Method, Request, RequestError, Response};
 pub use panel::{
     Action, Badge, Empty, Event, File, Folder, Icon, Item, Panel, Row, RowButton, Run, Tone,
@@ -132,6 +134,17 @@ pub trait Plugin: Default {
     /// The user clicked on something with [`Action::Event`], pressed a button or changed a control.
     fn event(&mut self, event: &Event, ted: &mut Ted) {
         let _ = (event, ted);
+    }
+
+    /// The user used the command with the id `id` of the manifest. `value` is empty, or the one of
+    /// the [`Action::Command`] that has run it. [`Ted::file`] has the open file from now on.
+    fn command(&mut self, id: &str, value: &str, ted: &mut Ted) {
+        let _ = (id, value, ted);
+    }
+
+    /// The time that `panel` asked for with [`Panel::every`] has passed.
+    fn tick(&mut self, panel: &str, ted: &mut Ted) {
+        let _ = (panel, ted);
     }
 
     /// The response of the request `id`, or why there is none.

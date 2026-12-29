@@ -10,7 +10,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::host::LazyPlugin;
-use crate::{Item, PanelContent, Permissions, PluginId, Request, RequestError, Response, Stopped};
+use crate::panels::clean;
+use crate::{
+    EditorAccess, Host, Installed, Item, Manifest, PanelContent, Permissions, PluginId, Request,
+    RequestError, Response, Stopped,
+};
 
 /// An installed plugin that ted talks to. Cheap to clone. It starts with its first message.
 #[derive(Debug, Clone)]
@@ -48,6 +52,14 @@ pub enum Message {
         /// What every control of the panel has.
         values: BTreeMap<String, String>,
     },
+    /// The user ran a command. Without the permission or an open file, there is no `file`.
+    Command {
+        id: String,
+        value: String,
+        file: Option<Box<ActiveFile>>,
+    },
+    /// The time `panel` asked for has passed.
+    Tick { panel: String },
     /// Some rows of the long list of `panel` are about to be seen.
     Rows { panel: String, range: Range<usize> },
     /// The response of the request `id`.
@@ -55,6 +67,47 @@ pub enum Message {
         id: String,
         response: Result<Response, RequestError>,
     },
+}
+
+/// The file the user has open, for a command.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ActiveFile {
+    /// From the open folder, with `/`. Only its name when it is not there, and empty without one.
+    pub path: String,
+    /// The name of its language.
+    pub language: String,
+    /// In bytes, as the selections.
+    pub cursor: usize,
+    /// In order. An empty one is a cursor.
+    pub selections: Vec<Range<usize>>,
+    pub text: String,
+}
+
+/// A change of the text of the file of the last command.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TextEdit {
+    /// In bytes of the text the plugin was given.
+    pub start: usize,
+    pub end: usize,
+    #[serde(default)]
+    pub text: String,
+}
+
+/// Something the user is told in the status bar.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Notice {
+    pub text: String,
+    #[serde(default)]
+    pub kind: NoticeKind,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NoticeKind {
+    #[default]
+    Info,
+    Success,
+    Error,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -66,6 +119,11 @@ pub struct Answer {
     pub rows: Vec<Item>,
     /// What it asks its servers. The response of each one is another message.
     pub requests: Vec<Request>,
+    /// Changes of the file of the last command, in order and apart.
+    pub edits: Vec<TextEdit>,
+    pub notice: Option<Notice>,
+    /// The id of a panel of the plugin to show.
+    pub show: Option<String>,
 }
 
 /// Why there is no answer.
@@ -107,6 +165,15 @@ enum Fields<'a> {
         value: &'a str,
         values: &'a BTreeMap<String, String>,
     },
+    Command {
+        id: &'a str,
+        value: &'a str,
+        /// Its text follows the line.
+        file: Option<FileLine<'a>>,
+    },
+    Tick {
+        panel: &'a str,
+    },
     Rows {
         panel: &'a str,
         start: usize,
@@ -124,7 +191,23 @@ enum Fields<'a> {
     },
 }
 
+#[derive(Serialize)]
+struct FileLine<'a> {
+    path: &'a str,
+    language: &'a str,
+    cursor: usize,
+    selections: Vec<(usize, usize)>,
+}
+
 impl PluginClient {
+    pub(crate) fn new(host: &Host, installed: &Installed, manifest: &Manifest) -> Self {
+        Self {
+            plugin: host.plugin(installed),
+            name: manifest.name.clone(),
+            permissions: manifest.permissions.clone(),
+        }
+    }
+
     pub fn id(&self) -> &PluginId {
         &self.plugin.id
     }
@@ -162,6 +245,23 @@ impl PluginClient {
         for item in &mut answer.rows {
             item.check(&self.permissions).map_err(PluginError::Answer)?;
         }
+        if !answer.edits.is_empty() {
+            if self.permissions.editor != Some(EditorAccess::Write) {
+                let problem = "it writes in the open file without the permission";
+                return Err(PluginError::Answer(problem.into()));
+            }
+            let mut last = 0;
+            for edit in &answer.edits {
+                if edit.start < last || edit.end < edit.start {
+                    let problem = "its changes of the file are not in order";
+                    return Err(PluginError::Answer(problem.into()));
+                }
+                last = edit.end;
+            }
+        }
+        if let Some(notice) = &mut answer.notice {
+            clean(&mut notice.text);
+        }
         for request in &answer.requests {
             (request.check(&self.permissions.http)).map_err(PluginError::Answer)?;
         }
@@ -198,6 +298,22 @@ fn write(message: &Message, panels: &[String]) -> Result<Vec<u8>, PluginError> {
                 values,
             },
         ),
+        Message::Command { id, value, file } => (
+            "command",
+            Fields::Command {
+                id,
+                value,
+                file: file.as_ref().map(|file| FileLine {
+                    path: &file.path,
+                    language: &file.language,
+                    cursor: file.cursor,
+                    selections: (file.selections.iter())
+                        .map(|range| (range.start, range.end))
+                        .collect(),
+                }),
+            },
+        ),
+        Message::Tick { panel } => ("tick", Fields::Tick { panel }),
         Message::Rows { panel, range } => (
             "rows",
             Fields::Rows {
@@ -232,6 +348,9 @@ fn write(message: &Message, panels: &[String]) -> Result<Vec<u8>, PluginError> {
                 bytes.extend_from_slice(text.as_bytes());
             }
         }
+        Message::Command {
+            file: Some(file), ..
+        } => bytes.extend_from_slice(file.text.as_bytes()),
         Message::Response {
             response: Ok(response),
             ..
@@ -249,7 +368,7 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
-    use crate::{Host, Installed, ManifestError};
+    use crate::ManifestError;
 
     fn text(message: &Message) -> String {
         String::from_utf8(write(message, &["orders".into()]).unwrap()).unwrap()
@@ -296,6 +415,30 @@ mod tests {
             text(&rows).trim_end(),
             r#"{"type":"rows","panels":["orders"],"panel":"orders","start":3,"end":5}"#
         );
+        let command = |file| Message::Command {
+            id: "find".into(),
+            value: String::new(),
+            file,
+        };
+        assert_eq!(
+            text(&command(None)).trim_end(),
+            r#"{"type":"command","panels":["orders"],"id":"find","value":"","file":null}"#
+        );
+        let file = ActiveFile {
+            path: "a.txt".into(),
+            language: "Text".into(),
+            cursor: 2,
+            selections: vec![0..2, 3..3],
+            text: "ab\nc".into(),
+        };
+        assert_eq!(
+            text(&command(Some(Box::new(file)))),
+            concat!(
+                r#"{"type":"command","panels":["orders"],"id":"find","value":"","file":"#,
+                r#"{"path":"a.txt","language":"Text","cursor":2,"selections":[[0,2],[3,3]]}}"#,
+                "\nab\nc"
+            )
+        );
         let response = |response| Message::Response {
             id: "list".into(),
             response,
@@ -326,7 +469,7 @@ mod tests {
             dir: PathBuf::from("/nowhere"),
             manifest: Err(ManifestError::Api(0)),
         };
-        let client = PluginClient {
+        let mut client = PluginClient {
             plugin: Host::new(Path::new("/nowhere")).plugin(&installed),
             name: "Orders".into(),
             permissions: Permissions {
@@ -348,5 +491,19 @@ mod tests {
         };
         assert!(run(r#"{"type":"event","id":"a"}"#).is_ok());
         assert!(run(r#"{"type":"run","program":"sh"}"#).is_err());
+
+        let edits = r#"{"edits":[{"start":0,"end":2,"text":"x"},{"start":2,"end":2}]}"#;
+        client.permissions.editor = Some(EditorAccess::Read);
+        assert!(client.read(edits.as_bytes()).is_err());
+        client.permissions.editor = Some(EditorAccess::Write);
+        assert_eq!(client.read(edits.as_bytes()).unwrap().edits.len(), 2);
+        let mixed = br#"{"edits":[{"start":3,"end":4},{"start":0,"end":1}]}"#;
+        assert!(client.read(mixed).is_err());
+        let notice = client.read(br#"{"notice":{"text":"a\u202eb","kind":"error"}}"#);
+        let notice = notice.unwrap().notice.unwrap();
+        assert_eq!(
+            (notice.text.as_str(), notice.kind),
+            ("a b", NoticeKind::Error)
+        );
     }
 }

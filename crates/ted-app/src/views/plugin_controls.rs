@@ -125,6 +125,24 @@ impl PluginPanelView {
         }
     }
 
+    /// Gives the focus to the first field, or to the rows, when a command asked for it.
+    pub(super) fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(content) = self.content.clone().filter(|_| self.wants_focus) else {
+            return;
+        };
+        self.wants_focus = false;
+        let mut fields = (content.controls.iter().flatten())
+            .filter_map(|control| self.fields.get(given_value(control)?.0));
+        let focus = fields.find_map(|field| match &field.input {
+            Editing::Line(input, _) => Some(input.focus_handle(cx)),
+            Editing::Lines(input, _) => Some(input.focus_handle(cx)),
+            Editing::None => None,
+        });
+        focus
+            .unwrap_or_else(|| self.focus_handle.clone())
+            .focus(window, cx);
+    }
+
     fn new_input(
         &self,
         id: &str,

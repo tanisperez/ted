@@ -12,3 +12,9 @@ _version: 2
 "plugins.panel.more":
   en: "More actions"
   es: "Más acciones"
+"plugins.notice.too_big":
+  en: "The file is too big for %{name}"
+  es: "El archivo es demasiado grande para %{name}"
+"plugins.notice.not_written":
+  en: "%{name} has not written anything: the file has changed or is read only"
+  es: "%{name} no ha escrito nada: el archivo ha cambiado o es de solo lectura"
