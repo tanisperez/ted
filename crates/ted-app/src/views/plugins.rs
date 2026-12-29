@@ -2,6 +2,7 @@
 //! until something of it is used.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -15,6 +16,7 @@ use ted_plugins::{
     panels,
 };
 
+use super::plugin_install::put;
 use super::plugin_panel::{PanelSlot, plugin_icon};
 use super::root::{AppView, SidePanel};
 use crate::actions::RunPluginCommand;
@@ -57,6 +59,8 @@ pub(crate) struct Plugins {
     loaded: HashMap<PluginId, Loaded>,
     /// What the keyring said, `None` until it does.
     secrets: HashMap<PluginId, Option<Secrets>>,
+    /// While one is installed from a file.
+    pub installing: bool,
     /// The options open in Settings.
     pub options: Option<super::plugins_page::OptionsPage>,
 }
@@ -73,7 +77,16 @@ pub(crate) struct Secrets {
     pub keyring: bool,
 }
 
+/// The folder of the installed plugins.
+pub(super) fn plugins_dir() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join(PLUGINS_DIR))
+}
+
 impl Plugins {
+    pub fn host(&self) -> Option<Host> {
+        self.host.clone()
+    }
+
     pub fn find(&self, id: &PluginId) -> Option<&Installed> {
         self.installed.iter().find(|plugin| plugin.id == *id)
     }
@@ -108,7 +121,7 @@ impl AppView {
     /// Reads the manifests of the installed plugins in the background, and adds what the ones on
     /// have. The files open by then take their languages.
     pub(crate) fn load_plugins(&mut self, cx: &mut Context<Self>) {
-        let Some(dir) = config_dir().map(|dir| dir.join(PLUGINS_DIR)) else {
+        let Some(dir) = plugins_dir() else {
             return;
         };
         self.plugins.host = Some(Host::new(&dir));
@@ -131,6 +144,27 @@ impl AppView {
     /// Adds what the plugins that are on have, and takes away what the others had. The ones that
     /// stay go on as they were. Also when the language of ted changes.
     pub(super) fn apply_plugins(&mut self, cx: &mut Context<Self>) {
+        self.apply_plugins_with(None, cx);
+    }
+
+    /// Adds a plugin that has just been installed. Another version of it ends, and the new one has
+    /// its settings.
+    pub(super) fn plugin_installed(&mut self, plugin: Installed, cx: &mut Context<Self>) {
+        let id = plugin.id.clone();
+        // The new one may have other secrets. Without a keyring they are only here.
+        if self
+            .plugins
+            .secrets(&id)
+            .is_none_or(|secrets| secrets.keyring)
+        {
+            self.plugins.secrets.remove(&id);
+        }
+        put(&mut self.plugins.read, plugin);
+        self.apply_plugins_with(Some(&id), cx);
+    }
+
+    /// [`Self::apply_plugins`], starting `replaced` again, whose files have changed.
+    fn apply_plugins_with(&mut self, replaced: Option<&PluginId>, cx: &mut Context<Self>) {
         let Some(host) = self.plugins.host.clone() else {
             return;
         };
@@ -147,7 +181,7 @@ impl AppView {
             .cloned()
             .collect();
         let gone: Vec<_> = (self.plugins.loaded.keys())
-            .filter(|id| !on.iter().any(|plugin| plugin.id == **id))
+            .filter(|id| replaced == Some(*id) || !on.iter().any(|plugin| plugin.id == **id))
             .cloned()
             .collect();
         let mut languages_changed = false;
@@ -186,6 +220,9 @@ impl AppView {
     /// Gives whether it had languages.
     fn unload_plugin(&mut self, id: &PluginId) -> bool {
         self.plugin_sessions.remove(id);
+        if let Some(host) = &self.plugins.host {
+            host.forget(id);
+        }
         for slot in &mut self.plugin_panels {
             if slot.source.plugin.id() == id {
                 slot.view = None;
@@ -218,7 +255,7 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(dir) = config_dir().map(|dir| dir.join(PLUGINS_DIR)) else {
+        let Some(dir) = plugins_dir() else {
             return;
         };
         for option in self.plugins.secret_ids(id) {

@@ -25,8 +25,50 @@ _version: 2
   en: "Included in ted"
   es: "Incluidos en ted"
 "plugins.page.none":
-  en: "None yet."
-  es: "Ninguno todavía."
+  en: "None yet. Install one from a file."
+  es: "Ninguno todavía. Instala uno desde un archivo."
+"plugins.page.install":
+  en: "Install from file…"
+  es: "Instalar desde archivo…"
+"plugins.install.title":
+  en: "Install %{name}?"
+  es: "¿Instalar %{name}?"
+"plugins.install.again":
+  en: "Install %{name} %{version} again?"
+  es: "¿Volver a instalar %{name} %{version}?"
+"plugins.install.replace":
+  en: "Replace %{name} %{before} with %{version}?"
+  es: "¿Cambiar %{name} %{before} por la %{version}?"
+"plugins.install.accept":
+  en: "Install"
+  es: "Instalar"
+"plugins.install.keep":
+  en: "Keep %{version}"
+  es: "Seguir con la %{version}"
+"plugins.install.change":
+  en: "Replace"
+  es: "Cambiar"
+"plugins.install.local":
+  en: "It does not come from the catalog. Install it only if you trust who gave it to you."
+  es: "No viene del catálogo. Instálalo solo si confías en quien te lo ha dado."
+"plugins.install.failed":
+  en: "%{name} cannot be installed"
+  es: "No se puede instalar %{name}"
+"plugins.install.unreadable":
+  en: "The file cannot be read."
+  es: "No se puede leer el archivo."
+"plugins.install.not_plugin":
+  en: "It is not a ted plugin."
+  es: "No es un plugin de ted."
+"plugins.install.too_big":
+  en: "It takes more than ted accepts."
+  es: "Ocupa más de lo que ted acepta."
+"plugins.install.module":
+  en: "Its code does not work in ted. Nothing has changed."
+  es: "Su código no funciona en ted. No ha cambiado nada."
+"plugins.install.files":
+  en: "Its files cannot be written. Nothing has changed."
+  es: "No se pueden escribir sus archivos. No ha cambiado nada."
 "plugins.page.footer":
   en: "A plugin that is off loads nothing."
   es: "Un plugin apagado no carga nada."
@@ -69,6 +111,36 @@ _version: 2
 "plugins.permission.editor_write":
   en: "Reads and changes the open file"
   es: "Lee y cambia el archivo abierto"
+"plugins.permission.run_text":
+  en: "Nothing else, and only in folders you trust."
+  es: "Nada más, y solo en carpetas de confianza."
+"plugins.permission.read_text":
+  en: "Those of the open folder."
+  es: "Los de la carpeta abierta."
+"plugins.permission.http_text":
+  en: "Only to that address."
+  es: "Solo a esa dirección."
+"plugins.permission.http_texts":
+  en: "Only to those addresses."
+  es: "Solo a esas direcciones."
+"plugins.permission.editor_text":
+  en: "Only when you use one of its commands."
+  es: "Solo cuando usas uno de sus comandos."
+"plugins.permission.languages":
+  en: "Reads the open %{names} files"
+  es: "Lee los archivos %{names} abiertos"
+"plugins.permission.languages_text":
+  en: "For their colors and their suggestions."
+  es: "Para sus colores y sus sugerencias."
+"plugins.permission.none_title":
+  en: "It asks for no permissions"
+  es: "No pide permisos"
+"plugins.permission.none_text":
+  en: "It does not see your files nor connect to anything."
+  es: "No ve tus archivos ni se conecta a nada."
+"plugins.permission.none_languages":
+  en: "It is only given the text of the open %{names} files."
+  es: "Solo recibe el texto de los archivos %{names} abiertos."
 "plugins.permission.none":
   en: "No permissions"
   es: "Sin permisos"

@@ -56,6 +56,13 @@ impl Host {
             .get_or_init(|| Runtime::new(&self.shared.cache))
     }
 
+    /// Lets go of the plugin `id`, whose files change: the next use of it starts another one, also
+    /// if something still has this one.
+    pub fn forget(&self, id: &PluginId) {
+        let plugins = &self.shared.plugins;
+        (plugins.lock().unwrap_or_else(PoisonError::into_inner)).remove(id);
+    }
+
     /// The plugin `installed`, not started yet. Everything that uses it shares this value, and
     /// the plugin ends when the last one is dropped.
     pub(crate) fn plugin(&self, installed: &Installed) -> Arc<LazyPlugin> {
@@ -153,5 +160,26 @@ impl LazyPlugin {
     /// Forgets the one running, or stopped: the next message starts it again.
     pub fn restart(&self) {
         *self.plugin.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::ManifestError;
+
+    #[test]
+    fn a_plugin_is_shared_until_its_files_change() {
+        let host = Host::new(Path::new("/nowhere"));
+        let installed = Installed {
+            id: PluginId::new("demo").unwrap(),
+            dir: "/nowhere/demo".into(),
+            manifest: Err(ManifestError::Unreadable(String::new())),
+        };
+        let first = host.plugin(&installed);
+        assert!(Arc::ptr_eq(&first, &host.plugin(&installed)));
+        host.forget(&installed.id);
+        assert!(!Arc::ptr_eq(&first, &host.plugin(&installed)));
     }
 }

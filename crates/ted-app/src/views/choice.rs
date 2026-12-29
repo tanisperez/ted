@@ -11,16 +11,16 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{WindowExt as _, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use telaio_ui::components::{
-    DangerButton, ModalPlacement, PrimaryButton, SecondaryButton, framed_dialog, modal_body,
-    modal_footer, modal_header, modal_header_with_icon,
+    DangerButton, InlineMessage, InlineMessageKind, ModalPlacement, PrimaryButton, SecondaryButton,
+    framed_dialog, modal_body, modal_footer, modal_header, modal_header_with_icon,
 };
 
-use crate::theme::PaletteExt;
 use crate::theme::metrics::MODAL_WIDTH_DEFAULT;
+use crate::theme::{Palette, PaletteExt};
 use telaio_ui::metrics::RADIUS_MD;
 
 /// How an answer's button looks.
@@ -49,7 +49,16 @@ impl Choice {
     }
 }
 
-/// A question with more than its texts.
+/// A line of a question about something it lets happen.
+#[derive(Clone)]
+pub struct Detail {
+    pub icon: IconName,
+    pub title: SharedString,
+    pub text: SharedString,
+}
+
+/// A question with more than its texts. What is empty does not show.
+#[derive(Default)]
 pub struct Question {
     pub title: SharedString,
     /// Before the title, in the warning color.
@@ -57,6 +66,9 @@ pub struct Question {
     pub text: SharedString,
     /// The part of the text that stands out.
     pub strong: SharedString,
+    pub details: Vec<Detail>,
+    /// Under the rest, in a box.
+    pub warning: SharedString,
 }
 
 /// Opens the question. The receiver gets the index of the answer picked, in `choices`' order;
@@ -71,9 +83,8 @@ pub fn ask(
 ) -> async_channel::Receiver<usize> {
     let question = Question {
         title: title.into(),
-        icon: None,
         text: text.into(),
-        strong: SharedString::default(),
+        ..Question::default()
     };
     ask_question(window, cx, question, choices)
 }
@@ -91,6 +102,8 @@ pub fn ask_question(
         icon,
         text,
         strong,
+        details,
+        warning,
     } = question;
     let strong = (!strong.is_empty())
         .then(|| text.find(strong.as_ref()))
@@ -123,7 +136,7 @@ pub fn ask_question(
             choices.clone(),
             sender.clone(),
         );
-        let strong = strong.clone();
+        let (strong, details, warning) = (strong.clone(), details.clone(), warning.clone());
         framed_dialog(
             dialog,
             MODAL_WIDTH_DEFAULT,
@@ -184,18 +197,28 @@ pub fn ask_question(
                         }
                         None => modal_header(title.clone(), cx),
                     })
-                    .child(modal_body().child(div().text_color(palette.fg_muted).child(
-                        StyledText::new(text.clone()).with_highlights(strong.clone().map(
-                            |range| {
-                                let style = HighlightStyle {
-                                    color: Some(palette.fg),
-                                    font_weight: Some(FontWeight::SEMIBOLD),
-                                    ..HighlightStyle::default()
-                                };
-                                (range, style)
-                            },
-                        )),
-                    )))
+                    .child(
+                        modal_body()
+                            .when(!text.is_empty(), |body| {
+                                let strong = strong.clone().map(|range| {
+                                    let style = HighlightStyle {
+                                        color: Some(palette.fg),
+                                        font_weight: Some(FontWeight::SEMIBOLD),
+                                        ..HighlightStyle::default()
+                                    };
+                                    (range, style)
+                                });
+                                let text = StyledText::new(text.clone()).with_highlights(strong);
+                                body.child(div().text_color(palette.fg_muted).child(text))
+                            })
+                            .children(details.iter().map(|detail| detail_row(detail, &palette)))
+                            .when(!warning.is_empty(), |body| {
+                                body.child(InlineMessage::new(
+                                    InlineMessageKind::Warning,
+                                    warning.clone(),
+                                ))
+                            }),
+                    )
                     .child(modal_footer(cx).children(buttons))
                     .into_any_element()
             },
@@ -204,6 +227,43 @@ pub fn ask_question(
     // After the dialog has taken the focus, so the arrows reach its content.
     window.defer(cx, move |window, cx| keys.focus(window, cx));
     receiver
+}
+
+fn detail_row(detail: &Detail, palette: &Palette) -> Div {
+    h_flex()
+        .items_start()
+        .gap(px(10.0))
+        .child(
+            div()
+                .flex_none()
+                .size(px(26.0))
+                .rounded(px(7.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(palette.raised)
+                .border_1()
+                .border_color(palette.border)
+                .text_color(palette.fg_muted)
+                .child(Icon::new(detail.icon).with_size(px(14.0))),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(1.0))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(detail.title.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(palette.fg_muted)
+                        .child(detail.text.clone()),
+                ),
+        )
 }
 
 /// The button that gets the focus after pressing an arrow `step` (-1 or 1) from `current`, among

@@ -613,6 +613,12 @@ as its answer, until the plugin is started again.
 
 ## Installed plugins
 
+Settings, Plugins has **Install from file…**, for a `.tedplugin` file and with no network. ted checks
+the whole package and shows what the plugin may do before anything is written: its permissions, and
+the files of its languages if it reads them. A file with the id of an installed plugin takes its
+place, with any version, and keeps its settings, its secrets and its data. The one in use ends and
+the new one starts with its next use.
+
 One folder per plugin, named by its id. Installing compiles the module, unpacks to a temporary
 folder beside it and renames it, so a failure leaves the previous version as it was. The compiled
 modules are kept in a cache: after an update of ted they are compiled again on first use.

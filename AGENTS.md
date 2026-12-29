@@ -211,7 +211,8 @@ ted-app ──> ted-workspace ──> telaio-text
   drawn by ted and kept in `[plugins.*]` of `settings.toml` (`state/plugin_settings.rs`), the secret ones
   in the keyring through gpui's credentials (`views/plugins.rs`), and what they store in `data.rs`. The HTTP
   requests (#242) are ted's too (`http.rs`), each on a thread of its own and only to the servers of
-  the manifest.
+  the manifest. Installing from a file (#233) is `views/plugin_install.rs`: what a plugin may do is said there
+  in words, so a new permission needs its line in `permission_details`.
 - `ted-tasks`: the programs ted runs for the plugins (#227): process groups on Unix and job objects
   on Windows, so stopping one stops what it started, also when a signal ends ted. The console's
   buffer, the links of its lines and the `PATH` of the user's shell. No gpui, and nothing of

@@ -22,6 +22,7 @@ use telaio_ui::components::{
 
 use super::choice::{Choice, ChoiceStyle, ask};
 use super::plugin_controls::choice_list;
+use super::plugin_install::{manifest_problem, server_names};
 use super::plugin_panel::plugin_icon;
 use super::root::AppView;
 use super::settings::switch;
@@ -228,8 +229,18 @@ fn list(weak: &WeakEntity<AppView>, palette: &Palette, view: &AppView, cx: &App)
             .px(px(2.0))
             .child(SectionLabel::new(t!(key).into_owned()))
     };
+    let install = {
+        let weak = weak.clone();
+        SecondaryButton::new("plugin-install", t!("plugins.page.install"))
+            .icon(IconName::FolderOpen)
+            .disabled(view.plugins.installing)
+            .on_click(move |_, window, cx| {
+                let _ = weak.update(cx, |view, cx| view.prompt_install_plugin(window, cx));
+            })
+    };
     v_flex()
         .gap(px(8.0))
+        .child(h_flex().justify_end().child(install))
         .child(section("plugins.page.installed"))
         .when(installed.is_empty(), |list| {
             list.child(
@@ -415,20 +426,11 @@ fn plugin_card(
     let manifest = match &plugin.manifest {
         Ok(manifest) => manifest,
         Err(error) => {
-            let (text, color) = match error {
-                ManifestError::Ted(version) => {
-                    let text = t!("plugins.page.needs_ted", version = version);
-                    (text.into_owned(), palette.fg_muted)
-                }
-                ManifestError::Api(_) => {
-                    let text = t!("plugins.page.needs_other_ted");
-                    (text.into_owned(), palette.fg_muted)
-                }
-                _ => (
-                    t!("plugins.page.not_valid", problem = error).into_owned(),
-                    palette.danger,
-                ),
+            let color = match error {
+                ManifestError::Ted(_) | ManifestError::Api(_) => palette.fg_muted,
+                _ => palette.danger,
             };
+            let text = manifest_problem(error);
             let pill = div()
                 .flex_none()
                 .px(px(8.0))
@@ -501,16 +503,10 @@ fn permission_texts(permissions: &Permissions) -> Vec<(IconName, String)> {
         ));
     }
     if !permissions.http.is_empty() {
-        let servers: Vec<_> = (permissions.http.iter())
-            .map(|server| {
-                server
-                    .split_once("://")
-                    .map_or(server.as_str(), |(_, host)| host)
-            })
-            .collect();
+        let servers = server_names(&permissions.http);
         texts.push((
             IconName::Cloud,
-            t!("plugins.permission.http", names = servers.join(", ")).into_owned(),
+            t!("plugins.permission.http", names = servers).into_owned(),
         ));
     }
     match permissions.editor {

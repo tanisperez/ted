@@ -22,6 +22,7 @@ mod logo;
 mod markdown;
 mod plugin_controls;
 mod plugin_drawing;
+mod plugin_install;
 mod plugin_panel;
 mod plugin_rows;
 mod plugin_session;

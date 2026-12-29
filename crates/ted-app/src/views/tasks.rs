@@ -264,6 +264,7 @@ impl AppView {
             icon: Some(IconName::ShieldAlert),
             text: t!("tasks.trust.text", plugin = plugin, command = title).into(),
             strong: title.into(),
+            ..Question::default()
         };
         let choices = vec![
             Choice::new(t!("common.cancel"), ChoiceStyle::Secondary),
@@ -311,9 +312,9 @@ impl AppView {
         };
         let question = Question {
             title: t!("tasks.close.title").into(),
-            icon: None,
             text: text.into(),
             strong: titles.into(),
+            ..Question::default()
         };
         let choices = vec![
             Choice::new(t!("common.cancel"), ChoiceStyle::Secondary),
