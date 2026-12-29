@@ -76,16 +76,26 @@
 //! ```
 
 mod analysis;
+mod canvas;
 mod context;
+mod control;
 #[doc(hidden)]
 pub mod guest;
 mod http;
 mod panel;
+mod table;
 
 pub use analysis::{Analysis, Color, Link};
+pub use canvas::{Align, Canvas, Circle, Line, Paint, Rect, Shape};
 pub use context::Ted;
+pub use control::{Button, Check, Choice, Control, Text};
 pub use http::{Method, Request, RequestError, Response};
-pub use panel::{Action, Empty, Event, File, Folder, Icon, Item, Panel, Row, Run};
+pub use panel::{
+    Action, Badge, Empty, Event, File, Folder, Icon, Item, Panel, Row, RowButton, Run, Tone,
+};
+pub use table::{Cell, Column, Order, Table, TableRow};
+
+use std::ops::Range;
 
 /// A plugin. ted makes one when it first needs it and keeps it until it closes, so what it knows
 /// goes in its fields. ted calls it for one thing at a time.
@@ -111,7 +121,15 @@ pub trait Plugin: Default {
         Panel::default()
     }
 
-    /// The user clicked on something with [`Action::Event`].
+    /// The rows `range` of a panel with a [long list](Panel::long), when they are about to be seen.
+    /// Those it does not have yet are [`Item::loading`]: ted asks for them again when the panel is
+    /// made again.
+    fn rows(&mut self, panel: &str, range: Range<usize>, ted: &mut Ted) -> Vec<Item> {
+        let _ = (panel, range, ted);
+        Vec::new()
+    }
+
+    /// The user clicked on something with [`Action::Event`], pressed a button or changed a control.
     fn event(&mut self, event: &Event, ted: &mut Ted) {
         let _ = (event, ted);
     }

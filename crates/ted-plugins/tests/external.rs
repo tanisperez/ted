@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use pretty_assertions::assert_eq;
 use ted_plugins::{
-    Action, Folder, Host, Icon, Message, Package, Row, Run, Version, add_languages, installed,
-    panels,
+    Action, Folder, Host, Icon, Item, Message, Package, Row, Run, Version, add_languages,
+    installed, panels,
 };
 use telaio_syntax::{ConfigTarget, Highlight, Language, SyntaxTree};
 use telaio_text::Buffer;
@@ -87,7 +87,8 @@ fn npm() {
                 text: "web".into(),
                 detail: "web".into(),
             },
-            Row::Item {
+            Row::Item(Item {
+                key: "dev".into(),
                 text: "dev".into(),
                 detail: "vite".into(),
                 action: Some(Action::Run(Run {
@@ -95,7 +96,8 @@ fn npm() {
                     args: vec!["run".into(), "dev".into()],
                     dir: "web".into(),
                 })),
-            },
+                ..Item::default()
+            }),
         ]
     );
     panel.plugin.restart();

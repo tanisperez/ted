@@ -10,7 +10,8 @@
 //!
 //! The messages go one at a time and in order, so an answer is never older than the one shown.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,15 +20,29 @@ use std::time::Duration;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use ted_plugins::{
-    Answer, Folder, Message, PanelContent, PluginClient, PluginError, Request, Requests,
+    Answer, Folder, Item, Message, PanelContent, PluginClient, PluginError, Request, Requests,
 };
 use ted_tasks::{find_program, forget_search_path, search_path};
 use ted_workspace::{FolderWatcher, NamedFiles};
 
 use crate::state::launch::display_name;
 
+/// How many rows of a long list are asked for at once.
+pub(crate) const ROW_BLOCK: usize = 100;
+/// How many blocks of a long list are kept.
+const MAX_BLOCKS: usize = 60;
 /// How long the files have to stay still before they are read again.
 const CHANGES_PAUSE: Duration = Duration::from_millis(200);
+
+/// What came of a long list. Its blocks are the rows from their number by [`ROW_BLOCK`].
+#[derive(Default)]
+struct LongList {
+    blocks: HashMap<usize, Rc<Vec<Item>>>,
+    /// The ones that are not older than the panel.
+    fresh: HashSet<usize>,
+    /// The ones seen now.
+    wanted: Range<usize>,
+}
 
 pub(crate) struct PluginSession {
     plugin: PluginClient,
@@ -37,6 +52,11 @@ pub(crate) struct PluginSession {
     shown: Vec<String>,
     /// What each panel shows, by its id.
     contents: HashMap<String, Rc<PanelContent>>,
+    long: HashMap<String, LongList>,
+    /// How many events have been queued, sent, and answered with the panels.
+    queued_events: u64,
+    sent_events: u64,
+    answered_events: u64,
     /// Why the last message has no answer.
     problem: Option<PluginError>,
     /// What the plugin knows of the folder, and where it came from.
@@ -66,6 +86,10 @@ impl PluginSession {
             excludes,
             shown: Vec::new(),
             contents: HashMap::new(),
+            long: HashMap::new(),
+            queued_events: 0,
+            sent_events: 0,
+            answered_events: 0,
             problem: None,
             folder: None,
             old: true,
@@ -119,6 +143,9 @@ impl PluginSession {
             self.plugin.restart();
             self.start += 1;
             self.contents.clear();
+            self.long.clear();
+            self.sent_events = self.queued_events;
+            self.answered_events = self.queued_events;
             self.folder = None;
             // Of the one before.
             self.queue.clear();
@@ -130,11 +157,82 @@ impl PluginSession {
         cx.notify();
     }
 
-    /// The user clicked on something of `panel` that is for the plugin.
-    pub fn event(&mut self, panel: &str, id: String, value: String, cx: &mut Context<Self>) {
+    /// The user clicked on something of `panel` that is for the plugin, or changed a control.
+    /// `values` is what its controls have. Returns the number of the event.
+    pub fn event(
+        &mut self,
+        panel: &str,
+        id: String,
+        value: String,
+        values: BTreeMap<String, String>,
+        cx: &mut Context<Self>,
+    ) -> u64 {
         self.requests.restart();
-        let panel = panel.to_string();
-        self.tell(Message::Event { panel, id, value }, cx);
+        self.queued_events += 1;
+        let event = Message::Event {
+            panel: panel.to_string(),
+            id,
+            value,
+            values,
+        };
+        self.tell(event, cx);
+        self.queued_events
+    }
+
+    /// The number of the last event that the panels know of.
+    pub fn answered_events(&self) -> u64 {
+        self.answered_events
+    }
+
+    /// The rows of the block `block` of the long list of `panel`, if they have come.
+    pub fn block(&self, panel: &str, block: usize) -> Option<&Rc<Vec<Item>>> {
+        self.long.get(panel)?.blocks.get(&block)
+    }
+
+    /// The blocks `blocks` of the long list of `panel` are seen now: asks for the ones that have
+    /// not come. The ones asked for before and not sent yet are forgotten, so going fast through
+    /// the list does not ask for all of it.
+    pub fn want_rows(&mut self, panel: &str, blocks: Range<usize>, cx: &mut Context<Self>) {
+        let list = self.long.entry(panel.to_string()).or_default();
+        if list.wanted == blocks && blocks.clone().all(|block| list.fresh.contains(&block)) {
+            return;
+        }
+        if blocks
+            .clone()
+            .any(|block| !list.blocks.contains_key(&block))
+        {
+            self.requests.restart();
+        }
+        list.wanted = blocks;
+        self.work(cx);
+    }
+
+    /// The next message: the rows wait for everything else.
+    fn next_message(&mut self) -> Option<Message> {
+        if let Some(message) = self.queue.pop_front() {
+            if matches!(message, Message::Event { .. }) {
+                self.sent_events += 1;
+            }
+            return Some(message);
+        }
+        for panel in &self.shown {
+            let Some(list) = self.long.get_mut(panel) else {
+                continue;
+            };
+            let missing = list
+                .wanted
+                .clone()
+                .find(|block| !list.fresh.contains(block));
+            if let Some(block) = missing {
+                list.fresh.insert(block);
+                let start = block * ROW_BLOCK;
+                return Some(Message::Rows {
+                    panel: panel.clone(),
+                    range: start..start + ROW_BLOCK,
+                });
+            }
+        }
+        None
     }
 
     /// Reads the files, `known` or found again, and tells the plugin if anything has changed.
@@ -219,16 +317,21 @@ impl PluginSession {
         self.watching = Some((watcher, follow));
     }
 
-    /// Sends `message` after the ones before, and shows the answer.
+    /// Sends `message` after the ones before.
     fn tell(&mut self, message: Message, cx: &mut Context<Self>) {
         self.queue.push_back(message);
+        self.work(cx);
+    }
+
+    /// Sends the messages there are, one after another.
+    fn work(&mut self, cx: &mut Context<Self>) {
         if std::mem::replace(&mut self.busy, true) {
             return;
         }
         cx.spawn(async move |this, cx| {
             loop {
                 let next = this.update(cx, |session, _| {
-                    let message = session.queue.pop_front();
+                    let message = session.next_message();
                     session.busy = message.is_some();
                     let shown = session.shown.clone();
                     message.map(|message| (message, shown, session.plugin.clone(), session.start))
@@ -237,11 +340,17 @@ impl PluginSession {
                 let Ok(Some((message, shown, plugin, start))) = next else {
                     return;
                 };
+                let rows = match &message {
+                    Message::Rows { panel, range } => {
+                        Some((panel.clone(), range.start / ROW_BLOCK))
+                    }
+                    _ => None,
+                };
                 let answer = cx.background_spawn(async move { plugin.tell(&message, &shown) });
                 let answer = answer.await;
                 let _ = this.update(cx, |session, cx| {
                     if session.start == start {
-                        session.answered(answer, cx);
+                        session.answered(answer, rows, cx);
                     }
                 });
             }
@@ -249,11 +358,35 @@ impl PluginSession {
         .detach();
     }
 
-    fn answered(&mut self, answer: Result<Answer, PluginError>, cx: &mut Context<Self>) {
+    /// `asked` is the panel and the block of the rows asked for, if that was the message.
+    fn answered(
+        &mut self,
+        answer: Result<Answer, PluginError>,
+        asked: Option<(String, usize)>,
+        cx: &mut Context<Self>,
+    ) {
         match answer {
-            Ok(Answer { panels, requests }) => {
+            Ok(Answer {
+                panels,
+                rows,
+                requests,
+            }) => {
                 self.problem = None;
+                if let Some((panel, block)) = asked {
+                    self.rows_came(&panel, block, rows);
+                }
+                self.answered_events = self.sent_events;
                 for (panel, content) in panels {
+                    match content.total {
+                        // Its rows may be others. The ones seen now are asked for again.
+                        Some(_) => {
+                            let list = self.long.entry(panel.clone()).or_default();
+                            list.fresh.clear();
+                        }
+                        None => {
+                            self.long.remove(&panel);
+                        }
+                    }
                     self.contents.insert(panel, Rc::new(content));
                 }
                 if self.requests.add(requests) {
@@ -266,6 +399,22 @@ impl PluginSession {
             Err(problem) => self.problem = Some(problem),
         }
         cx.notify();
+    }
+
+    fn rows_came(&mut self, panel: &str, block: usize, mut rows: Vec<Item>) {
+        let Some(list) = self.long.get_mut(panel) else {
+            return;
+        };
+        rows.truncate(ROW_BLOCK);
+        list.blocks.insert(block, Rc::new(rows));
+        while list.blocks.len() > MAX_BLOCKS {
+            let far = |block: &usize| block.abs_diff(list.wanted.start);
+            let Some(block) = list.blocks.keys().copied().max_by_key(far) else {
+                break;
+            };
+            list.blocks.remove(&block);
+            list.fresh.remove(&block);
+        }
     }
 
     /// Makes the requests that can start now.

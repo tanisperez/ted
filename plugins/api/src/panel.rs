@@ -1,6 +1,10 @@
 //! What a side panel is made from, and what it shows. ted paints it.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
+
+use crate::{Canvas, Control, Table};
 
 /// The open folder, with what the permissions of the manifest let the plugin see of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -60,30 +64,83 @@ impl File {
 pub enum Icon {
     Book,
     Bug,
+    Calendar,
+    Check,
+    Clock,
+    Cloud,
     Code,
+    Copy,
     Database,
+    Download,
+    Edit,
+    External,
     File,
     Folder,
     Globe,
+    Info,
+    Key,
     List,
+    Lock,
+    Mail,
+    Minus,
     Package,
+    Play,
+    Plus,
+    Refresh,
+    Search,
+    Send,
     Server,
+    Settings,
+    Star,
+    Stop,
+    Tag,
     Terminal,
+    Trash,
+    Upload,
+    User,
     /// Something is wrong. It has its own color.
     Warning,
 }
 
-/// What a panel shows: its rows, or `empty` when there are none.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+/// What a color says. ted has one for each in every theme.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum Tone {
+    #[default]
+    Neutral,
+    Info,
+    Success,
+    Warning,
+    Danger,
+}
+
+/// What a panel shows: its controls, and under them its rows, its table or its long list. `empty`
+/// is for when there are none.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct Panel {
+    /// The controls of each line. They stay in place while the rows scroll.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<Vec<Control>>,
     pub rows: Vec<Row>,
+    /// Shown instead of the rows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<Table>,
+    /// How many rows a long list has: see [`Panel::long`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<usize>,
+    /// Shown instead of anything else but the controls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<Canvas>,
     pub empty: Option<Empty>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 #[non_exhaustive]
+// Nearly every row is an item, so a box would only add work.
+#[allow(clippy::large_enum_variant)]
 pub enum Row {
     Heading {
         icon: Icon,
@@ -97,9 +154,54 @@ pub enum Row {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct Item {
+    /// What tells it from the rows beside it, for ted to remember whether it is open. Without one
+    /// it is the text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Icon>,
     pub text: String,
     pub detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub badge: Option<Badge>,
     pub action: Option<Action>,
+    /// More things to do with it, on the right.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<RowButton>,
+    /// The rows under it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Item>,
+    /// Whether the rows under it show at first. Then the user says.
+    #[serde(skip_serializing_if = "is_false")]
+    pub open: bool,
+    /// The event for when it opens, if the plugin does not have its rows yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_open: Option<String>,
+    /// Whether its text is still on its way.
+    #[serde(skip_serializing_if = "is_false")]
+    pub loading: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+/// A short text with a color, at the end of a row.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct Badge {
+    pub text: String,
+    pub tone: Tone,
+}
+
+/// One more thing to do with a row. ted shows three at most, and the rest in a menu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct RowButton {
+    pub icon: Icon,
+    /// What it does, for its tooltip and for the menu.
+    pub text: String,
+    pub action: Action,
 }
 
 /// What a click does.
@@ -152,8 +254,8 @@ pub struct Empty {
 impl Panel {
     pub fn empty(empty: Empty) -> Self {
         Self {
-            rows: Vec::new(),
             empty: Some(empty),
+            ..Self::default()
         }
     }
 
@@ -168,6 +270,30 @@ impl Panel {
 
     pub fn item(&mut self, item: Item) {
         self.rows.push(Row::Item(item));
+    }
+
+    /// Adds a control in a line of its own.
+    pub fn control(&mut self, control: impl Into<Control>) {
+        self.controls.push(vec![control.into()]);
+    }
+
+    /// Adds a line of controls.
+    pub fn controls(&mut self, line: impl IntoIterator<Item = Control>) {
+        self.controls.push(line.into_iter().collect());
+    }
+
+    pub fn table(&mut self, table: Table) {
+        self.table = Some(table);
+    }
+
+    pub fn canvas(&mut self, canvas: Canvas) {
+        self.canvas = Some(canvas);
+    }
+
+    /// A list of `total` rows that is not sent whole: ted asks for the ones it shows with
+    /// [`Plugin::rows`](crate::Plugin::rows). Its rows have no others under them.
+    pub fn long(&mut self, total: usize) {
+        self.total = Some(total);
     }
 }
 
@@ -210,6 +336,56 @@ impl Item {
     /// What a click does.
     pub fn action(mut self, action: Action) -> Self {
         self.action = Some(action);
+        self
+    }
+
+    /// A row whose text is still on its way, for a long list.
+    pub fn loading() -> Self {
+        Self {
+            loading: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn badge(mut self, tone: Tone, text: impl Into<String>) -> Self {
+        let text = text.into();
+        self.badge = Some(Badge { text, tone });
+        self
+    }
+
+    /// Adds one more thing to do with it.
+    pub fn button(mut self, icon: Icon, text: impl Into<String>, action: Action) -> Self {
+        let text = text.into();
+        self.buttons.push(RowButton { icon, text, action });
+        self
+    }
+
+    /// Adds a row under it.
+    pub fn child(mut self, item: Item) -> Self {
+        self.children.push(item);
+        self
+    }
+
+    /// The rows under it show at first.
+    pub fn open(mut self) -> Self {
+        self.open = true;
+        self
+    }
+
+    /// Opening it is the event `id`, with the id of the row as its value. For rows that the
+    /// plugin gets only when they are needed.
+    pub fn on_open(mut self, id: impl Into<String>) -> Self {
+        self.on_open = Some(id.into());
         self
     }
 }
@@ -270,15 +446,19 @@ impl Run {
     }
 }
 
-/// What the user did in a panel.
+/// What the user did in a panel: a click with an [`Action::Event`], a button, or a control with
+/// another value.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Event {
     /// The id of the panel in the manifest.
     pub panel: String,
-    /// The one of [`Action::Event`].
+    /// The one of [`Action::Event`], or the one of the control.
     pub id: String,
+    /// The one of [`Action::Event`], or what the control has now: a check has `true` or `false`.
     pub value: String,
+    /// What every control of the panel has now, by its id.
+    pub values: BTreeMap<String, String>,
 }
 
 impl Event {
@@ -288,6 +468,23 @@ impl Event {
             panel: panel.into(),
             id: id.into(),
             value: value.into(),
+            values: BTreeMap::new(),
         }
+    }
+
+    /// With another control of the panel, for the tests of a plugin.
+    pub fn with(mut self, control: impl Into<String>, value: impl Into<String>) -> Self {
+        self.values.insert(control.into(), value.into());
+        self
+    }
+
+    /// What a control of the panel has now. Empty if there is no such control.
+    pub fn text(&self, control: &str) -> &str {
+        self.values.get(control).map_or("", String::as_str)
+    }
+
+    /// Whether a check of the panel is on.
+    pub fn is_on(&self, control: &str) -> bool {
+        self.text(control) == "true"
     }
 }

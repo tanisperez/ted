@@ -4,6 +4,7 @@
 //! Everything here may read files or compile, so nothing is meant for the main thread except
 //! [`Plugin::call`], which only queues. See `docs/plugins.md` for the format and the protocol.
 
+mod canvas;
 mod client;
 mod host;
 mod http;
@@ -14,6 +15,7 @@ mod panels;
 mod runtime;
 mod store;
 
+pub use canvas::{Align, Canvas, Paint, Shape};
 pub use client::{Answer, Folder, Message, PluginClient, PluginError};
 pub use host::Host;
 pub use http::{Method, Request, RequestError, Requests, Response};
@@ -23,7 +25,10 @@ pub use manifest::{
     PanelManifest, Permissions, PluginId,
 };
 pub use package::{InstallError, Package, PackageError};
-pub use panels::{Action, Empty, PanelContent, PluginPanel, Row, Run, panels};
+pub use panels::{
+    Action, Badge, Cell, Column, Control, Empty, Item, Order, PanelContent, PluginPanel, Row,
+    RowButton, Run, Table, TableRow, Tone, panels, visible_rows,
+};
 pub use runtime::{Limits, ModuleError, Plugin, Runtime, Stopped};
 pub use semver::Version;
 pub use store::{Installed, installed, remove};

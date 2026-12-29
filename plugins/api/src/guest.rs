@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Event, File, Folder, Panel, Plugin, Request, RequestError, Response, Ted};
+use crate::{Event, File, Folder, Item, Panel, Plugin, Request, RequestError, Response, Ted};
 
 /// The plugin with its message and its answer, which stay in memory until the next message.
 #[derive(Default)]
@@ -35,6 +35,13 @@ enum Header {
         panel: String,
         id: String,
         value: String,
+        #[serde(default)]
+        values: BTreeMap<String, String>,
+    },
+    Rows {
+        panel: String,
+        start: usize,
+        end: usize,
     },
     Response {
         id: String,
@@ -57,6 +64,9 @@ struct Shown {
 #[derive(Serialize)]
 struct Answer<'a> {
     panels: BTreeMap<&'a str, Panel>,
+    /// The ones asked for with `rows`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rows: Option<Vec<Item>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     requests: Vec<Request>,
 }
@@ -108,8 +118,29 @@ impl<P: Plugin> Guest<P> {
                 }
             }
             Header::Show => {}
-            Header::Event { panel, id, value } => {
-                plugin.event(&Event { panel, id, value }, ted);
+            Header::Event {
+                panel,
+                id,
+                value,
+                values,
+            } => {
+                let event = Event {
+                    panel,
+                    id,
+                    value,
+                    values,
+                };
+                plugin.event(&event, ted);
+            }
+            // The panels stay as they are, or asking for rows would never end.
+            Header::Rows { panel, start, end } => {
+                let answer = Answer {
+                    panels: BTreeMap::new(),
+                    rows: Some(plugin.rows(&panel, start..end.max(start), ted)),
+                    requests: ted.take_requests(),
+                };
+                let _ = serde_json::to_writer(&mut self.answer, &answer);
+                return &self.answer;
             }
             Header::Response {
                 id,
@@ -134,6 +165,7 @@ impl<P: Plugin> Guest<P> {
             .collect();
         let answer = Answer {
             panels,
+            rows: None,
             requests: ted.take_requests(),
         };
         // Writing to memory does not fail.
@@ -147,7 +179,10 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
-    use crate::{Action, Analysis, Color, Empty, Icon, Item, Link, Run};
+    use crate::{
+        Action, Analysis, Button, Check, Choice, Color, Column, Empty, Icon, Link, Order, Run,
+        Table, TableRow, Text, Tone,
+    };
 
     /// Colors the whole text and links it to a file named as the language.
     #[derive(Default)]
@@ -299,6 +334,94 @@ mod tests {
             let shown = answer(&mut guest, &message);
             assert!(shown.contains(&format!("Err({name})")), "{shown}");
         }
+    }
+
+    /// Filters a long list with its controls.
+    #[derive(Default)]
+    struct Long {
+        filter: String,
+        mine: bool,
+    }
+
+    impl Plugin for Long {
+        fn event(&mut self, event: &Event, _: &mut Ted) {
+            self.filter = event.text("filter").to_string();
+            self.mine = event.is_on("mine");
+        }
+
+        fn panel(&mut self, _: &str, _: &mut Ted) -> Panel {
+            let mut panel = Panel::default();
+            panel.control(Text::new("filter").value(&self.filter));
+            panel.controls([
+                Check::new("mine", "Mine", self.mine).into(),
+                Button::new("new", "New").icon(Icon::Plus).primary().into(),
+            ]);
+            panel.long(5);
+            panel
+        }
+
+        fn rows(&mut self, _: &str, range: std::ops::Range<usize>, _: &mut Ted) -> Vec<Item> {
+            range.map(|index| Item::new(index.to_string())).collect()
+        }
+    }
+
+    #[test]
+    fn controls_and_long_lists() {
+        let mut guest = Guest::<Long>::default();
+        let event = r#"{"type":"event","panels":["p"],"panel":"p","id":"filter","value":"a","values":{"filter":"a","mine":"true"}}"#;
+        assert_eq!(
+            answer(&mut guest, event),
+            concat!(
+                r#"{"panels":{"p":{"controls":[[{"type":"text","id":"filter","label":"","placeholder":"","value":"a","lines":1,"error":""}],"#,
+                r#"[{"type":"check","id":"mine","label":"Mine","value":true},"#,
+                r#"{"type":"button","id":"new","text":"New","icon":"plus","primary":true,"disabled":false}]],"#,
+                r#""rows":[],"total":5,"empty":null}}}"#
+            )
+        );
+        let rows = r#"{"type":"rows","panels":["p"],"panel":"p","start":3,"end":5}"#;
+        assert_eq!(
+            answer(&mut guest, rows),
+            r#"{"panels":{},"rows":[{"text":"3","detail":"","action":null},{"text":"4","detail":"","action":null}]}"#
+        );
+    }
+
+    #[test]
+    fn a_tree_and_a_table() {
+        let item = Item::new("A-1")
+            .id("1")
+            .icon(Icon::Package)
+            .badge(Tone::Success, "Sent")
+            .button(Icon::Copy, "Copy", Action::copy("A-1"))
+            .child(Item::new("3 x Cup"))
+            .open()
+            .on_open("lines");
+        assert_eq!(
+            serde_json::to_string(&item).unwrap_or_default(),
+            concat!(
+                r#"{"id":"1","icon":"package","text":"A-1","detail":"","badge":{"text":"Sent","tone":"success"},"action":null,"#,
+                r#""buttons":[{"icon":"copy","text":"Copy","action":{"type":"copy","text":"A-1"}}],"#,
+                r#""children":[{"text":"3 x Cup","detail":"","action":null}],"open":true,"on_open":"lines"}"#
+            )
+        );
+        let total = Column::new("Total").right().width(80);
+        let mut table = Table::new([
+            Column::new("Id"),
+            total.sort("sort", Some(Order::Descending)),
+        ]);
+        table.row(TableRow::new(["A-1", "3"]).action(Action::event("a", "")));
+        assert_eq!(
+            serde_json::to_string(&table).unwrap_or_default(),
+            concat!(
+                r#"{"columns":[{"title":"Id","right":false,"width":null,"sort":null,"sorted":null},"#,
+                r#"{"title":"Total","right":true,"width":80,"sort":"sort","sorted":"descending"}],"#,
+                r#""rows":[{"cells":[{"text":"A-1","tone":"neutral"},{"text":"3","tone":"neutral"}],"action":{"type":"event","id":"a","value":""}}]}"#
+            )
+        );
+        let choice = Choice::new("state").option("all", "All").value("all");
+        assert_eq!(
+            serde_json::to_string(&crate::Control::from(choice)).unwrap_or_default(),
+            r#"{"type":"choice","id":"state","label":"","options":[["all","All"]],"value":"all"}"#
+        );
     }
 
     #[test]

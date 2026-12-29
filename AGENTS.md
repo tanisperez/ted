@@ -200,7 +200,9 @@ ted-app ──> ted-workspace ──> telaio-text
   gpui. Their panels (#226) are rows the plugin describes and ted paints
   (`views/plugin_panel.rs`), from the files its permissions name. A row has an action (run, open,
   link, copy, event) and ted does it (#243). Every message has the same answer (`client.rs`), and
-  `views/plugin_session.rs` sends them in order, one session for each plugin and folder. The HTTP
+  `views/plugin_session.rs` sends them in order, one session for each plugin and folder. What a
+  panel can have (#240) is painted by `views/plugin_controls.rs`, `plugin_rows.rs` and
+  `plugin_drawing.rs`. The HTTP
   requests (#242) are ted's too (`http.rs`), each on a thread of its own and only to the servers of
   the manifest.
 - `ted-tasks`: the programs ted runs for the plugins (#227): process groups on Unix and job objects

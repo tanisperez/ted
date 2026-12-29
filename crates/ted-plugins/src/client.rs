@@ -3,13 +3,14 @@
 //! `docs/plugins.md`.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::host::LazyPlugin;
-use crate::{PanelContent, Permissions, PluginId, Request, RequestError, Response, Stopped};
+use crate::{Item, PanelContent, Permissions, PluginId, Request, RequestError, Response, Stopped};
 
 /// An installed plugin that ted talks to. Cheap to clone. It starts with its first message.
 #[derive(Debug, Clone)]
@@ -39,12 +40,16 @@ pub enum Message {
     Folder { folder: Arc<Folder>, refresh: bool },
     /// Another panel shows.
     Show,
-    /// The user clicked on something of `panel` that is for the plugin.
+    /// The user clicked on something of `panel` that is for the plugin, or changed a control.
     Event {
         panel: String,
         id: String,
         value: String,
+        /// What every control of the panel has.
+        values: BTreeMap<String, String>,
     },
+    /// Some rows of the long list of `panel` are about to be seen.
+    Rows { panel: String, range: Range<usize> },
     /// The response of the request `id`.
     Response {
         id: String,
@@ -52,11 +57,13 @@ pub enum Message {
     },
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Answer {
     /// The ones shown, by their id.
     pub panels: BTreeMap<String, PanelContent>,
+    /// The ones asked for with [`Message::Rows`].
+    pub rows: Vec<Item>,
     /// What it asks its servers. The response of each one is another message.
     pub requests: Vec<Request>,
 }
@@ -98,6 +105,12 @@ enum Fields<'a> {
         panel: &'a str,
         id: &'a str,
         value: &'a str,
+        values: &'a BTreeMap<String, String>,
+    },
+    Rows {
+        panel: &'a str,
+        start: usize,
+        end: usize,
     },
     /// The body follows the line.
     Response {
@@ -146,6 +159,9 @@ impl PluginClient {
                 .check(&self.permissions)
                 .map_err(PluginError::Answer)?;
         }
+        for item in &mut answer.rows {
+            item.check(&self.permissions).map_err(PluginError::Answer)?;
+        }
         for request in &answer.requests {
             (request.check(&self.permissions.http)).map_err(PluginError::Answer)?;
         }
@@ -168,7 +184,28 @@ fn write(message: &Message, panels: &[String]) -> Result<Vec<u8>, PluginError> {
             },
         ),
         Message::Show => ("show", Fields::Show {}),
-        Message::Event { panel, id, value } => ("event", Fields::Event { panel, id, value }),
+        Message::Event {
+            panel,
+            id,
+            value,
+            values,
+        } => (
+            "event",
+            Fields::Event {
+                panel,
+                id,
+                value,
+                values,
+            },
+        ),
+        Message::Rows { panel, range } => (
+            "rows",
+            Fields::Rows {
+                panel,
+                start: range.start,
+                end: range.end,
+            },
+        ),
         Message::Response { id, response } => (
             "response",
             match response {
@@ -245,10 +282,19 @@ mod tests {
             panel: "orders".into(),
             id: "detail".into(),
             value: "7".into(),
+            values: BTreeMap::from([("mine".into(), "true".into())]),
         };
         assert_eq!(
             text(&event).trim_end(),
-            r#"{"type":"event","panels":["orders"],"panel":"orders","id":"detail","value":"7"}"#
+            r#"{"type":"event","panels":["orders"],"panel":"orders","id":"detail","value":"7","values":{"mine":"true"}}"#
+        );
+        let rows = Message::Rows {
+            panel: "orders".into(),
+            range: 3..5,
+        };
+        assert_eq!(
+            text(&rows).trim_end(),
+            r#"{"type":"rows","panels":["orders"],"panel":"orders","start":3,"end":5}"#
         );
         let response = |response| Message::Response {
             id: "list".into(),

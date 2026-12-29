@@ -1,6 +1,7 @@
 //! The side panels of the plugins (#226): rows of text, which ted paints, each with what a click
 //! does. It is ted that does it. The format is in `docs/plugins.md`.
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
@@ -8,10 +9,14 @@ use url::Url;
 
 use crate::client::PluginClient;
 use crate::manifest::is_invisible;
-use crate::{Host, Icon, Installed, PanelManifest, Permissions};
+use crate::{Canvas, Host, Icon, Installed, PanelManifest, Permissions};
 
 /// The most rows a panel shows.
 const MAX_ROWS: usize = 20_000;
+/// The most rows of a long list, which is not sent whole.
+const MAX_LONG: usize = 10_000_000;
+/// The most columns of a table, and the most buttons of a row.
+const MAX_COLUMNS: usize = 30;
 /// The longest text of a row, in characters. The rest is not seen anyway.
 const MAX_TEXT: usize = 500;
 
@@ -50,16 +55,28 @@ impl PluginPanel {
 }
 
 /// What a panel shows.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct PanelContent {
+    /// The controls of each line.
+    pub controls: Vec<Vec<Control>>,
+    /// The rows under another one follow it, with one more `depth`.
     pub rows: Vec<Row>,
-    /// Shown when there are no rows.
+    /// Shown instead of the rows.
+    pub table: Option<Table>,
+    /// How many rows a long list has. ted asks for the ones it shows with
+    /// [`Message::Rows`](crate::Message::Rows).
+    pub total: Option<usize>,
+    /// Shown instead of anything else but the controls.
+    pub canvas: Option<Canvas>,
+    /// Shown when there is nothing else.
     pub empty: Option<Empty>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
+// Nearly every row is an item, so a box would only add work.
+#[allow(clippy::large_enum_variant)]
 pub enum Row {
     /// The title of the rows under it.
     Heading {
@@ -68,13 +85,149 @@ pub enum Row {
         #[serde(default)]
         detail: String,
     },
-    Item {
-        text: String,
+    Item(Item),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Item {
+    /// What tells it from the ones beside it. Without one it is the text.
+    pub id: Option<String>,
+    pub icon: Option<Icon>,
+    pub text: String,
+    pub detail: String,
+    pub badge: Option<Badge>,
+    /// What a click does.
+    pub action: Option<Action>,
+    pub buttons: Vec<RowButton>,
+    /// The rows under it. None in a checked answer: they follow it.
+    pub children: Vec<Item>,
+    /// Whether the rows under it show at first.
+    pub open: bool,
+    /// The event for when it opens.
+    pub on_open: Option<String>,
+    /// The plugin does not have its text yet.
+    pub loading: bool,
+    /// Its id after the ones of the rows it is under.
+    #[serde(skip)]
+    pub key: String,
+    /// How many rows it is under.
+    #[serde(skip)]
+    pub depth: usize,
+    /// Whether it opens and closes.
+    #[serde(skip)]
+    pub branch: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Badge {
+    pub text: String,
+    #[serde(default)]
+    pub tone: Tone,
+}
+
+/// What a color says.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tone {
+    #[default]
+    Neutral,
+    Info,
+    Success,
+    Warning,
+    Danger,
+}
+
+/// One more thing to do with a row.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RowButton {
+    pub icon: Icon,
+    pub text: String,
+    pub action: Action,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Control {
+    Text {
+        id: String,
         #[serde(default)]
-        detail: String,
-        /// What a click does.
-        action: Option<Action>,
+        label: String,
+        #[serde(default)]
+        placeholder: String,
+        #[serde(default)]
+        value: String,
+        /// How many it shows. A field of one line has 0 or 1.
+        #[serde(default)]
+        lines: usize,
+        /// What is wrong with it.
+        #[serde(default)]
+        error: String,
     },
+    Choice {
+        id: String,
+        #[serde(default)]
+        label: String,
+        /// The value and the text of each one.
+        options: Vec<(String, String)>,
+        #[serde(default)]
+        value: String,
+    },
+    Check {
+        id: String,
+        label: String,
+        #[serde(default)]
+        value: bool,
+    },
+    Button {
+        id: String,
+        text: String,
+        icon: Option<Icon>,
+        #[serde(default)]
+        primary: bool,
+        #[serde(default)]
+        disabled: bool,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Table {
+    pub columns: Vec<Column>,
+    pub rows: Vec<TableRow>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Column {
+    pub title: String,
+    pub right: bool,
+    /// In pixels.
+    pub width: Option<u32>,
+    /// The event of a click on its title.
+    pub sort: Option<String>,
+    pub sorted: Option<Order>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Order {
+    Ascending,
+    Descending,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct TableRow {
+    pub cells: Vec<Cell>,
+    pub action: Option<Action>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Cell {
+    pub text: String,
+    pub tone: Tone,
 }
 
 /// What a click does.
@@ -152,27 +305,33 @@ pub struct Empty {
 }
 
 impl PanelContent {
-    /// Checks what the plugin may do with `permissions`, and leaves every text as it can be shown.
+    /// Checks what the plugin may do with `permissions`, leaves every text as it can be shown and
+    /// puts the rows under others after them.
     pub(crate) fn check(&mut self, permissions: &Permissions) -> Result<(), String> {
-        self.rows.truncate(MAX_ROWS);
-        for row in &mut self.rows {
+        let mut rows = Vec::with_capacity(self.rows.len());
+        for row in std::mem::take(&mut self.rows) {
             match row {
-                Row::Heading { text, detail, .. } => {
-                    clean(text);
-                    clean(detail);
-                }
-                Row::Item {
-                    text,
-                    detail,
-                    action,
+                Row::Heading {
+                    icon,
+                    mut text,
+                    mut detail,
                 } => {
-                    clean(text);
-                    clean(detail);
-                    if let Some(action) = action {
-                        action.check(permissions)?;
-                    }
+                    clean(&mut text);
+                    clean(&mut detail);
+                    rows.push(Row::Heading { icon, text, detail });
                 }
+                Row::Item(item) => item.flatten("", 0, permissions, &mut rows)?,
             }
+        }
+        rows.truncate(MAX_ROWS);
+        self.rows = rows;
+        self.total = self.total.map(|total| total.min(MAX_LONG));
+        self.check_controls()?;
+        if let Some(table) = &mut self.table {
+            table.check(permissions)?;
+        }
+        if let Some(canvas) = &mut self.canvas {
+            canvas.check(permissions)?;
         }
         if let Some(empty) = &mut self.empty {
             clean(&mut empty.title);
@@ -180,10 +339,150 @@ impl PanelContent {
         }
         Ok(())
     }
+
+    fn check_controls(&mut self) -> Result<(), String> {
+        let mut ids = HashSet::new();
+        for control in self.controls.iter_mut().flatten() {
+            let id = match control {
+                Control::Text {
+                    id,
+                    label,
+                    placeholder,
+                    error,
+                    ..
+                } => {
+                    clean(label);
+                    clean(placeholder);
+                    clean(error);
+                    id
+                }
+                Control::Choice {
+                    id,
+                    label,
+                    options,
+                    value,
+                } => {
+                    clean(label);
+                    options.iter_mut().for_each(|(_, text)| clean(text));
+                    if !options.iter().any(|(option, _)| option == value) {
+                        *value = (options.first())
+                            .map(|(option, _)| option.clone())
+                            .ok_or("a choice has no options")?;
+                    }
+                    id
+                }
+                Control::Check { id, label, .. } => {
+                    clean(label);
+                    id
+                }
+                Control::Button { id, text, .. } => {
+                    clean(text);
+                    id
+                }
+            };
+            if !ids.insert(id.clone()) {
+                return Err(format!("two controls have the id {id:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether there is something but `empty` under the controls.
+    pub fn has_rows(&self) -> bool {
+        self.canvas.is_some()
+            || self.table.is_some()
+            || self.total.is_some_and(|total| total > 0)
+            || !self.rows.is_empty()
+    }
+}
+
+impl Item {
+    /// Checks one that is alone, with nothing under it.
+    pub(crate) fn check(&mut self, permissions: &Permissions) -> Result<(), String> {
+        clean(&mut self.text);
+        clean(&mut self.detail);
+        if let Some(badge) = &mut self.badge {
+            clean(&mut badge.text);
+        }
+        if let Some(action) = &self.action {
+            action.check(permissions)?;
+        }
+        self.buttons.truncate(MAX_COLUMNS);
+        for button in &mut self.buttons {
+            clean(&mut button.text);
+            button.action.check(permissions)?;
+        }
+        Ok(())
+    }
+
+    /// Adds it to `rows` with the ones under it. serde_json limits how deep they go.
+    fn flatten(
+        mut self,
+        parent: &str,
+        depth: usize,
+        permissions: &Permissions,
+        rows: &mut Vec<Row>,
+    ) -> Result<(), String> {
+        self.check(permissions)?;
+        let key = match parent.is_empty() {
+            true => self.own_id().to_string(),
+            false => format!("{parent}\n{}", self.own_id()),
+        };
+        let children = std::mem::take(&mut self.children);
+        self.branch = !children.is_empty() || self.on_open.is_some();
+        self.key = key.clone();
+        self.depth = depth;
+        rows.push(Row::Item(self));
+        (children.into_iter()).try_for_each(|item| item.flatten(&key, depth + 1, permissions, rows))
+    }
+
+    /// The id the plugin gave it, or its text.
+    pub fn own_id(&self) -> &str {
+        self.id.as_deref().unwrap_or(&self.text)
+    }
+}
+
+impl Table {
+    fn check(&mut self, permissions: &Permissions) -> Result<(), String> {
+        self.columns.truncate(MAX_COLUMNS);
+        self.rows.truncate(MAX_ROWS);
+        for column in &mut self.columns {
+            clean(&mut column.title);
+            column.width = column.width.map(|width| width.clamp(24, 1000));
+        }
+        for row in &mut self.rows {
+            row.cells.truncate(self.columns.len());
+            row.cells.iter_mut().for_each(|cell| clean(&mut cell.text));
+            if let Some(action) = &row.action {
+                action.check(permissions)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The rows that show, by their index: those that are not under a closed one. `is_open` says what
+/// the user did with a row, by its [`Item::key`], if anything.
+pub fn visible_rows(rows: &[Row], is_open: impl Fn(&str) -> Option<bool>) -> Vec<usize> {
+    let mut visible = Vec::with_capacity(rows.len());
+    let mut closed = None;
+    for (index, row) in rows.iter().enumerate() {
+        if let Row::Item(item) = row {
+            if closed.is_some_and(|depth| item.depth > depth) {
+                continue;
+            }
+            closed =
+                (item.branch && !is_open(&item.key).unwrap_or(item.open)).then_some(item.depth);
+        } else {
+            closed = None;
+        }
+        visible.push(index);
+    }
+    visible
 }
 
 impl Action {
-    fn check(&self, permissions: &Permissions) -> Result<(), String> {
+    pub(crate) fn check(&self, permissions: &Permissions) -> Result<(), String> {
         let long = match self {
             Action::Run(run) => return check_run(run, permissions),
             Action::Open { path, .. } => {
@@ -232,7 +531,7 @@ fn is_inside(path: &str) -> bool {
 }
 
 /// Leaves `text` in one line that can be shown.
-fn clean(text: &mut String) {
+pub(crate) fn clean(text: &mut String) {
     if text.chars().count() > MAX_TEXT {
         *text = text.chars().take(MAX_TEXT).collect();
         text.push('…');
@@ -282,16 +581,17 @@ mod tests {
                     text: "shop".into(),
                     detail: "package.json".into(),
                 },
-                Row::Item {
+                Row::Item(Item {
+                    key: "de v".into(),
                     text: "de v".into(),
-                    detail: String::new(),
                     action: Some(Action::Run(run)),
-                },
-                Row::Item {
+                    ..Item::default()
+                }),
+                Row::Item(Item {
+                    key: "x".into(),
                     text: "x".into(),
-                    detail: String::new(),
-                    action: None,
-                },
+                    ..Item::default()
+                }),
             ]
         );
         assert_eq!(read("{}"), Ok(PanelContent::default()));
@@ -345,6 +645,74 @@ mod tests {
         let copy = |len: usize| act(serde_json::json!({"type": "copy", "text": "x".repeat(len)}));
         assert!(copy(MAX_ACTION).is_ok());
         assert!(copy(MAX_ACTION + 1).is_err());
+    }
+
+    #[test]
+    fn rows_under_others() {
+        let content = read(
+            r#"{"rows":[
+            {"type":"item","text":"a","id":"1","open":true,"children":[
+                {"text":"b","children":[{"text":"c"}]},
+                {"text":"d"}]},
+            {"type":"item","text":"e","on_open":"more"},
+            {"type":"heading","text":"f"},
+            {"type":"item","text":"g"}]}"#,
+        )
+        .unwrap();
+        let shown = |is_open: &dyn Fn(&str) -> Option<bool>| {
+            let text = |index: usize| match &content.rows[index] {
+                Row::Heading { text, .. } => text.clone(),
+                Row::Item(item) => format!("{}{}", item.text, item.depth),
+            };
+            let rows = visible_rows(&content.rows, is_open);
+            rows.into_iter().map(text).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(shown(&|_| None), "a0 b1 d1 e0 f g0");
+        assert_eq!(shown(&|_| Some(true)), "a0 b1 c2 d1 e0 f g0");
+        assert_eq!(shown(&|id| (id == "1").then_some(false)), "a0 e0 f g0");
+        assert_eq!(
+            shown(&|id| (id == "1\nb").then_some(true)),
+            "a0 b1 c2 d1 e0 f g0"
+        );
+        let Row::Item(item) = &content.rows[1] else {
+            panic!("it is not an item");
+        };
+        assert_eq!((item.own_id(), item.branch), ("b", true));
+        // What is under another one is checked too.
+        let hidden = r#"{"rows":[{"type":"item","text":"a","children":[
+            {"text":"b","action":{"type":"run","program":"sh"}}]}]}"#;
+        assert!(read(hidden).is_err());
+        let button = r#"{"rows":[{"type":"item","text":"a","buttons":[
+            {"icon":"play","text":"b","action":{"type":"run","program":"sh"}}]}]}"#;
+        assert!(read(button).is_err());
+    }
+
+    #[test]
+    fn the_controls_and_tables() {
+        let choice = |options: &str| {
+            read(&format!(
+                r#"{{"controls":[[{{"type":"choice","id":"a","options":{options},"value":"z"}}]]}}"#
+            ))
+        };
+        let content = choice(r#"[["x","X\n"],["y","Y"]]"#).unwrap();
+        let Control::Choice { options, value, .. } = &content.controls[0][0] else {
+            panic!("it is not a choice");
+        };
+        assert_eq!((value.as_str(), options[0].1.as_str()), ("x", "X "));
+        assert!(choice("[]").is_err());
+        let twice =
+            r#"{"controls":[[{"type":"text","id":"a"}],[{"type":"button","id":"a","text":"b"}]]}"#;
+        assert!(read(twice).is_err());
+        let table = read(
+            r#"{"table":{"columns":[{"title":"a","width":5}],"rows":[{"cells":[{"text":"1"},{"text":"2"}]}]}}"#,
+        );
+        let table = table.unwrap().table.unwrap();
+        assert_eq!(
+            (table.columns[0].width, table.rows[0].cells.len()),
+            (Some(24), 1)
+        );
+        let run = r#"{"table":{"rows":[{"action":{"type":"run","program":"sh"}}]}}"#;
+        assert!(read(run).is_err());
     }
 
     #[test]

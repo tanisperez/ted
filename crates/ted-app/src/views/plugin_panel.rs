@@ -1,31 +1,28 @@
-//! A side panel of a plugin (#226). The plugin says which rows it has and what a click on each one
-//! does, and ted paints them and does it. What it shows comes from its session
-//! (`plugin_session.rs`).
+//! A side panel of a plugin (#226). The plugin says what it has, and ted paints it and does what a
+//! click says. What it shows comes from its session (`plugin_session.rs`), its controls are in
+//! `plugin_controls.rs` and its rows in `plugin_rows.rs`.
 
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::scroll::ScrollbarAxis;
 use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use ted_plugins::{Action, Empty, Icon as PluginIcon, PanelContent, PluginPanel, Row};
+use ted_plugins::{Action, Empty, Icon as PluginIcon, PanelContent, PluginPanel};
 use telaio_ui::components::{EmptyState, IconButton, SecondaryButton, SectionLabel};
 
 use super::explorer::{HEADER_BUTTON_SIZE, HEADER_ICON_SIZE};
+use super::plugin_controls::Field;
 use super::plugin_session::PluginSession;
 use super::root::{AppView, SidePanel};
-use super::scrollbars::scrollbar_overlay;
 use super::tasks::{TaskKey, Tasks};
+use crate::theme::PaletteExt;
 use crate::theme::metrics::EXPLORER_HEADER_HEIGHT;
-use crate::theme::{Palette, PaletteExt};
 
-const HEADING_HEIGHT: f32 = 28.0;
-/// Over each heading but the first.
-const HEADING_GAP: f32 = 6.0;
-const ITEM_HEIGHT: f32 = 26.0;
 /// A panel of an installed plugin, and its view once it has been shown in the open folder.
 pub(crate) struct PanelSlot {
     pub source: PluginPanel,
@@ -37,29 +34,76 @@ pub(crate) fn plugin_icon(icon: PluginIcon) -> IconName {
     match icon {
         PluginIcon::Book => IconName::Book,
         PluginIcon::Bug => IconName::Bug,
+        PluginIcon::Calendar => IconName::Calendar,
+        PluginIcon::Check => IconName::Check,
+        PluginIcon::Clock => IconName::Clock,
+        PluginIcon::Cloud => IconName::Cloud,
         PluginIcon::Code => IconName::Code,
+        PluginIcon::Copy => IconName::Copy,
         PluginIcon::Database => IconName::Database,
+        PluginIcon::Download => IconName::Download,
+        PluginIcon::Edit => IconName::Pencil,
+        PluginIcon::External => IconName::ExternalLink,
         PluginIcon::File => IconName::File,
         PluginIcon::Folder => IconName::Folder,
         PluginIcon::Globe => IconName::Globe,
+        PluginIcon::Info => IconName::Info,
+        PluginIcon::Key => IconName::KeyRound,
         PluginIcon::List => IconName::List,
+        PluginIcon::Lock => IconName::Lock,
+        PluginIcon::Mail => IconName::Mail,
+        PluginIcon::Minus => IconName::Minus,
         PluginIcon::Package => IconName::Package,
+        PluginIcon::Play => IconName::Play,
+        PluginIcon::Plus => IconName::Plus,
+        PluginIcon::Refresh => IconName::RefreshCw,
+        PluginIcon::Search => IconName::Search,
+        PluginIcon::Send => IconName::Send,
         PluginIcon::Server => IconName::Server,
+        PluginIcon::Settings => IconName::Settings,
+        PluginIcon::Star => IconName::Star,
+        PluginIcon::Stop => IconName::Square,
+        PluginIcon::Tag => IconName::Tag,
         PluginIcon::Terminal => IconName::Terminal,
+        PluginIcon::Trash => IconName::Trash,
+        PluginIcon::Upload => IconName::Upload,
+        PluginIcon::User => IconName::User,
         PluginIcon::Warning => IconName::CircleAlert,
     }
 }
 
 pub(crate) struct PluginPanelView {
-    source: PluginPanel,
-    session: Entity<PluginSession>,
-    tasks: Entity<Tasks>,
+    pub(super) source: PluginPanel,
+    pub(super) session: Entity<PluginSession>,
+    pub(super) tasks: Entity<Tasks>,
     /// Who runs the programs and opens the files.
     app: WeakEntity<AppView>,
-    /// What it shows, with the heights of its rows.
-    content: Option<Rc<PanelContent>>,
-    sizes: Rc<Vec<gpui_kit::Size<Pixels>>>,
-    scroll: VirtualListScrollHandle,
+    pub(super) focus_handle: FocusHandle,
+    pub(super) content: Option<Rc<PanelContent>>,
+    /// Its controls, by their id.
+    pub(super) fields: HashMap<String, Field>,
+    /// The field being written, until the plugin is told.
+    pub(super) typing: Option<(String, Task<()>)>,
+    /// The number of the last event of this panel.
+    pub(super) last_event: u64,
+    /// The rows the user has opened or closed, by their key.
+    pub(super) folds: HashMap<String, bool>,
+    /// The rows that are not under a closed one, by their index, and their sizes.
+    pub(super) visible: Vec<usize>,
+    pub(super) sizes: Rc<Vec<gpui_kit::Size<Pixels>>>,
+    pub(super) is_tree: bool,
+    pub(super) has_headings: bool,
+    /// The row the keys act on, the one under the pointer and the one with its menu open, by
+    /// their place in the panel.
+    pub(super) cursor: Option<usize>,
+    pub(super) hovered: Option<usize>,
+    pub(super) pinned: Option<usize>,
+    pub(super) scroll: VirtualListScrollHandle,
+    /// The width a drawing has, once it has been painted, and whether the button is down on it.
+    pub(super) drawing_width: Rc<Cell<f32>>,
+    pub(super) drawing_pressed: bool,
+    /// The one of a table and of a long list.
+    pub(super) long_scroll: UniformListScrollHandle,
 }
 
 impl PluginPanelView {
@@ -78,9 +122,23 @@ impl PluginPanelView {
             session,
             tasks,
             app,
+            focus_handle: cx.focus_handle(),
             content: None,
+            fields: HashMap::new(),
+            typing: None,
+            last_event: 0,
+            folds: HashMap::new(),
+            visible: Vec::new(),
             sizes: Rc::default(),
+            is_tree: false,
+            has_headings: false,
+            cursor: None,
+            hovered: None,
+            pinned: None,
             scroll: VirtualListScrollHandle::new(),
+            drawing_width: Rc::default(),
+            drawing_pressed: false,
+            long_scroll: UniformListScrollHandle::new(),
         }
     }
 
@@ -94,15 +152,10 @@ impl PluginPanelView {
             _ => false,
         };
         if !same {
-            let rows = content.as_ref().map_or(&[][..], |content| &content.rows);
-            let height = |(index, row): (usize, &Row)| match row {
-                Row::Heading { .. } if index == 0 => HEADING_HEIGHT,
-                Row::Heading { .. } => HEADING_HEIGHT + HEADING_GAP,
-                Row::Item { .. } => ITEM_HEIGHT,
-            };
-            let sizes = (rows.iter().enumerate()).map(|row| size(px(0.0), px(height(row))));
-            self.sizes = Rc::new(sizes.collect());
             self.content = content;
+            self.layout_rows();
+            // A form has come, and what is after it are other rows.
+            self.cursor = self.cursor.filter(|_| self.row_count() > 0);
         }
         cx.notify();
     }
@@ -112,7 +165,7 @@ impl PluginPanelView {
     }
 
     /// Does what a click on a row says.
-    fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         match action {
             Action::Run(run) => {
                 let key = TaskKey {
@@ -136,148 +189,15 @@ impl PluginPanelView {
             }
             Action::Link { url } => cx.open_url(&url),
             Action::Copy { text } => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-            Action::Event { id, value } => {
-                let panel = &self.source.manifest.id;
-                self.session
-                    .update(cx, |session, cx| session.event(panel, id, value, cx));
-            }
+            Action::Event { id, value } => self.tell(id, value, cx),
         }
-    }
-
-    fn render_rows(
-        &self,
-        range: std::ops::Range<usize>,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let palette = cx.palette();
-        let Some(content) = self.content.clone() else {
-            return Vec::new();
-        };
-        range
-            .filter_map(|index| Some((index, content.rows.get(index)?)))
-            .map(|(index, row)| self.render_row(index, row, &palette, cx))
-            .collect()
-    }
-
-    fn render_row(
-        &self,
-        index: usize,
-        row: &Row,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (text, detail, action) = match row {
-            Row::Heading { icon, text, detail } => {
-                return h_flex()
-                    .w_full()
-                    .h(px(HEADING_HEIGHT))
-                    .when(index > 0, |row| row.mt(px(HEADING_GAP)))
-                    .px(px(12.0))
-                    .gap(px(7.0))
-                    .items_center()
-                    .children(icon.map(|icon| {
-                        let color = match icon {
-                            PluginIcon::Warning => palette.warning,
-                            _ => palette.fg_subtle,
-                        };
-                        Icon::new(plugin_icon(icon))
-                            .flex_none()
-                            .size(px(14.0))
-                            .text_color(color)
-                    }))
-                    .child(
-                        div()
-                            .flex_none()
-                            .max_w(relative(0.6))
-                            .truncate()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(palette.fg)
-                            .child(text.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(11.0))
-                            .text_color(palette.fg_subtle)
-                            .child(detail.clone()),
-                    )
-                    .into_any_element();
-            }
-            Row::Item {
-                text,
-                detail,
-                action,
-            } => (text, detail, action),
-        };
-        let task = match action {
-            Some(Action::Run(run)) => Some(TaskKey {
-                panel: self.source.key(),
-                run: run.clone(),
-            }),
-            _ => None,
-        };
-        let running =
-            (task.as_ref()).is_some_and(|key| self.tasks.read(cx).find_running(key).is_some());
-        let hover = palette.hover;
-        let icon = match running {
-            true => Icon::new(IconName::Square).text_color(palette.danger),
-            false => Icon::new(IconName::Play).text_color(palette.fg_subtle),
-        };
-        div()
-            .w_full()
-            .h(px(ITEM_HEIGHT))
-            .px(px(6.0))
-            .child(
-                h_flex()
-                    .id(("plugin-row", index))
-                    .size_full()
-                    .pl(px(24.0))
-                    .pr(px(8.0))
-                    .gap(px(8.0))
-                    .items_center()
-                    .rounded(px(6.0))
-                    .when(running, |row| row.bg(palette.accent_subtle))
-                    .child(
-                        div()
-                            .flex_none()
-                            .max_w(relative(0.6))
-                            .truncate()
-                            .text_size(px(12.5))
-                            .text_color(palette.fg)
-                            .child(text.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_size(px(11.0))
-                            .text_color(palette.fg_subtle)
-                            .child(detail.clone()),
-                    )
-                    .when(task.is_some(), |row| {
-                        row.child(icon.flex_none().size(px(13.0)))
-                    })
-                    .when_some(action.clone(), |row, action| {
-                        row.cursor_pointer()
-                            .when(!running, |row| row.hover(move |row| row.bg(hover)))
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.act(action.clone(), window, cx)
-                            }))
-                    }),
-            )
-            .into_any_element()
     }
 
     /// What there is instead of rows.
     fn render_empty(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let session = self.session.read(cx);
         let empty = match session.content(&self.source.manifest.id)? {
-            Ok(content) if !content.rows.is_empty() => return None,
+            Ok(content) if content.has_rows() => return None,
             Ok(content) => content.empty.clone()?,
             Err(error) => Empty {
                 icon: Some(PluginIcon::Warning),
@@ -314,9 +234,26 @@ impl PluginPanelView {
 }
 
 impl Render for PluginPanelView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_controls(window, cx);
         let palette = cx.palette();
+        let stopped = self.session.read(cx).content(&self.source.manifest.id);
+        let stopped = matches!(stopped, Some(Err(_)));
         let empty = self.render_empty(cx);
+        let controls = self
+            .render_controls(&palette, window, cx)
+            .filter(|_| !stopped);
+        let has_rows = (self.content.as_ref()).is_some_and(|content| content.has_rows());
+        // A form, with nothing under it.
+        let only_controls = controls.is_some() && empty.is_none() && !has_rows;
+        let controls = controls.map(|controls| match only_controls {
+            true => controls.flex_1().min_h_0(),
+            false => controls
+                .flex_none()
+                .max_h(relative(0.6))
+                .border_b_1()
+                .border_color(palette.border),
+        });
         let header = h_flex()
             .h(px(EXPLORER_HEADER_HEIGHT))
             .flex_none()
@@ -332,33 +269,25 @@ impl Render for PluginPanelView {
                     .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
             );
         let body = match empty {
-            Some(empty) => div().flex_1().min_h_0().child(empty),
-            None => div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(
-                    v_virtual_list(
-                        cx.entity(),
-                        "plugin-rows",
-                        self.sizes.clone(),
-                        |view, range, _, cx| view.render_rows(range, cx),
-                    )
-                    .size_full()
-                    .track_scroll(&self.scroll),
-                )
-                .child(scrollbar_overlay(
-                    &self.scroll,
-                    ScrollbarAxis::Vertical,
-                    "plugin-scrollbar",
-                    &palette,
-                )),
+            Some(empty) => empty,
+            None => self.render_body(&palette, cx),
         };
         v_flex()
             .size_full()
             .bg(palette.chrome)
             .child(header)
-            .child(body)
+            .children(controls)
+            .when(!only_controls, |panel| {
+                panel.child(
+                    div()
+                        .id("plugin-body")
+                        .flex_1()
+                        .min_h_0()
+                        .track_focus(&self.focus_handle)
+                        .on_key_down(cx.listener(Self::key_down))
+                        .child(body),
+                )
+            })
     }
 }
 

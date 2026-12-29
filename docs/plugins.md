@@ -140,8 +140,11 @@ name of the plugin. The keys are a suggestion, written as in `settings.toml`: if
 them, the command starts with none. The user can change them, and `settings.toml` keeps the change
 while the plugin is not there.
 
-The icons: `book`, `bug`, `code`, `database`, `file`, `folder`, `globe`, `list`, `package`, `server`,
-`terminal` and `warning`, which has the color of the warnings.
+The icons: `book`, `bug`, `calendar`, `check`, `clock`, `cloud`, `code`, `copy`, `database`,
+`download`, `edit`, `external`, `file`, `folder`, `globe`, `info`, `key`, `list`, `lock`, `mail`,
+`minus`, `package`, `play`, `plus`, `refresh`, `search`, `send`, `server`, `settings`, `star`,
+`stop`, `tag`, `terminal`, `trash`, `upload`, `user` and `warning`, which has the color of the
+warnings.
 
 ## Messages
 
@@ -153,7 +156,8 @@ which one it is, and `panels` has the ids of the panels that show now, none if t
 | --- | --- | --- |
 | `folder` | The first one, when something of the folder changes, and when the user looks again | The ones below |
 | `show` | A panel shows that was hidden | |
-| `event` | The user clicked on a row with an `event` action | `panel`, `id` and `value` |
+| `event` | The user clicked on something with an `event` action, pressed a button or changed a control | `panel`, `id`, `value` and `values`, what every control of the panel has |
+| `rows` | Rows of a long list are about to be seen | `panel`, `start` and `end`, which is not included |
 | `response` | A server answered, or it did not | See "Requests" |
 
 The texts of the files follow the line of `folder`, one after another, with nothing between them:
@@ -188,7 +192,7 @@ The answer, in JSON:
 }
 ```
 
-`empty` shows when there are no rows, and with `retry` it has a button that looks at the folder and
+`empty` shows when there is nothing else under the controls, and with `retry` it has a button that looks at the folder and
 the programs again. A panel that is not in the answer stays as it was. A plugin answers `{}` to a
 message it does not know.
 
@@ -204,11 +208,98 @@ message it does not know.
 
 A program without permission, or a path out of the open folder, makes the whole answer invalid.
 
+### Rows
+
+An `item` can have more than its `text`, its `detail` and its `action`:
+
+| Field | |
+| --- | --- |
+| `icon` | One of the icons of ted |
+| `badge` | `text` and `tone`: `neutral`, `info`, `success`, `warning` or `danger` |
+| `buttons` | More things to do with it, each with `icon`, `text` and `action`. They show with the pointer over the row, three at most, and the others in a menu |
+| `children` | The rows under it, which are items too |
+| `open` | Whether they show at first. Then the user says |
+| `on_open` | The id of the event for when it opens, with the `id` of the row as its value. For rows the plugin does not have yet |
+| `id` | What tells it from the rows beside it. Without one it is its text |
+
+### Controls
+
+`controls` has the lines of controls of a panel, each one a list. They stay over the rows.
+
+```json
+"controls": [
+  [{"type": "text", "id": "filter", "placeholder": "Number or client", "value": ""}],
+  [{"type": "choice", "id": "state", "options": [["", "All"], ["sent", "Sent"]], "value": ""},
+   {"type": "button", "id": "new", "text": "New", "icon": "plus", "primary": true}],
+  [{"type": "check", "id": "mine", "label": "Only mine", "value": false}]
+]
+```
+
+- `text` can have a `label`, an `error` that shows under it, and `lines` to show more than one.
+- `choice` can have a `label`.
+- `button` can be `disabled`. Enter in a field presses the `primary` one.
+
+A change is an `event` with the id of the control and what it has now. A field tells a moment after
+the last key. ted keeps what the user writes: `value` is what the control has at first, and giving
+another one later replaces it. So the plugin keeps there the last value it got, and changes it only
+to write in the field itself, for example to empty it.
+
+### Tables
+
+`table` shows instead of the rows:
+
+```json
+"table": {
+  "columns": [{"title": "Client"}, {"title": "Total", "right": true, "width": 80, "sort": "by-total", "sorted": "ascending"}],
+  "rows": [{"cells": [{"text": "Ana"}, {"text": "12.50", "tone": "danger"}], "action": {"type": "event", "id": "open", "value": "7"}}]
+}
+```
+
+A click on the title of a column with `sort` is that event, and the plugin sends the rows sorted.
+
+### Long lists
+
+A list with thousands of rows is not sent whole. The panel has `total` and no rows, and ted asks
+for the ones it shows:
+
+1. The panel is `{"total": 12480}`.
+2. ted sends `{"type":"rows","panels":["log"],"panel":"log","start":300,"end":400}`.
+3. The answer is `{"rows": [...]}`, with items. Those the plugin does not have yet are
+   `{"loading": true}`, and it asks its server for them.
+4. When the panel is in an answer again, after that response, ted asks again for the rows it shows.
+
+### Drawings
+
+`canvas` is a drawing, for what rows cannot show. `width` and `height` say how its shapes are
+measured, and it takes the width of the panel.
+
+```json
+"canvas": {
+  "width": 300, "height": 200, "input": "pointer",
+  "shapes": [
+    {"type": "rect", "x": 10, "y": 10, "width": 80, "height": 40, "radius": 6, "fill": "raised", "stroke": "border",
+     "action": {"type": "event", "id": "shelf", "value": "1"}},
+    {"type": "circle", "x": 150, "y": 30, "radius": 10, "fill": "accent"},
+    {"type": "line", "points": [[50, 50], [150, 30]], "width": 2, "color": "accent", "dashed": true},
+    {"type": "text", "x": 50, "y": 30, "text": "Paper", "size": 12, "color": "text", "align": "center"},
+    {"type": "icon", "x": 200, "y": 30, "icon": "check", "size": 14, "color": "success"}
+  ]
+}
+```
+
+The colors are the ones of the theme: `text`, `muted`, `background`, `raised`, `border`, `accent`,
+`soft`, `info`, `success`, `warning` and `danger`. With `input`, the pointer and the keys over the
+drawing are that event. Its value is `down 10.0 24.5`, `move`, `up` or `key enter`.
+
+There can be 20 000 rows, or 10 million in a long list, and 2000 shapes.
+
+### An example
+
 A plugin keeps what it knows in its memory. For example, a click on an order of a list:
 
 1. The row has `{"type": "event", "id": "detail", "value": "A-1"}`.
 2. The user clicks, and the plugin gets
-   `{"type":"event","panels":["orders"],"panel":"orders","id":"detail","value":"A-1"}`.
+   `{"type":"event","panels":["orders"],"panel":"orders","id":"detail","value":"A-1","values":{}}`.
 3. Its answer has the panel again, now with a text that says it is loading, and the request.
 4. The response is another message, and its answer has the panel with the detail.
 

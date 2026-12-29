@@ -9,3 +9,6 @@ _version: 2
 "plugins.panel.stopped":
   en: "%{name} has stopped"
   es: "%{name} se ha parado"
+"plugins.panel.more":
+  en: "More actions"
+  es: "Más acciones"
