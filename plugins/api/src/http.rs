@@ -1,10 +1,11 @@
-//! What a panel asks its servers, and what they answer. ted makes the requests, only to the servers
+//! What a plugin asks its servers, and what they answer. ted makes the requests, only to the servers
 //! of `permissions.http` in the manifest.
 
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "UPPERCASE")]
+#[non_exhaustive]
 pub enum Method {
     #[default]
     Get,
@@ -17,6 +18,7 @@ pub enum Method {
 
 /// A request to a server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
 pub struct Request {
     /// Any name, to know what the response is of.
     pub id: String,
@@ -60,6 +62,7 @@ impl Request {
 
 /// What a server answered, also when it says that something is wrong.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Response {
     pub status: u16,
     /// The names in lowercase.
@@ -68,6 +71,15 @@ pub struct Response {
 }
 
 impl Response {
+    /// For the tests of a plugin.
+    pub fn new(status: u16, body: impl Into<String>) -> Self {
+        Self {
+            status,
+            headers: Vec::new(),
+            body: body.into(),
+        }
+    }
+
     /// Whether the status is of the ones from 200 to 299.
     pub fn is_ok(&self) -> bool {
         (200..300).contains(&self.status)
@@ -84,6 +96,7 @@ impl Response {
 /// Why there is no response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum RequestError {
     /// The server was not found or did not accept the connection, or it was cut.
     Unreachable,

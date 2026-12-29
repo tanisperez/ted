@@ -1,5 +1,5 @@
 //! The HTTP requests of the plugins (#242). A plugin never opens a connection: it says which
-//! request it wants with the answer of its panel, ted makes it on a thread of its own, only to the
+//! request it wants in the answer of any message, ted makes it on a thread of its own, only to the
 //! servers of the permission, and gives the plugin the response with another message.
 
 use std::collections::VecDeque;
@@ -24,9 +24,9 @@ const MAX_ID: usize = 200;
 const MAX_HEADERS: usize = 50;
 const MAX_HEADER: usize = 8 * 1024;
 const MAX_REDIRECTS: usize = 5;
-/// The most requests of a panel at once. The others wait.
+/// The most requests of a plugin at once. The others wait.
 const MAX_RUNNING: usize = 6;
-/// The most requests a panel makes by itself, until the user or a file asks for it again. It stops
+/// The most requests a plugin makes by itself, until the user does something or a file changes. It stops
 /// a plugin that asks for more with each response, forever.
 const MAX_MADE: usize = 200;
 
@@ -320,7 +320,7 @@ fn is_header(name: &str, value: &str) -> bool {
         && !lower.starts_with("proxy-")
 }
 
-/// The requests of a panel that have no response yet.
+/// The requests of a plugin that have no response yet.
 #[derive(Debug, Default)]
 pub struct Requests {
     running: Vec<Request>,
@@ -330,7 +330,7 @@ pub struct Requests {
 }
 
 impl Requests {
-    /// The user, or a file that changed, asks for the panel again.
+    /// The user did something, or a file changed.
     pub fn restart(&mut self) {
         self.made = 0;
     }

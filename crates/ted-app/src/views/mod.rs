@@ -21,6 +21,7 @@ mod location;
 mod logo;
 mod markdown;
 mod plugin_panel;
+mod plugin_session;
 mod plugins;
 mod root;
 pub(crate) mod scrollbars;

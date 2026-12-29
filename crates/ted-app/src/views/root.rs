@@ -5,6 +5,7 @@
 //! folder (folder mode, with the explorer and one tab per open file). Files load in the
 //! background into their document; a load whose document was closed meanwhile is dropped.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -262,6 +263,9 @@ pub struct AppView {
     pub(crate) session: super::session::Session,
     /// The panels of the installed plugins (#226).
     pub(crate) plugin_panels: Vec<super::plugin_panel::PanelSlot>,
+    /// The talk with each of their plugins in the open folder.
+    pub(crate) plugin_sessions:
+        HashMap<ted_plugins::PluginId, Entity<super::plugin_session::PluginSession>>,
     /// What runs for them, and its output (#227).
     pub(crate) tasks: Entity<super::tasks::Tasks>,
     console: Entity<super::console::ConsoleView>,
@@ -381,6 +385,7 @@ impl AppView {
             formatter,
             session: Default::default(),
             plugin_panels: Vec::new(),
+            plugin_sessions: HashMap::new(),
             tasks,
             console,
             _activation: activation,

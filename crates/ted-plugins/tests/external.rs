@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use pretty_assertions::assert_eq;
 use ted_plugins::{
-    Folder, Host, Icon, Package, Row, Run, Version, add_languages, installed, panels,
+    Action, Folder, Host, Icon, Message, Package, Row, Run, Version, add_languages, installed,
+    panels,
 };
 use telaio_syntax::{ConfigTarget, Highlight, Language, SyntaxTree};
 use telaio_text::Buffer;
@@ -70,8 +71,16 @@ fn npm() {
             r#"{"scripts":{"dev":"vite"}}"#.into(),
         )],
     };
+    let show = |folder: Folder| {
+        let message = Message::Folder {
+            folder: folder.into(),
+            refresh: true,
+        };
+        let mut answer = panel.plugin.tell(&message, &["scripts".into()]).unwrap();
+        answer.panels.remove("scripts").unwrap()
+    };
     assert_eq!(
-        panel.describe(&folder, true).content.unwrap().rows,
+        show(folder).rows,
         [
             Row::Heading {
                 icon: Some(Icon::Package),
@@ -81,16 +90,16 @@ fn npm() {
             Row::Item {
                 text: "dev".into(),
                 detail: "vite".into(),
-                run: Some(Run {
+                action: Some(Action::Run(Run {
                     program: "npm".into(),
                     args: vec!["run".into(), "dev".into()],
                     dir: "web".into(),
-                }),
+                })),
             },
         ]
     );
-    panel.restart();
-    let nothing = panel.describe(&Folder::default(), false).content.unwrap();
+    panel.plugin.restart();
+    let nothing = show(Folder::default());
     assert!(nothing.rows.is_empty() && nothing.empty.is_some());
 }
 

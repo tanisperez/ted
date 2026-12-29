@@ -257,7 +257,7 @@ impl AppView {
         let title = key.run.title();
         let plugin = (self.plugin_panels.iter())
             .find(|panel| panel.source.key() == key.panel)
-            .map(|panel| panel.source.name.clone())
+            .map(|panel| panel.source.plugin.name.clone())
             .unwrap_or_default();
         let question = Question {
             title: t!("tasks.trust.title", folder = display_name(&root)).into(),

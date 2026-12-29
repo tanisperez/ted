@@ -20,44 +20,55 @@
 //! ted_plugin_api::export!(Shout);
 //! ```
 //!
-//! A panel with the orders of a server, which has to be in `permissions.http` of the manifest:
+//! A panel with the orders of a server, which has to be in `permissions.http` of the manifest. A
+//! click on an order asks the server for its detail:
 //!
 //! ```
-//! use ted_plugin_api::{Empty, Folder, Icon, Item, Panel, Plugin, Request, RequestError, Response};
+//! use ted_plugin_api::{
+//!     Action, Empty, Event, Icon, Item, Panel, Plugin, Request, RequestError, Response, Ted,
+//! };
+//!
+//! const SERVER: &str = "https://orders.example.com";
 //!
 //! #[derive(Default)]
 //! struct Orders {
 //!     /// What the server said, once it has.
 //!     list: Option<Result<Response, RequestError>>,
+//!     detail: String,
 //! }
 //!
 //! impl Plugin for Orders {
-//!     fn panel(&mut self, _panel: &str, folder: &Folder) -> Panel {
-//!         if folder.refresh {
-//!             self.list = None;
-//!         }
-//!         let message = |icon, title: &str| {
-//!             Panel::empty(Empty { icon, title: title.into(), text: String::new(), retry: false })
-//!         };
-//!         match &self.list {
-//!             None => {
-//!                 let mut panel = message(Icon::Server, "Loading");
-//!                 panel.request(Request::get("list", "https://orders.example.com/list.txt"));
-//!                 panel
-//!             }
-//!             Some(Ok(response)) if response.is_ok() => {
-//!                 let mut panel = Panel::default();
-//!                 for order in response.body.lines() {
-//!                     panel.item(Item::new(order));
-//!                 }
-//!                 panel
-//!             }
-//!             Some(_) => message(Icon::Warning, "The orders cannot be read"),
+//!     fn refresh(&mut self, ted: &mut Ted) {
+//!         self.list = None;
+//!         ted.request(Request::get("list", format!("{SERVER}/list.txt")));
+//!     }
+//!
+//!     fn event(&mut self, event: &Event, ted: &mut Ted) {
+//!         if event.id == "detail" {
+//!             ted.request(Request::get("detail", format!("{SERVER}/{}.txt", event.value)));
 //!         }
 //!     }
 //!
-//!     fn response(&mut self, _panel: &str, _id: &str, response: Result<Response, RequestError>) {
-//!         self.list = Some(response);
+//!     fn response(&mut self, id: &str, response: Result<Response, RequestError>, _: &mut Ted) {
+//!         match id {
+//!             "list" => self.list = Some(response),
+//!             _ => self.detail = response.map(|response| response.body).unwrap_or_default(),
+//!         }
+//!     }
+//!
+//!     fn panel(&mut self, _panel: &str, _ted: &mut Ted) -> Panel {
+//!         match &self.list {
+//!             None => Panel::empty(Empty::new(Icon::Server, "Loading")),
+//!             Some(Ok(response)) if response.is_ok() => {
+//!                 let mut panel = Panel::default();
+//!                 panel.heading(Icon::Server, "Orders", &self.detail);
+//!                 for order in response.body.lines() {
+//!                     panel.item(Item::new(order).action(Action::event("detail", order)));
+//!                 }
+//!                 panel
+//!             }
+//!             Some(_) => Panel::empty(Empty::new(Icon::Warning, "Cannot be read").retry()),
+//!         }
 //!     }
 //! }
 //!
@@ -65,16 +76,19 @@
 //! ```
 
 mod analysis;
+mod context;
 #[doc(hidden)]
 pub mod guest;
 mod http;
 mod panel;
 
 pub use analysis::{Analysis, Color, Link};
+pub use context::Ted;
 pub use http::{Method, Request, RequestError, Response};
-pub use panel::{Empty, File, Folder, Icon, Item, Panel, Row, Run};
+pub use panel::{Action, Empty, Event, File, Folder, Icon, Item, Panel, Row, Run};
 
-/// A plugin. ted makes one when it first needs it and keeps it until it closes.
+/// A plugin. ted makes one when it first needs it and keeps it until it closes, so what it knows
+/// goes in its fields. ted calls it for one thing at a time.
 pub trait Plugin: Default {
     /// The colors and links of `text`, a file of the language with the id `language` of the
     /// manifest. Called for the languages with `analyze = true`, with the whole text, when a file
@@ -84,17 +98,27 @@ pub trait Plugin: Default {
         Analysis::default()
     }
 
-    /// What the panel with the id `panel` of the manifest shows. Called when it opens and when the
-    /// files of `folder` change. ted keeps nothing of the last one but which rows are running.
-    fn panel(&mut self, panel: &str, folder: &Folder) -> Panel {
-        let _ = (panel, folder);
+    /// A folder opened, or the user wants to look again: what came from a server is old. The
+    /// panels shown are made after it.
+    fn refresh(&mut self, ted: &mut Ted) {
+        let _ = ted;
+    }
+
+    /// What the panel with the id `panel` of the manifest shows. Called when it opens, when the
+    /// files of the folder change, and after each event and response while it is shown.
+    fn panel(&mut self, panel: &str, ted: &mut Ted) -> Panel {
+        let _ = (panel, ted);
         Panel::default()
     }
 
-    /// The response of a request of the panel with the id `panel`, or why there is none. The
-    /// plugin only has to keep what it needs: `panel` is called after it.
-    fn response(&mut self, panel: &str, id: &str, response: Result<Response, RequestError>) {
-        let _ = (panel, id, response);
+    /// The user clicked on something with [`Action::Event`].
+    fn event(&mut self, event: &Event, ted: &mut Ted) {
+        let _ = (event, ted);
+    }
+
+    /// The response of the request `id`, or why there is none.
+    fn response(&mut self, id: &str, response: Result<Response, RequestError>, ted: &mut Ted) {
+        let _ = (id, response, ted);
     }
 }
 

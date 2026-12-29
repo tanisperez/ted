@@ -4,6 +4,7 @@
 //! Everything here may read files or compile, so nothing is meant for the main thread except
 //! [`Plugin::call`], which only queues. See `docs/plugins.md` for the format and the protocol.
 
+mod client;
 mod host;
 mod http;
 mod languages;
@@ -13,6 +14,7 @@ mod panels;
 mod runtime;
 mod store;
 
+pub use client::{Answer, Folder, Message, PluginClient, PluginError};
 pub use host::Host;
 pub use http::{Method, Request, RequestError, Requests, Response};
 pub use languages::add_languages;
@@ -21,9 +23,7 @@ pub use manifest::{
     PanelManifest, Permissions, PluginId,
 };
 pub use package::{InstallError, Package, PackageError};
-pub use panels::{
-    Empty, Folder, PanelAnswer, PanelContent, PanelError, PluginPanel, Row, Run, panels,
-};
+pub use panels::{Action, Empty, PanelContent, PluginPanel, Row, Run, panels};
 pub use runtime::{Limits, ModuleError, Plugin, Runtime, Stopped};
 pub use semver::Version;
 pub use store::{Installed, installed, remove};

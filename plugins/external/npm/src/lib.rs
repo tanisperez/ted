@@ -1,7 +1,7 @@
 //! npm for ted: a panel with the scripts of each `package.json` of the folder. A click runs one.
 
 use serde_json::Value;
-use ted_plugin_api::{Empty, File, Folder, Icon, Item, Panel, Plugin, Run};
+use ted_plugin_api::{Empty, File, Icon, Item, Panel, Plugin, Run, Ted};
 
 const NPM: &str = "npm";
 const MANIFEST: &str = "package.json";
@@ -12,15 +12,12 @@ pub struct Npm;
 ted_plugin_api::export!(Npm);
 
 impl Plugin for Npm {
-    fn panel(&mut self, _panel: &str, folder: &Folder) -> Panel {
+    fn panel(&mut self, _panel: &str, ted: &mut Ted) -> Panel {
+        let folder = ted.folder();
         let texts = Texts::of(&folder.language);
         let empty = |icon, (title, text): (&str, &str), retry| {
-            Panel::empty(Empty {
-                icon,
-                title: title.into(),
-                text: text.into(),
-                retry,
-            })
+            let empty = Empty::new(icon, title).text(text);
+            Panel::empty(if retry { empty.retry() } else { empty })
         };
         if folder.files.is_empty() {
             return empty(Icon::Package, texts.no_package, false);
@@ -74,7 +71,7 @@ fn add_package(panel: &mut Panel, file: &File, folder: &str, broken: &str) {
     panel.heading(Icon::Package, named(package["name"].as_str()), detail);
     for (name, command) in scripts {
         let run = Run::new(NPM, ["run", name]).dir(dir);
-        panel.item(Item::new(name).detail(command).run(run));
+        panel.item(Item::new(name).detail(command).action(run.into()));
     }
 }
 
@@ -124,23 +121,17 @@ const SPANISH: Texts = Texts {
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
-    use ted_plugin_api::Row;
+    use ted_plugin_api::{Action, Folder, Row};
 
     use super::*;
 
     fn show(files: &[(&str, &str)], programs: &[&str]) -> Panel {
-        let files = files.iter().map(|(path, text)| File {
-            path: path.to_string(),
-            text: text.to_string(),
-        });
-        let folder = Folder {
-            name: "work".into(),
-            language: "en".into(),
-            programs: programs.iter().map(|program| program.to_string()).collect(),
-            files: files.collect(),
-            ..Folder::default()
-        };
-        Npm.panel("scripts", &folder)
+        let mut folder = Folder::new("work");
+        folder.programs = programs.iter().map(|program| program.to_string()).collect();
+        folder.files = (files.iter())
+            .map(|(path, text)| File::new(*path, *text))
+            .collect();
+        Npm.panel("scripts", &mut Ted::new(folder))
     }
 
     /// Each row in a line: the headings with `#`, and what the others run.
@@ -148,12 +139,16 @@ mod tests {
         let line = |row: &Row| match row {
             Row::Heading { text, detail, .. } => format!("# {text} ({detail})"),
             Row::Item(item) => {
-                let run = item.run.as_ref().map(|run| {
-                    let (program, args) = (&run.program, run.args.join(" "));
-                    format!(" -> {program} {args} in {:?}", run.dir)
-                });
-                format!("{}: {}{}", item.text, item.detail, run.unwrap_or_default())
+                let run = match &item.action {
+                    Some(Action::Run(run)) => {
+                        let (program, args) = (&run.program, run.args.join(" "));
+                        format!(" -> {program} {args} in {:?}", run.dir)
+                    }
+                    _ => String::new(),
+                };
+                format!("{}: {}{run}", item.text, item.detail)
             }
+            _ => String::new(),
         };
         panel.rows.iter().map(line).collect()
     }

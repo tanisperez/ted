@@ -1,15 +1,9 @@
-//! A side panel of a plugin (#226). The plugin says which rows it has and ted paints them. It is
-//! asked, in the background, when the panel opens and when the files it reads change. A panel
-//! that is not shown watches nothing.
-//!
-//! A panel may ask its servers for something (#242). ted makes each request and gives the plugin
-//! the response, which makes the panel again. The requests go on while the panel is hidden, and
-//! end with the folder.
+//! A side panel of a plugin (#226). The plugin says which rows it has and what a click on each one
+//! does, and ted paints them and does it. What it shows comes from its session
+//! (`plugin_session.rs`).
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::hash_map::Entry;
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollbarAxis;
@@ -17,19 +11,14 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use ted_plugins::{
-    Empty, Folder, Icon as PluginIcon, PanelAnswer, PanelContent, PanelError, PluginPanel, Request,
-    Requests, Row,
-};
-use ted_tasks::{find_program, forget_search_path, search_path};
-use ted_workspace::{FolderWatcher, NamedFiles};
+use ted_plugins::{Action, Empty, Icon as PluginIcon, PanelContent, PluginPanel, Row};
 use telaio_ui::components::{EmptyState, IconButton, SecondaryButton, SectionLabel};
 
 use super::explorer::{HEADER_BUTTON_SIZE, HEADER_ICON_SIZE};
+use super::plugin_session::PluginSession;
 use super::root::{AppView, SidePanel};
 use super::scrollbars::scrollbar_overlay;
 use super::tasks::{TaskKey, Tasks};
-use crate::state::launch::display_name;
 use crate::theme::metrics::EXPLORER_HEADER_HEIGHT;
 use crate::theme::{Palette, PaletteExt};
 
@@ -37,9 +26,6 @@ const HEADING_HEIGHT: f32 = 28.0;
 /// Over each heading but the first.
 const HEADING_GAP: f32 = 6.0;
 const ITEM_HEIGHT: f32 = 26.0;
-/// How long the files have to stay still before they are read again.
-const CHANGES_PAUSE: Duration = Duration::from_millis(200);
-
 /// A panel of an installed plugin, and its view once it has been shown in the open folder.
 pub(crate) struct PanelSlot {
     pub source: PluginPanel,
@@ -64,236 +50,98 @@ pub(crate) fn plugin_icon(icon: PluginIcon) -> IconName {
     }
 }
 
-/// What the panel shows, and what it was made from.
-struct Loaded {
-    files: NamedFiles,
-    folder: Folder,
-    content: Rc<Result<PanelContent, PanelError>>,
-}
-
 pub(crate) struct PluginPanelView {
     source: PluginPanel,
-    root: PathBuf,
-    excludes: Vec<String>,
+    session: Entity<PluginSession>,
     tasks: Entity<Tasks>,
-    /// Who runs the programs.
+    /// Who runs the programs and opens the files.
     app: WeakEntity<AppView>,
-    loaded: Option<Loaded>,
-    /// The turn of what it shows ([`PanelAnswer::turn`]).
-    turn: u64,
-    /// What came from the servers is old, until the plugin is told.
-    old: bool,
-    requests: Requests,
-    /// The ones being made, by their id.
-    fetching: HashMap<String, Task<()>>,
-    /// The heights of the rows.
+    /// What it shows, with the heights of its rows.
+    content: Option<Rc<PanelContent>>,
     sizes: Rc<Vec<gpui_kit::Size<Pixels>>>,
-    /// Asking the plugin. A new one drops the one before.
-    loading: Option<Task<()>>,
-    /// The watcher of the folders with files of the plugin, while the panel is shown.
-    watching: Option<(FolderWatcher, Task<()>)>,
     scroll: VirtualListScrollHandle,
 }
 
 impl PluginPanelView {
     fn new(
         source: PluginPanel,
-        root: PathBuf,
-        excludes: Vec<String>,
+        session: Entity<PluginSession>,
         tasks: Entity<Tasks>,
         app: WeakEntity<AppView>,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&tasks, |_, _, cx| cx.notify()).detach();
+        cx.observe(&session, |view, _, cx| view.session_changed(cx))
+            .detach();
         Self {
             source,
-            root,
-            excludes,
+            session,
             tasks,
             app,
-            loaded: None,
-            turn: 0,
-            old: true,
-            requests: Requests::default(),
-            fetching: HashMap::new(),
+            content: None,
             sizes: Rc::default(),
-            loading: None,
-            watching: None,
             scroll: VirtualListScrollHandle::new(),
         }
     }
 
-    /// The panel shows now: looks for its files in the whole folder. What it had stays meanwhile.
-    fn shown(&mut self, cx: &mut Context<Self>) {
-        self.load(None, cx);
-    }
-
-    /// The panel does not show any more.
-    fn hidden(&mut self) {
-        self.loading = None;
-        self.watching = None;
-    }
-
-    /// The refresh button: also looks for the programs again, and starts a plugin that stopped.
-    fn refresh(&mut self, cx: &mut Context<Self>) {
-        forget_search_path();
-        if let Some(loaded) = &self.loaded
-            && loaded.content.is_err()
-        {
-            self.source.restart();
-            self.loaded = None;
-            // Of the one that stopped.
-            self.requests = Requests::default();
-            self.fetching.clear();
-        }
-        self.old = true;
-        self.load(None, cx);
-    }
-
-    /// Reads the files, `known` or found again, and asks the plugin if anything has changed.
-    fn load(&mut self, known: Option<NamedFiles>, cx: &mut Context<Self>) {
-        self.requests.restart();
-        let old = self.old;
-        let source = self.source.clone();
-        let (root, excludes) = (self.root.clone(), self.excludes.clone());
-        let last = (self.loaded.as_ref())
-            .filter(|loaded| loaded.content.is_ok())
-            .map(|loaded| loaded.folder.clone());
-        let wait = known.is_some();
-        let language = rust_i18n::locale().to_string();
-        self.loading = Some(cx.spawn(async move |this, cx| {
-            if wait {
-                cx.background_executor().timer(CHANGES_PAUSE).await;
-            }
-            let load = cx.background_spawn(async move {
-                let permissions = &source.permissions;
-                let files =
-                    known.unwrap_or_else(|| NamedFiles::find(&root, &excludes, &permissions.read));
-                let programs = match permissions.run.is_empty() {
-                    true => Vec::new(),
-                    false => {
-                        let path = search_path();
-                        (permissions.run.iter())
-                            .filter(|program| find_program(program, &path).is_some())
-                            .cloned()
-                            .collect()
-                    }
-                };
-                let folder = Folder {
-                    name: display_name(&root),
-                    language,
-                    programs,
-                    files: files.read(),
-                };
-                let answer =
-                    (old || last.as_ref() != Some(&folder)).then(|| source.describe(&folder, old));
-                (files, folder, answer)
-            });
-            let (files, folder, answer) = load.await;
-            let _ = this.update(cx, |view, cx| {
-                view.watch(&files, cx);
-                if let Some(answer) = answer {
-                    view.old = false;
-                    let content = match &view.loaded {
-                        Some(loaded) => loaded.content.clone(),
-                        None => Rc::new(Ok(PanelContent::default())),
-                    };
-                    view.loaded = Some(Loaded {
-                        files,
-                        folder,
-                        content,
-                    });
-                    view.show_answer(answer, cx);
-                }
-            });
-        }));
-    }
-
-    /// Shows what the plugin answered, unless it already shows something later, and makes the
-    /// requests it has.
-    fn show_answer(&mut self, answer: PanelAnswer, cx: &mut Context<Self>) {
-        let PanelAnswer { turn, mut content } = answer;
-        let Some(loaded) = self.loaded.as_mut().filter(|_| turn > self.turn) else {
-            return;
+    fn session_changed(&mut self, cx: &mut Context<Self>) {
+        let content = match self.session.read(cx).content(&self.source.manifest.id) {
+            Some(Ok(content)) => Some(content.clone()),
+            _ => None,
         };
-        self.turn = turn;
-        if let Ok(shown) = &mut content
-            && !self.requests.add(std::mem::take(&mut shown.requests))
-        {
-            content = Err(PanelError::Answer("it never stops making requests".into()));
-        }
-        let rows = content.as_ref().map_or(&[][..], |content| &content.rows);
-        let height = |(index, row): (usize, &Row)| match row {
-            Row::Heading { .. } if index == 0 => HEADING_HEIGHT,
-            Row::Heading { .. } => HEADING_HEIGHT + HEADING_GAP,
-            Row::Item { .. } => ITEM_HEIGHT,
+        let same = match (&content, &self.content) {
+            (Some(new), Some(old)) => Rc::ptr_eq(new, old),
+            _ => false,
         };
-        let sizes = (rows.iter().enumerate()).map(|row| size(px(0.0), px(height(row))));
-        self.sizes = Rc::new(sizes.collect());
-        loaded.content = Rc::new(content);
-        self.fetch(cx);
+        if !same {
+            let rows = content.as_ref().map_or(&[][..], |content| &content.rows);
+            let height = |(index, row): (usize, &Row)| match row {
+                Row::Heading { .. } if index == 0 => HEADING_HEIGHT,
+                Row::Heading { .. } => HEADING_HEIGHT + HEADING_GAP,
+                Row::Item { .. } => ITEM_HEIGHT,
+            };
+            let sizes = (rows.iter().enumerate()).map(|row| size(px(0.0), px(height(row))));
+            self.sizes = Rc::new(sizes.collect());
+            self.content = content;
+        }
         cx.notify();
     }
 
-    /// Makes the requests that can start now.
-    fn fetch(&mut self, cx: &mut Context<Self>) {
-        while let Some(request) = self.requests.start_next() {
-            let Request { id, .. } = request.clone();
-            let source = self.source.clone();
-            let response = source.send(request);
-            let name = id.clone();
-            let task = cx.spawn(async move |this, cx| {
-                let Ok(response) = response.recv().await else {
-                    return;
-                };
-                let answer = cx.background_spawn({
-                    let id = id.clone();
-                    async move { source.respond(&id, &response) }
-                });
-                let answer = answer.await;
-                let _ = this.update(cx, |view, cx| {
-                    // This task: it ends here by itself.
-                    if let Some(task) = view.fetching.remove(&id) {
-                        task.detach();
-                    }
-                    view.requests.finished(&id);
-                    view.show_answer(answer, cx);
-                    view.fetch(cx);
-                });
-            });
-            self.fetching.insert(name, task);
-        }
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.session.update(cx, |session, cx| session.refresh(cx));
     }
 
-    /// Watches the folders of `files`, instead of the ones before.
-    fn watch(&mut self, files: &NamedFiles, cx: &mut Context<Self>) {
-        let same = (self.loaded.as_ref()).is_some_and(|loaded| loaded.files == *files);
-        if same && self.watching.is_some() {
-            return;
-        }
-        let (mut watcher, changes) = match FolderWatcher::new() {
-            Ok(watcher) => watcher,
-            Err(error) => {
-                log::warn!("the panel is not live: {error}");
-                return;
+    /// Does what a click on a row says.
+    fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        match action {
+            Action::Run(run) => {
+                let key = TaskKey {
+                    panel: self.source.key(),
+                    run,
+                };
+                let _ = self
+                    .app
+                    .update(cx, |app, cx| app.toggle_task(key, window, cx));
             }
-        };
-        for dir in files.dirs() {
-            watcher.watch(&dir);
-        }
-        let files = files.clone();
-        let follow = cx.spawn(async move |this, cx| {
-            while changes.recv().await.is_ok() {
-                let files = files.clone();
-                if this
-                    .update(cx, |view, cx| view.load(Some(files), cx))
-                    .is_err()
-                {
-                    break;
+            Action::Open { path, line } => {
+                let path = self.session.read(cx).root().join(path);
+                // A folder would open in place of this one.
+                if path.is_dir() {
+                    return;
                 }
+                let line = line.map(|line| line.saturating_sub(1));
+                let _ = self
+                    .app
+                    .update(cx, |app, cx| app.open_at_line(path, line, window, cx));
             }
-        });
-        self.watching = Some((watcher, follow));
+            Action::Link { url } => cx.open_url(&url),
+            Action::Copy { text } => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+            Action::Event { id, value } => {
+                let panel = &self.source.manifest.id;
+                self.session
+                    .update(cx, |session, cx| session.event(panel, id, value, cx));
+            }
+        }
     }
 
     fn render_rows(
@@ -302,10 +150,7 @@ impl PluginPanelView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let palette = cx.palette();
-        let Some(content) = self.loaded.as_ref().map(|loaded| loaded.content.clone()) else {
-            return Vec::new();
-        };
-        let Ok(content) = content.as_ref() else {
+        let Some(content) = self.content.clone() else {
             return Vec::new();
         };
         range
@@ -321,7 +166,7 @@ impl PluginPanelView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (text, detail, run) = match row {
+        let (text, detail, action) = match row {
             Row::Heading { icon, text, detail } => {
                 return h_flex()
                     .w_full()
@@ -361,14 +206,21 @@ impl PluginPanelView {
                     )
                     .into_any_element();
             }
-            Row::Item { text, detail, run } => (text, detail, run),
+            Row::Item {
+                text,
+                detail,
+                action,
+            } => (text, detail, action),
         };
-        let key = run.clone().map(|run| TaskKey {
-            panel: self.source.key(),
-            run,
-        });
+        let task = match action {
+            Some(Action::Run(run)) => Some(TaskKey {
+                panel: self.source.key(),
+                run: run.clone(),
+            }),
+            _ => None,
+        };
         let running =
-            (key.as_ref()).is_some_and(|key| self.tasks.read(cx).find_running(key).is_some());
+            (task.as_ref()).is_some_and(|key| self.tasks.read(cx).find_running(key).is_some());
         let hover = palette.hover;
         let icon = match running {
             true => Icon::new(IconName::Square).text_color(palette.danger),
@@ -407,15 +259,15 @@ impl PluginPanelView {
                             .text_color(palette.fg_subtle)
                             .child(detail.clone()),
                     )
-                    .when_some(key, |row, key| {
-                        let app = self.app.clone();
+                    .when(task.is_some(), |row| {
+                        row.child(icon.flex_none().size(px(13.0)))
+                    })
+                    .when_some(action.clone(), |row, action| {
                         row.cursor_pointer()
                             .when(!running, |row| row.hover(move |row| row.bg(hover)))
-                            .child(icon.flex_none().size(px(13.0)))
-                            .on_click(move |_, window, cx| {
-                                let _ = app
-                                    .update(cx, |app, cx| app.toggle_task(key.clone(), window, cx));
-                            })
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.act(action.clone(), window, cx)
+                            }))
                     }),
             )
             .into_any_element()
@@ -423,12 +275,13 @@ impl PluginPanelView {
 
     /// What there is instead of rows.
     fn render_empty(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let empty = match self.loaded.as_ref()?.content.as_ref() {
+        let session = self.session.read(cx);
+        let empty = match session.content(&self.source.manifest.id)? {
             Ok(content) if !content.rows.is_empty() => return None,
             Ok(content) => content.empty.clone()?,
             Err(error) => Empty {
                 icon: Some(PluginIcon::Warning),
-                title: t!("plugins.panel.stopped", name = self.source.name).into(),
+                title: t!("plugins.panel.stopped", name = self.source.plugin.name).into(),
                 text: error.to_string(),
                 retry: true,
             },
@@ -528,24 +381,33 @@ impl AppView {
         let excludes = self.settings.explorer_exclude.clone();
         for (index, slot) in self.plugin_panels.iter_mut().enumerate() {
             if shown != Some(index) {
-                if let Some(view) = &slot.view {
-                    view.update(cx, |view, _| view.hidden());
+                if let Some(session) = self.plugin_sessions.get(slot.source.plugin.id()) {
+                    session.update(cx, |session, _| session.hide(&slot.source.manifest.id));
                 }
                 continue;
             }
             let Some(root) = root.clone() else { continue };
-            let view = slot.view.get_or_insert_with(|| {
-                let source = slot.source.clone();
-                let (tasks, app) = (tasks.clone(), app.clone());
-                let excludes = excludes.clone();
-                cx.new(|cx| PluginPanelView::new(source, root, excludes, tasks, app, cx))
+            let source = slot.source.clone();
+            let session = match self.plugin_sessions.entry(source.plugin.id().clone()) {
+                Entry::Occupied(entry) => entry.get().clone(),
+                Entry::Vacant(entry) => {
+                    let (plugin, excludes) = (source.plugin.clone(), excludes.clone());
+                    let session = cx.new(|_| PluginSession::new(plugin, root, excludes));
+                    entry.insert(session).clone()
+                }
+            };
+            let panel = source.manifest.id.clone();
+            slot.view.get_or_insert_with(|| {
+                let (session, tasks, app) = (session.clone(), tasks.clone(), app.clone());
+                cx.new(|cx| PluginPanelView::new(source, session, tasks, app, cx))
             });
-            view.update(cx, |view, cx| view.shown(cx));
+            session.update(cx, |session, cx| session.show(&panel, cx));
         }
     }
 
-    /// Forgets the views of the folder before.
+    /// Forgets the views and the talks of the folder before.
     pub(crate) fn drop_plugin_panels(&mut self) {
+        self.plugin_sessions.clear();
         for slot in &mut self.plugin_panels {
             slot.view = None;
         }

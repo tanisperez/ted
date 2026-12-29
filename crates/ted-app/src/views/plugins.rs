@@ -57,7 +57,7 @@ impl AppView {
             let keys = &panel.manifest.keys;
             PanelCommand {
                 id: panel.key(),
-                plugin: panel.name.clone(),
+                plugin: panel.plugin.name.clone(),
                 title: panel.manifest.title.clone(),
                 keys: match cfg!(target_os = "macos") {
                     true => keys.mac.clone(),

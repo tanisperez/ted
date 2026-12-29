@@ -198,9 +198,11 @@ ted-app ──> ted-workspace ──> telaio-text
   languages (#225) are telaio-syntax's added ones (`Language::add`), and the plugin reads the whole
   text in the background. wasmtime stays private to the crate, on the line tree-sitter builds. No
   gpui. Their panels (#226) are rows the plugin describes and ted paints
-  (`views/plugin_panel.rs`), from the files its permissions name. Their HTTP requests (#242) are
-  ted's too (`http.rs`): the panel's answer has them, each on a thread of its own and only to the
-  servers of the manifest, and the response makes the panel again.
+  (`views/plugin_panel.rs`), from the files its permissions name. A row has an action (run, open,
+  link, copy, event) and ted does it (#243). Every message has the same answer (`client.rs`), and
+  `views/plugin_session.rs` sends them in order, one session for each plugin and folder. The HTTP
+  requests (#242) are ted's too (`http.rs`), each on a thread of its own and only to the servers of
+  the manifest.
 - `ted-tasks`: the programs ted runs for the plugins (#227): process groups on Unix and job objects
   on Windows, so stopping one stops what it started, also when a signal ends ted. The console's
   buffer, the links of its lines and the `PATH` of the user's shell. No gpui, and nothing of

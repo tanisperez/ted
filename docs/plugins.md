@@ -143,11 +143,23 @@ while the plugin is not there.
 The icons: `book`, `bug`, `code`, `database`, `file`, `folder`, `globe`, `list`, `package`, `server`,
 `terminal` and `warning`, which has the color of the warnings.
 
-ted asks for the content of a panel when it opens and when its files change. The message is one line
-of JSON, and then the texts of the files one after another, with nothing between them:
+## Messages
+
+A plugin with panels is told what happens, and what it answers is always the same: the content of
+the panels that show now, and what it asks its servers. A message is one line of JSON. `type` says
+which one it is, and `panels` has the ids of the panels that show now, none if they are hidden.
+
+| `type` | When | Fields |
+| --- | --- | --- |
+| `folder` | The first one, when something of the folder changes, and when the user looks again | The ones below |
+| `show` | A panel shows that was hidden | |
+| `event` | The user clicked on a row with an `event` action | `panel`, `id` and `value` |
+| `response` | A server answered, or it did not | See "Requests" |
+
+The texts of the files follow the line of `folder`, one after another, with nothing between them:
 
 ```
-{"type":"panel","panel":"scripts","name":"shop","language":"en","programs":["npm"],"files":[["package.json",42],["web/package.json",31]],"refresh":true}
+{"type":"folder","panels":["scripts"],"name":"shop","language":"en","programs":["npm"],"files":[["package.json",42],["web/package.json",31]],"refresh":true}
 ```
 
 | Field | |
@@ -156,36 +168,61 @@ of JSON, and then the texts of the files one after another, with nothing between
 | `language` | The language of ted, `en` or `es`. The plugin writes its texts in it |
 | `programs` | The programs of `permissions.run` that are installed |
 | `files` | The files with a name of `permissions.read`: the path from the folder, with `/`, and the bytes of its text. Without `node_modules` nor what the explorer hides. 500 at most, of 1 MB each and 16 MB together |
-| `refresh` | Whether what came from a server is old: the panel opens for the first time in the folder, or the user pressed the button to look again |
+| `refresh` | Whether what came from a server is old: the folder has just opened, or the user pressed the button to look again |
 
-The answer is what the panel shows, in JSON:
+The answer, in JSON:
 
 ```json
 {
-  "rows": [
-    {"type": "heading", "icon": "package", "text": "shop", "detail": "package.json"},
-    {"type": "item", "text": "dev", "detail": "vite",
-     "run": {"program": "npm", "args": ["run", "dev"], "dir": ""}}
-  ],
-  "empty": {"icon": "package", "title": "No package.json", "text": "", "retry": false}
+  "panels": {
+    "scripts": {
+      "rows": [
+        {"type": "heading", "icon": "package", "text": "shop", "detail": "package.json"},
+        {"type": "item", "text": "dev", "detail": "vite",
+         "action": {"type": "run", "program": "npm", "args": ["run", "dev"], "dir": ""}}
+      ],
+      "empty": {"icon": "package", "title": "No package.json", "text": "", "retry": false}
+    }
+  },
+  "requests": []
 }
 ```
 
 `empty` shows when there are no rows, and with `retry` it has a button that looks at the folder and
-the programs again. `dir` is from the open folder, with `/`. A program without permission, or a
-folder out of the open one, makes the whole answer invalid.
+the programs again. A panel that is not in the answer stays as it was. A plugin answers `{}` to a
+message it does not know.
+
+`action` is what a click on the row does:
+
+| `type` | | Fields |
+| --- | --- | --- |
+| `run` | Runs a program of the permissions, or stops it. See "Programs" | `program`, `args` and `dir`, from the open folder and with `/` |
+| `open` | Opens a file of the folder | `path`, from the open folder and with `/`, and `line`, from 1 |
+| `link` | Opens the browser | `url`, with `http://` or `https://` |
+| `copy` | Copies a text | `text` |
+| `event` | Tells the plugin | `id` and `value` |
+
+A program without permission, or a path out of the open folder, makes the whole answer invalid.
+
+A plugin keeps what it knows in its memory. For example, a click on an order of a list:
+
+1. The row has `{"type": "event", "id": "detail", "value": "A-1"}`.
+2. The user clicks, and the plugin gets
+   `{"type":"event","panels":["orders"],"panel":"orders","id":"detail","value":"A-1"}`.
+3. Its answer has the panel again, now with a text that says it is loading, and the request.
+4. The response is another message, and its answer has the panel with the detail.
 
 ## Requests
 
-A panel can ask the servers of `permissions.http` for something. For example, a panel with the orders
-of a server:
+Any answer can ask the servers of `permissions.http` for something. For example, a panel with the
+orders of a server:
 
 1. The panel opens. The plugin has no orders yet, so its answer says that they are loading, with the
    request:
 
    ```json
    {
-     "empty": {"icon": "server", "title": "Loading"},
+     "panels": {"orders": {"empty": {"icon": "server", "title": "Loading"}}},
      "requests": [
        {"id": "list", "method": "GET", "url": "https://example.com/orders",
         "headers": [["accept", "application/json"]], "body": ""}
@@ -197,12 +234,11 @@ of a server:
    line of JSON and then the body:
 
    ```
-   {"type":"response","panel":"orders","id":"list","status":200,"headers":[["content-type","application/json"]]}
+   {"type":"response","panels":["orders"],"id":"list","status":200,"headers":[["content-type","application/json"]]}
    ["A-1","A-2"]
    ```
 
-3. The plugin answers with the whole panel again, now with the orders, and more requests if it needs
-   them.
+3. The plugin answers as always: the panel, now with the orders, and more requests if it needs them.
 
 `id` is any name. `method` is `GET` if it is left out, or `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`,
 and only `POST`, `PUT` and `PATCH` have a body. An address out of the permission makes the whole
@@ -223,9 +259,9 @@ Any status is a response, also `404` or `500`. When there is none, the message h
 - The body is text. ted changes it to UTF-8 from the charset of the response.
 - The same request again is left out while it has no response, so a plugin may ask for it in every
   answer until it has what it needs. Up to 6 are made at once, and the others wait.
-- They go on while the panel is hidden, and end with the folder.
-- After 200 requests with no change in the files nor the user looking again, the plugin is asking
-  forever and its panel shows an error.
+- They go on while the panels are hidden, and end with the folder.
+- After 200 requests with no change in the files nor anything done by the user, the plugin is asking
+  forever and its panels show an error.
 - The certificates are those of the system, so the ones of a company's own authority work. The proxy
   is the one of `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
 - `GET` and `HEAD` follow the redirects to servers of the permission. The other methods get the
@@ -234,11 +270,11 @@ Any status is a response, also `404` or `500`. When there is none, the message h
 - ted's log has the method, the server, the status and the time of each one, never the path, the
   headers nor a body.
 
-Only panels make requests: a plugin that reads a language has none.
+The answer with the colors of a language has no requests.
 
 ## Programs
 
-A click on a row with `run` runs its program, and another click stops it. ted does all of it, without
+A click on a row with a `run` action runs its program, and another click stops it. ted does all of it, without
 asking the plugin:
 
 1. The first time in a folder it asks the user whether the folder is trusted, with the command in the

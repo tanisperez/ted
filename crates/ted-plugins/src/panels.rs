@@ -1,36 +1,28 @@
-//! The side panels of the plugins (#226). ted gives a plugin the files of the folder it may read,
-//! and it answers with what the panel shows: rows of text, which ted paints. A row may have a
-//! program, and it is ted that runs it. A panel may also ask a server for something: ted makes the
-//! request and asks for the panel again with the response (`http.rs`). The format is in
-//! `docs/plugins.md`.
+//! The side panels of the plugins (#226): rows of text, which ted paints, each with what a click
+//! does. It is ted that does it. The format is in `docs/plugins.md`.
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
 
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
+use serde::Deserialize;
+use url::Url;
 
-use crate::host::LazyPlugin;
+use crate::client::PluginClient;
 use crate::manifest::is_invisible;
-use crate::{
-    Host, Icon, Installed, PanelManifest, Permissions, Request, RequestError, Response, Stopped,
-};
+use crate::{Host, Icon, Installed, PanelManifest, Permissions};
 
 /// The most rows a panel shows.
 const MAX_ROWS: usize = 20_000;
 /// The longest text of a row, in characters. The rest is not seen anyway.
 const MAX_TEXT: usize = 500;
 
+/// The longest id, value, text or address of an action, in bytes.
+const MAX_ACTION: usize = 64 * 1024;
+
 /// A panel of an installed plugin. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct PluginPanel {
-    plugin: Arc<LazyPlugin>,
+    pub plugin: PluginClient,
     pub manifest: PanelManifest,
-    /// The name of the plugin.
-    pub name: String,
-    pub permissions: Permissions,
-    /// How many answers it has given. Held while it answers.
-    turns: Arc<Mutex<u64>>,
 }
 
 /// The panels of `installed`. The plugin does not start until one of them is shown.
@@ -38,28 +30,23 @@ pub fn panels(host: &Host, installed: &Installed) -> Vec<PluginPanel> {
     let Ok(manifest) = &installed.manifest else {
         return Vec::new();
     };
-    let plugin = host.plugin(installed);
+    let plugin = PluginClient {
+        plugin: host.plugin(installed),
+        name: manifest.name.clone(),
+        permissions: manifest.permissions.clone(),
+    };
     let panel = |panel: &PanelManifest| PluginPanel {
         plugin: plugin.clone(),
         manifest: panel.clone(),
-        name: manifest.name.clone(),
-        permissions: manifest.permissions.clone(),
-        turns: Arc::default(),
     };
     manifest.panels.iter().map(panel).collect()
 }
 
-/// What a panel is made from.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Folder {
-    pub name: String,
-    /// Of ted, as in `es`.
-    pub language: String,
-    /// The programs of the permissions that are installed.
-    pub programs: Vec<String>,
-    /// The files with the names of the permissions: the path from the folder, with `/`, and the
-    /// text.
-    pub files: Vec<(String, String)>,
+impl PluginPanel {
+    /// What tells it from the panels of every plugin.
+    pub fn key(&self) -> String {
+        format!("{}/{}", self.plugin.id(), self.manifest.id)
+    }
 }
 
 /// What a panel shows.
@@ -69,17 +56,6 @@ pub struct PanelContent {
     pub rows: Vec<Row>,
     /// Shown when there are no rows.
     pub empty: Option<Empty>,
-    /// What it asks its servers. Each response makes the panel again.
-    pub requests: Vec<Request>,
-}
-
-/// What a panel shows, or why not.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PanelAnswer {
-    /// It grows with each answer of the panel. Two of them may arrive in another order, as each
-    /// one is waited for in its own task.
-    pub turn: u64,
-    pub content: Result<PanelContent, PanelError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -96,8 +72,36 @@ pub enum Row {
         text: String,
         #[serde(default)]
         detail: String,
-        /// What a click runs.
-        run: Option<Run>,
+        /// What a click does.
+        action: Option<Action>,
+    },
+}
+
+/// What a click does.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Action {
+    /// Runs a program, or stops it.
+    Run(Run),
+    /// Opens a file of the folder.
+    Open {
+        /// From the open folder, with `/`.
+        path: String,
+        /// From 1.
+        line: Option<usize>,
+    },
+    /// Opens an address in the browser.
+    Link {
+        url: String,
+    },
+    Copy {
+        text: String,
+    },
+    /// Tells the plugin.
+    Event {
+        id: String,
+        #[serde(default)]
+        value: String,
     },
 }
 
@@ -147,179 +151,84 @@ pub struct Empty {
     pub retry: bool,
 }
 
-/// Why a panel has nothing to show.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum PanelError {
-    #[error(transparent)]
-    Stopped(#[from] Stopped),
-    #[error("its answer is not valid: {0}")]
-    Answer(String),
-}
-
-/// The first line of the message. The texts of the files follow it, one after another.
-#[derive(Serialize)]
-struct PanelMessage<'a> {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    panel: &'a str,
-    name: &'a str,
-    language: &'a str,
-    programs: &'a [String],
-    /// The path and the length of each one, in bytes.
-    files: Vec<(&'a str, usize)>,
-    refresh: bool,
-}
-
-/// The first line of the message with a response. Its body follows it.
-#[derive(Serialize)]
-struct ResponseMessage<'a> {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    panel: &'a str,
-    id: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    status: Option<u16>,
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    headers: &'a [(String, String)],
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<RequestError>,
-}
-
-impl PluginPanel {
-    /// Asks the plugin what to show for `folder`, and checks it. With `refresh`, what it got from
-    /// its servers is old. Blocking.
-    pub fn describe(&self, folder: &Folder, refresh: bool) -> PanelAnswer {
-        self.ask(self.message(folder, refresh))
-    }
-
-    /// Makes a request of the panel. The response comes through the channel, once, and it is for
-    /// [`PluginPanel::respond`].
-    pub fn send(
-        &self,
-        request: Request,
-    ) -> async_channel::Receiver<Result<Response, RequestError>> {
-        request.send(&self.plugin.id, &self.permissions.http)
-    }
-
-    /// Gives the plugin the response of the request `id`, and asks what to show now. Blocking.
-    pub fn respond(&self, id: &str, response: &Result<Response, RequestError>) -> PanelAnswer {
-        self.ask(self.response_message(id, response))
-    }
-
-    fn ask(&self, message: Result<Vec<u8>, PanelError>) -> PanelAnswer {
-        let mut turn = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
-        *turn += 1;
-        let content = message
-            .and_then(|message| Ok(self.plugin.call_blocking(message)?))
-            .and_then(|answer| self.read_answer(&answer))
-            .inspect_err(|problem| log::warn!("plugin {}: {problem}", self.plugin.id));
-        PanelAnswer {
-            turn: *turn,
-            content,
-        }
-    }
-
-    /// Starts the plugin again with its next message.
-    pub fn restart(&self) {
-        self.plugin.restart();
-    }
-
-    /// What tells it from the panels of every plugin.
-    pub fn key(&self) -> String {
-        format!("{}/{}", self.plugin.id, self.manifest.id)
-    }
-
-    fn message(&self, folder: &Folder, refresh: bool) -> Result<Vec<u8>, PanelError> {
-        let header = PanelMessage {
-            kind: "panel",
-            panel: &self.manifest.id,
-            name: &folder.name,
-            language: &folder.language,
-            programs: &folder.programs,
-            files: (folder.files.iter())
-                .map(|(path, text)| (path.as_str(), text.len()))
-                .collect(),
-            refresh,
-        };
-        let mut message = first_line(&header)?;
-        for (_, text) in &folder.files {
-            message.extend_from_slice(text.as_bytes());
-        }
-        Ok(message)
-    }
-
-    fn response_message(
-        &self,
-        id: &str,
-        response: &Result<Response, RequestError>,
-    ) -> Result<Vec<u8>, PanelError> {
-        let answered = response.as_ref().ok();
-        let mut message = first_line(&ResponseMessage {
-            kind: "response",
-            panel: &self.manifest.id,
-            id,
-            status: answered.map(|response| response.status),
-            headers: answered.map_or(&[], |response| &response.headers),
-            error: response.as_ref().err().copied(),
-        })?;
-        if let Some(response) = answered {
-            message.extend_from_slice(response.body.as_bytes());
-        }
-        Ok(message)
-    }
-
-    fn read_answer(&self, answer: &[u8]) -> Result<PanelContent, PanelError> {
-        let mut content: PanelContent = serde_json::from_slice(answer)
-            .map_err(|error| PanelError::Answer(error.to_string()))?;
-        content.rows.truncate(MAX_ROWS);
-        for row in &mut content.rows {
+impl PanelContent {
+    /// Checks what the plugin may do with `permissions`, and leaves every text as it can be shown.
+    pub(crate) fn check(&mut self, permissions: &Permissions) -> Result<(), String> {
+        self.rows.truncate(MAX_ROWS);
+        for row in &mut self.rows {
             match row {
                 Row::Heading { text, detail, .. } => {
                     clean(text);
                     clean(detail);
                 }
-                Row::Item { text, detail, run } => {
+                Row::Item {
+                    text,
+                    detail,
+                    action,
+                } => {
                     clean(text);
                     clean(detail);
-                    if let Some(run) = run {
-                        self.check_run(run)?;
+                    if let Some(action) = action {
+                        action.check(permissions)?;
                     }
                 }
             }
         }
-        if let Some(empty) = &mut content.empty {
+        if let Some(empty) = &mut self.empty {
             clean(&mut empty.title);
             clean(&mut empty.text);
         }
-        for request in &content.requests {
-            (request.check(&self.permissions.http)).map_err(PanelError::Answer)?;
-        }
-        Ok(content)
+        Ok(())
     }
+}
 
-    fn check_run(&self, run: &Run) -> Result<(), PanelError> {
-        if !self.permissions.run.contains(&run.program) {
-            let problem = format!("it has no permission to run {:?}", run.program);
-            return Err(PanelError::Answer(problem));
-        }
-        // On Windows a `\` or a drive would get out of the folder too, and no path has them there.
-        let inside = !run.dir.contains(['\\', ':'])
-            && (Path::new(&run.dir).components()).all(|part| matches!(part, Component::Normal(_)));
-        // The user is shown what runs, so nothing in it can hide.
-        let seen = (run.args.iter().chain([&run.dir])).all(|text| !text.contains(is_invisible));
-        match inside && seen {
-            true => Ok(()),
-            false => Err(PanelError::Answer("what it runs is not valid".into())),
+impl Action {
+    fn check(&self, permissions: &Permissions) -> Result<(), String> {
+        let long = match self {
+            Action::Run(run) => return check_run(run, permissions),
+            Action::Open { path, .. } => {
+                return match !path.is_empty() && is_inside(path) {
+                    true => Ok(()),
+                    false => Err("a file it opens is not in the folder".into()),
+                };
+            }
+            Action::Link { url } => {
+                // The user sees where it goes, so nothing in it can hide.
+                let web = Url::parse(url)
+                    .is_ok_and(|address| matches!(address.scheme(), "http" | "https"));
+                if !web || url.contains(is_invisible) {
+                    return Err("a link is not an http:// or https:// address".into());
+                }
+                url.len()
+            }
+            Action::Copy { text } => text.len(),
+            Action::Event { id, value } => id.len() + value.len(),
+        };
+        match long > MAX_ACTION {
+            true => Err("an action is too long".into()),
+            false => Ok(()),
         }
     }
 }
 
-/// The line of JSON that starts a message.
-fn first_line(header: &impl Serialize) -> Result<Vec<u8>, PanelError> {
-    let mut line =
-        serde_json::to_vec(header).map_err(|error| PanelError::Answer(error.to_string()))?;
-    line.push(b'\n');
-    Ok(line)
+fn check_run(run: &Run, permissions: &Permissions) -> Result<(), String> {
+    if !permissions.run.contains(&run.program) {
+        return Err(format!("it has no permission to run {:?}", run.program));
+    }
+    // The user is shown what runs, so nothing in it can hide.
+    let seen = (run.args.iter()).all(|text| !text.contains(is_invisible));
+    match seen && is_inside(&run.dir) {
+        true => Ok(()),
+        false => Err("what it runs is not valid".into()),
+    }
+}
+
+/// Whether `path`, from the open folder and with `/`, stays in it.
+fn is_inside(path: &str) -> bool {
+    // On Windows a `\\` or a drive would get out of the folder too, and no path has them there.
+    !path.contains(['\\', ':'])
+        && !path.contains(is_invisible)
+        && (Path::new(path).components()).all(|part| matches!(part, Component::Normal(_)))
 }
 
 /// Leaves `text` in one line that can be shown.
@@ -339,55 +248,25 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
-    use crate::{PanelKeys, PluginId};
 
-    fn panel() -> PluginPanel {
-        let installed = Installed {
-            id: PluginId::new("npm").unwrap(),
-            dir: PathBuf::from("/nowhere"),
-            manifest: Err(crate::ManifestError::Api(0)),
+    fn read(answer: &str) -> Result<PanelContent, String> {
+        let permissions = Permissions {
+            run: vec!["npm".into()],
+            ..Permissions::default()
         };
-        PluginPanel {
-            plugin: Host::new(Path::new("/nowhere")).plugin(&installed),
-            manifest: PanelManifest {
-                id: "scripts".into(),
-                title: "npm".into(),
-                icon: Icon::Package,
-                keys: PanelKeys::default(),
-            },
-            name: "npm".into(),
-            permissions: Permissions {
-                run: vec!["npm".into()],
-                read: Vec::new(),
-                http: vec!["https://a.example".into()],
-            },
-            turns: Arc::default(),
-        }
+        let mut content: PanelContent = serde_json::from_str(answer).unwrap();
+        content.check(&permissions).map(|()| content)
     }
 
     #[test]
-    fn the_message() {
-        let folder = Folder {
-            name: "shop".into(),
-            language: "es".into(),
-            programs: vec!["npm".into()],
-            files: vec![("a/x".into(), "ñ\n".into()), ("b".into(), "{}".into())],
-        };
-        let expected = concat!(
-            r#"{"type":"panel","panel":"scripts","name":"shop","language":"es","#,
-            r#""programs":["npm"],"files":[["a/x",3],["b",2]],"refresh":true}"#,
-            "\nñ\n{}"
-        );
-        assert_eq!(panel().message(&folder, true).unwrap(), expected.as_bytes());
-    }
-
-    #[test]
-    fn the_answer() {
-        let answer = r#"{"rows":[
+    fn the_content() {
+        let content = read(
+            r#"{"rows":[
             {"type":"heading","icon":"package","text":"shop","detail":"package.json"},
-            {"type":"item","text":"de\nv","run":{"program":"npm","args":["run","de v"],"dir":"a/b"}},
-            {"type":"item","text":"x"}]}"#;
-        let content = panel().read_answer(answer.as_bytes()).unwrap();
+            {"type":"item","text":"de\nv","action":
+                {"type":"run","program":"npm","args":["run","de v"],"dir":"a/b"}},
+            {"type":"item","text":"x"}]}"#,
+        );
         let run = Run {
             program: "npm".into(),
             args: vec!["run".into(), "de v".into()],
@@ -396,7 +275,7 @@ mod tests {
         assert_eq!(run.title(), "npm run \"de v\"");
         assert_eq!(run.dir_in(Path::new("/p")), Path::new("/p/a/b"));
         assert_eq!(
-            content.rows,
+            content.unwrap().rows,
             [
                 Row::Heading {
                     icon: Some(Icon::Package),
@@ -406,28 +285,30 @@ mod tests {
                 Row::Item {
                     text: "de v".into(),
                     detail: String::new(),
-                    run: Some(run),
+                    action: Some(Action::Run(run)),
                 },
                 Row::Item {
                     text: "x".into(),
                     detail: String::new(),
-                    run: None,
+                    action: None,
                 },
             ]
         );
-        assert_eq!(panel().read_answer(b"{}").unwrap(), PanelContent::default());
+        assert_eq!(read("{}"), Ok(PanelContent::default()));
+    }
+
+    fn act(action: serde_json::Value) -> Result<PanelContent, String> {
+        let row = serde_json::json!({"type": "item", "text": "x", "action": action});
+        read(&serde_json::json!({ "rows": [row] }).to_string())
     }
 
     #[test]
     fn it_runs_only_what_it_may_and_inside_the_folder() {
-        let answer = |program: &str, arg: &str, dir: &str| {
-            let run = serde_json::json!({"program": program, "args": [arg], "dir": dir});
-            let row = serde_json::json!({"type": "item", "text": "x", "run": run});
-            let answer = serde_json::json!({ "rows": [row] }).to_string();
-            panel().read_answer(answer.as_bytes())
+        let run = |program: &str, arg: &str, dir: &str| {
+            act(serde_json::json!({"type": "run", "program": program, "args": [arg], "dir": dir}))
         };
-        assert!(answer("npm", "run", "").is_ok());
-        assert!(answer("npm", "run", "packages/a b").is_ok());
+        assert!(run("npm", "run", "").is_ok());
+        assert!(run("npm", "run", "packages/a b").is_ok());
         for (program, arg, dir) in [
             ("sh", "run", ""),
             ("/usr/bin/npm", "run", ""),
@@ -439,43 +320,31 @@ mod tests {
             ("npm", "a\u{202e}b", ""),
             ("npm", "a\nb", ""),
         ] {
-            assert!(answer(program, arg, dir).is_err(), "{program} {arg} {dir}");
+            assert!(run(program, arg, dir).is_err(), "{program} {arg} {dir}");
         }
     }
 
     #[test]
-    fn the_message_with_a_response() {
-        let mut response = Ok(Response {
-            status: 200,
-            headers: vec![("x-total".into(), "3".into())],
-            body: "[1]\n".into(),
-        });
-        assert_eq!(
-            panel().response_message("list", &response).unwrap(),
-            concat!(
-                r#"{"type":"response","panel":"scripts","id":"list","status":200,"#,
-                r#""headers":[["x-total","3"]]}"#,
-                "\n[1]\n"
-            )
-            .as_bytes()
-        );
-        response = Err(RequestError::TooLarge);
-        assert_eq!(
-            panel().response_message("list", &response).unwrap(),
-            b"{\"type\":\"response\",\"panel\":\"scripts\",\"id\":\"list\",\"error\":\"too_large\"}\n"
-        );
-    }
-
-    #[test]
-    fn it_asks_only_its_servers() {
-        let answer = |url: &str| {
-            let request = serde_json::json!({"id": "a", "url": url});
-            let answer = serde_json::json!({ "requests": [request] }).to_string();
-            panel().read_answer(answer.as_bytes())
-        };
-        let content = answer("https://a.example/x").unwrap();
-        assert_eq!(content.requests[0].method, crate::Method::Get);
-        assert!(answer("https://b.example/x").is_err());
+    fn it_opens_only_files_of_the_folder_and_web_pages() {
+        let open = |path: &str| act(serde_json::json!({"type": "open", "path": path, "line": 3}));
+        assert!(open("src/a b.rs").is_ok());
+        for path in ["", "..", "../x", "/etc/passwd", "a/../../x", "C:/x", "a\\b"] {
+            assert!(open(path).is_err(), "{path}");
+        }
+        let link = |url: &str| act(serde_json::json!({"type": "link", "url": url}));
+        assert!(link("https://a.example/x?y").is_ok());
+        for url in [
+            "",
+            "a.example",
+            "file:///etc/passwd",
+            "javascript:x",
+            "https://a\u{202e}b",
+        ] {
+            assert!(link(url).is_err(), "{url}");
+        }
+        let copy = |len: usize| act(serde_json::json!({"type": "copy", "text": "x".repeat(len)}));
+        assert!(copy(MAX_ACTION).is_ok());
+        assert!(copy(MAX_ACTION + 1).is_err());
     }
 
     #[test]
