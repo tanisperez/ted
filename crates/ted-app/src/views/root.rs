@@ -1553,6 +1553,7 @@ impl Render for AppView {
                             .flex_1()
                             .min_h_0()
                             .children(error)
+                            .children(self.render_jsp_offer(cx))
                             .child(self.render_editor_document(editor, cx))
                     }
                     Some(DocumentView::Preview(preview)) => {

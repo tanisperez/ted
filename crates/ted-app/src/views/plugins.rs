@@ -162,6 +162,7 @@ impl AppView {
             self.plugins.secrets.remove(&id);
         }
         self.plugins.catalog.forget(&id);
+        self.jsp_installed(&id);
         put(&mut self.plugins.read, plugin);
         self.apply_plugins_with(Some(&id), cx);
     }

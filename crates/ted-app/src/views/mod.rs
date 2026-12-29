@@ -13,6 +13,7 @@ mod find_files_app;
 mod find_results;
 mod folder_icon;
 mod git;
+mod jsp_offer;
 mod keyboard_menu;
 mod keymap;
 mod language_menu;

@@ -108,7 +108,10 @@ Expo/React Native conventions here.
   folder opened, file saved); `state/features.rs` holds the switches and the `[features.*]`
   tables of `settings.toml`. They are in Settings, Plugins, with the external ones, and their options open
   from their card (#246, `views/plugins_page.rs`). Off, a feature builds nothing and shows nothing: Markdown preview, minimap, Git (ted
-  never runs `git`), go to definition and Vim (off by default).
+  never runs `git`), go to definition, Format and Vim. Since 2.0.0 (#236) a new install has Git, the
+  minimap and the preview on and the rest off. A default that changes never changes who already used
+  ted: `state/features.rs` (`defaults_before`, `say_defaults`) writes in `settings.toml` what was on.
+  Who had JSP on is offered its plugin over the first JSP (`views/jsp_offer.rs`).
 - Color themes (decided on 2026-12-18, #200): every color comes from telaio's color themes
   (`ColorTheme`: Blue Moon, Indigo, Graphite), each with the UI tokens and the syntax colors of
   both modes. The `color_theme` setting picks one with telaio's `ThemePicker` in Settings,

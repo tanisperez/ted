@@ -45,7 +45,8 @@ fn main() -> ExitCode {
 
     // Settings first, for the log level: the logger is installed before anything else runs, so
     // every later message (gpui's own included) reaches the log file.
-    let settings = state::settings::load_settings();
+    let last_seen = state::config::last_seen_version();
+    let settings = state::settings::load_settings(&last_seen);
     let log_env_var = logging::env_var(&IDENTITY);
     let env_level = std::env::var(&log_env_var).ok();
     let log_level = logging::startup_level(settings.log_level, env_level.as_deref());
@@ -75,7 +76,6 @@ fn main() -> ExitCode {
 
     // The What's new tab, once after an update. The version that ran is recorded here, before the
     // window opens, so a crash or a second window never shows it twice.
-    let last_seen = state::config::last_seen_version();
     let show_whats_new = state::whats_new::opens_at_startup(
         state::whats_new::VERSION,
         &last_seen,

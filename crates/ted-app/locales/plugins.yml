@@ -141,6 +141,12 @@ _version: 2
 "plugins.catalog.retry":
   en: "Try again"
   es: "Reintentar"
+"plugins.catalog.missing":
+  en: "It is not in the catalog for this version of ted."
+  es: "No está en el catálogo para esta versión de ted."
+"plugins.jsp.offer":
+  en: "JSP is now a plugin of its own. Install it to get back its colors and its navigation."
+  es: "JSP es ahora un plugin aparte. Instálalo para recuperar los colores y la navegación."
 "plugins.catalog.no_download":
   en: "It could not be downloaded. Check the connection."
   es: "No se ha podido descargar. Comprueba la conexión."

@@ -7,6 +7,7 @@
 //! feature adds its own settings as it lands.
 
 use std::fs;
+use std::io;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
@@ -16,11 +17,12 @@ use telaio_ui::translucency::round_opacity;
 use telaio_ui::{ColorTheme, Translucency};
 
 use super::config::config_dir;
-use super::features::Features;
+use super::features::{Features, defaults_before, say_defaults};
 use super::keymap::Keymap;
 use super::languages::Languages;
 use super::locale::LanguageChoice;
 use super::plugin_settings::PluginSettings;
+use super::whats_new::LastSeen;
 use ted_markdown::MarkdownView;
 
 pub use telaio_app::logging::LogLevel;
@@ -585,8 +587,12 @@ impl Default for Settings {
 }
 
 /// Loads the settings from `<OS config dir>/ted/settings.toml`, or [`Settings::default`] if the
-/// OS config directory is unknown, the file is missing, or its content is not valid TOML.
-pub fn load_settings() -> Settings {
+/// OS config directory is unknown, the file is missing, or its content is not valid TOML. After an
+/// update from `last`, what was on by default stays on, and the file says so from then on.
+pub fn load_settings(last: &LastSeen) -> Settings {
+    if let (Some(base), Some(on)) = (config_dir(), defaults_before(last)) {
+        write_defaults(&base, on);
+    }
     match config_dir() {
         Some(base) => read_settings(&base),
         None => Settings::default(),
@@ -617,6 +623,22 @@ fn write_settings(base: &Path, settings: &Settings) {
     let path = base.join(SETTINGS_FILE);
     if let Err(error) = fs::write(&path, text) {
         log::warn!("could not save {}: {error}", path.display());
+    }
+}
+
+/// Writes in `<base>/settings.toml` the switches it does not say whose default has changed.
+fn write_defaults(base: &Path, on: bool) {
+    let path = base.join(SETTINGS_FILE);
+    let content = match fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(_) => return,
+    };
+    if let Some(content) = say_defaults(&content, on)
+        && let Err(error) = fs::create_dir_all(base).and_then(|()| fs::write(&path, content))
+    {
+        // Before the log is there.
+        eprintln!("ted: could not save {}: {error}", path.display());
     }
 }
 
@@ -843,6 +865,18 @@ mod tests {
     fn a_missing_file_gives_the_defaults() {
         let dir = tempfile::tempdir().expect("temp dir");
         assert_eq!(read_settings(dir.path()), Settings::default());
+    }
+
+    #[test]
+    fn an_update_writes_what_was_on() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let base = dir.path().join("ted");
+        write_defaults(&base, true);
+        let settings = read_settings(&base);
+        assert!(settings.features.enabled(Feature::GoToDefinition));
+        assert!(settings.features.enabled(Feature::Format));
+        write_defaults(&base, false);
+        assert_eq!(read_settings(&base), settings);
     }
 
     #[test]

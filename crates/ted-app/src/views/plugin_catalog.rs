@@ -38,6 +38,8 @@ pub(crate) struct Catalog {
     failed: bool,
     search: Option<Entity<InputState>>,
     work: HashMap<PluginId, Work>,
+    /// What to install when the catalog has been read, and from which window.
+    wanted: Option<(PluginId, AnyWindowHandle)>,
 }
 
 /// What happens with a plugin of the catalog.
@@ -64,6 +66,11 @@ impl Catalog {
             Work::Installing => None,
             Work::Failed(problem) => Some(problem),
         }
+    }
+
+    pub fn is_installing(&self, id: &PluginId) -> bool {
+        matches!(self.work.get(id), Some(Work::Installing))
+            || (self.wanted.as_ref()).is_some_and(|(wanted, _)| wanted == id)
     }
 
     pub fn forget(&mut self, id: &PluginId) {
@@ -118,7 +125,7 @@ impl AppView {
         let answer = catalog(ted);
         cx.spawn(async move |this, cx| {
             let answer = answer.recv().await;
-            let _ = this.update(cx, |view, cx| {
+            let wanted = this.update(cx, |view, cx| {
                 let catalog = &mut view.plugins.catalog;
                 catalog.reading = false;
                 match answer {
@@ -135,9 +142,47 @@ impl AppView {
                     Err(_) => catalog.failed = true,
                 }
                 cx.notify();
+                catalog.wanted.take()
             });
+            if let Ok(Some((id, window))) = wanted {
+                let _ = window.update(cx, |_, window, cx| {
+                    this.update(cx, |view, cx| view.install_wanted(&id, window, cx))
+                });
+            }
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Installs the plugin `id` from out of Settings, reading the catalog first if it has to.
+    pub(super) fn install_by_id(
+        &mut self,
+        id: &PluginId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.plugins.catalog.work.remove(id);
+        self.read_catalog(false, cx);
+        match self.plugins.catalog.reading {
+            true => {
+                self.plugins.catalog.wanted = Some((id.clone(), window.window_handle()));
+                cx.notify();
+            }
+            false => self.install_wanted(id, window, cx),
+        }
+    }
+
+    fn install_wanted(&mut self, id: &PluginId, window: &mut Window, cx: &mut Context<Self>) {
+        let catalog = &mut self.plugins.catalog;
+        if catalog.release(id).is_some() {
+            return self.install_from_catalog(id, window, cx);
+        }
+        let problem = match catalog.failed {
+            true => t!("plugins.catalog.no_download"),
+            false => t!("plugins.catalog.missing"),
+        };
+        let failed = Work::Failed(problem.into_owned());
+        catalog.work.insert(id.clone(), failed);
         cx.notify();
     }
 
