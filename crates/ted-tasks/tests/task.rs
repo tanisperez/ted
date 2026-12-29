@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use pretty_assertions::assert_eq;
-use ted_tasks::{Command, Task, TaskState, search_path};
+use ted_tasks::{Command, Task, TaskState};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -19,7 +19,7 @@ fn shell(script: &str, dir: &Path) -> Task {
         args: args.map(String::from).to_vec(),
         dir: dir.into(),
     };
-    Task::start(command, search_path())
+    Task::start(command)
 }
 
 fn wait_for(task: &Task, text: &str) {
@@ -52,7 +52,7 @@ fn one_that_is_not_there() {
         args: Vec::new(),
         dir: std::env::temp_dir(),
     };
-    let task = Task::start(command, search_path());
+    let task = Task::start(command);
     assert!(task.wait(PATIENCE));
     assert!(matches!(task.state(), TaskState::Failed(_)));
 }
@@ -142,4 +142,32 @@ fn one_that_does_not_shut_up() {
     task.kill();
     assert!(task.wait(PATIENCE));
     assert!(task.console().len() <= 10_000);
+}
+
+/// A signal that ends ted ends its programs. This same test, run again as a child, is that ted.
+#[cfg(unix)]
+#[test]
+fn a_signal() {
+    const DIR: &str = "TED_TASKS_TEST_DIR";
+    if let Some(dir) = std::env::var_os(DIR) {
+        family(Path::new(&dir)).wait(PATIENCE);
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut ted = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_signal"])
+        .env(DIR, dir.path())
+        .spawn()
+        .unwrap();
+    let limit = Instant::now() + PATIENCE;
+    while beats(dir.path()) == 0 {
+        assert!(Instant::now() < limit);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let kill = std::process::Command::new("kill")
+        .arg(ted.id().to_string())
+        .status();
+    assert!(kill.unwrap().success());
+    assert!(!ted.wait().unwrap().success());
+    assert_quiet(dir.path());
 }

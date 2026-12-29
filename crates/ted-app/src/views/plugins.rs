@@ -2,19 +2,21 @@
 //! until something of it is used.
 
 use gpui_kit::*;
-use ted_plugins::{Host, Installed, LanguageIcon, add_languages, installed};
+use ted_plugins::{Host, Installed, LanguageIcon, PluginPanel, add_languages, installed, panels};
 
+use super::plugin_panel::PanelSlot;
 use super::root::AppView;
 use crate::state::config::config_dir;
 use crate::state::file_icon::{FileKind, set_added_kinds};
+use crate::state::keymap::{PanelCommand, set_plugin_commands};
 use crate::state::whats_new::VERSION;
 
 /// The folder of the plugins, in the config directory.
 const PLUGINS_DIR: &str = "plugins";
 
 impl AppView {
-    /// Reads the manifests of the installed plugins in the background and adds their languages.
-    /// The files open by then take theirs.
+    /// Reads the manifests of the installed plugins in the background and adds their languages
+    /// and panels. The files open by then take theirs.
     pub(crate) fn load_plugins(&mut self, cx: &mut Context<Self>) {
         let Some(dir) = config_dir().map(|dir| dir.join(PLUGINS_DIR)) else {
             return;
@@ -28,14 +30,45 @@ impl AppView {
                 .flat_map(|plugin| add_languages(&host, plugin))
                 .collect();
             set_added_kinds(plugins.iter().flat_map(file_kinds).collect());
-            (!languages.is_empty()).then_some(())
+            let panels: Vec<_> = (plugins.iter())
+                .flat_map(|plugin| panels(&host, plugin))
+                .collect();
+            Some((!languages.is_empty(), panels))
         });
         cx.spawn(async move |this, cx| {
-            if load.await.is_some() {
-                let _ = this.update(cx, |view, cx| view.plugin_languages_changed(cx));
-            }
+            let Some((languages, panels)) = load.await else {
+                return;
+            };
+            let _ = this.update(cx, |view, cx| {
+                if languages {
+                    view.plugin_languages_changed(cx);
+                }
+                if !panels.is_empty() {
+                    view.add_plugin_panels(panels, cx);
+                }
+            });
         })
         .detach();
+    }
+
+    /// Puts `panels` in the status bar and in the keymap.
+    fn add_plugin_panels(&mut self, panels: Vec<PluginPanel>, cx: &mut Context<Self>) {
+        let commands = panels.iter().map(|panel| {
+            let keys = &panel.manifest.keys;
+            PanelCommand {
+                id: panel.key(),
+                plugin: panel.name.clone(),
+                title: panel.manifest.title.clone(),
+                keys: match cfg!(target_os = "macos") {
+                    true => keys.mac.clone(),
+                    false => keys.default.clone(),
+                },
+            }
+        });
+        set_plugin_commands(commands.collect());
+        let slot = |source| PanelSlot { source, view: None };
+        self.plugin_panels = panels.into_iter().map(slot).collect();
+        self.apply_keymap_change(cx);
     }
 
     /// The languages of the plugins changed: the settings, go to definition and the open files

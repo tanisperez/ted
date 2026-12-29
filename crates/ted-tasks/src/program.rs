@@ -1,8 +1,8 @@
 //! Finding programs.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The file of `program` in the folders of `path`, or the path written when it has a folder. On
 /// Windows it tries the extensions of `PATHEXT`, so `npm` finds `npm.cmd`.
@@ -28,18 +28,28 @@ pub fn find_program(program: &str, path: &OsStr) -> Option<PathBuf> {
     })
 }
 
+/// The `PATH` last read, by [`search_path`].
+static PATH: Mutex<Option<Arc<OsStr>>> = Mutex::new(None);
+
 /// The `PATH` for the programs of the user: ted's own, or the one of the user's shell when ted was
 /// not started from a terminal. An app opened from the Dock or a menu does not get what `.zshrc`
-/// adds, as nvm does. The shell is asked once. Blocking.
-pub fn search_path() -> &'static OsStr {
-    static PATH: OnceLock<OsString> = OnceLock::new();
-    PATH.get_or_init(|| {
+/// adds, as nvm does. The shell is asked once, until [`forget_search_path`]. Blocking.
+pub fn search_path() -> Arc<OsStr> {
+    let mut path = PATH.lock().unwrap_or_else(PoisonError::into_inner);
+    path.get_or_insert_with(|| {
         let own = std::env::var_os("PATH").unwrap_or_default();
-        match std::env::var_os("TERM") {
+        let path = match std::env::var_os("TERM") {
             None => shell::path().unwrap_or(own),
             Some(_) => own,
-        }
+        };
+        path.into()
     })
+    .clone()
+}
+
+/// Asks the shell again the next time: the user may have installed something.
+pub fn forget_search_path() {
+    *PATH.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
 #[cfg(unix)]

@@ -265,12 +265,14 @@ impl AppView {
         let dirty = editors
             .iter()
             .any(|editor| editor.read(cx).state.has_unsaved());
-        if self.closing || !dirty {
+        if self.closing || (!dirty && !self.tasks.read(cx).any_running()) {
             return true;
         }
-        self.confirm_discard(editors, window, cx, |this, window, _| {
-            this.closing = true;
-            window.remove_window();
+        self.confirm_discard(editors, window, cx, |this, window, cx| {
+            this.confirm_stop_tasks(true, window, cx, |this, window, _| {
+                this.closing = true;
+                window.remove_window();
+            })
         });
         false
     }

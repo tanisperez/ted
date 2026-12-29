@@ -10,12 +10,13 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use telaio_ui::components::{
     DangerButton, ModalPlacement, PrimaryButton, SecondaryButton, framed_dialog, modal_body,
-    modal_footer, modal_header,
+    modal_footer, modal_header, modal_header_with_icon,
 };
 
 use crate::theme::PaletteExt;
@@ -48,6 +49,16 @@ impl Choice {
     }
 }
 
+/// A question with more than its texts.
+pub struct Question {
+    pub title: SharedString,
+    /// Before the title, in the warning color.
+    pub icon: Option<IconName>,
+    pub text: SharedString,
+    /// The part of the text that stands out.
+    pub strong: SharedString,
+}
+
 /// Opens the question. The receiver gets the index of the answer picked, in `choices`' order;
 /// closing the dialog any other way (Escape, the close button) closes the channel, which callers
 /// treat as Cancel.
@@ -58,9 +69,33 @@ pub fn ask(
     text: impl Into<SharedString>,
     choices: Vec<Choice>,
 ) -> async_channel::Receiver<usize> {
+    let question = Question {
+        title: title.into(),
+        icon: None,
+        text: text.into(),
+        strong: SharedString::default(),
+    };
+    ask_question(window, cx, question, choices)
+}
+
+/// [`ask`], with an icon or a part of the text in bold.
+pub fn ask_question(
+    window: &mut Window,
+    cx: &mut App,
+    question: Question,
+    choices: Vec<Choice>,
+) -> async_channel::Receiver<usize> {
     let (sender, receiver) = async_channel::bounded(1);
-    let title = title.into();
-    let text = text.into();
+    let Question {
+        title,
+        icon,
+        text,
+        strong,
+    } = question;
+    let strong = (!strong.is_empty())
+        .then(|| text.find(strong.as_ref()))
+        .flatten()
+        .map(|start| start..start + strong.len());
     let primary = choices
         .iter()
         .position(|choice| choice.style == ChoiceStyle::Primary);
@@ -81,8 +116,14 @@ pub fn ask(
         });
         let focused = focused.clone();
         let content_keys = content_keys.clone();
-        let (title, text, choices, sender) =
-            (title.clone(), text.clone(), choices.clone(), sender.clone());
+        let (title, icon, text, choices, sender) = (
+            title.clone(),
+            icon,
+            text.clone(),
+            choices.clone(),
+            sender.clone(),
+        );
+        let strong = strong.clone();
         framed_dialog(
             dialog,
             MODAL_WIDTH_DEFAULT,
@@ -137,10 +178,24 @@ pub fn ask(
                         cx.stop_propagation();
                         window.refresh();
                     })
-                    .child(modal_header(title.clone(), cx))
-                    .child(
-                        modal_body().child(div().text_color(palette.fg_muted).child(text.clone())),
-                    )
+                    .child(match icon {
+                        Some(icon) => {
+                            modal_header_with_icon(icon, palette.warning, title.clone(), cx)
+                        }
+                        None => modal_header(title.clone(), cx),
+                    })
+                    .child(modal_body().child(div().text_color(palette.fg_muted).child(
+                        StyledText::new(text.clone()).with_highlights(strong.clone().map(
+                            |range| {
+                                let style = HighlightStyle {
+                                    color: Some(palette.fg),
+                                    font_weight: Some(FontWeight::SEMIBOLD),
+                                    ..HighlightStyle::default()
+                                };
+                                (range, style)
+                            },
+                        )),
+                    )))
                     .child(modal_footer(cx).children(buttons))
                     .into_any_element()
             },

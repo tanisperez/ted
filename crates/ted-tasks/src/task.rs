@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use process_wrap::std::{ChildWrapper, CommandWrap};
 
 use crate::console::Stream;
-use crate::{Console, find_program};
+use crate::{Console, find_program, search_path};
 
 /// What a program gets to finish by itself when it is stopped.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -66,9 +66,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Task {
-    /// Runs `command`, looking for its program in `path`. It returns at once: a program that cannot
-    /// start is seen in its state.
-    pub fn start(command: Command, path: &OsStr) -> Task {
+    /// Runs `command`, looking for its program in [`search_path`]. It returns at once: a program
+    /// that cannot start is seen in its state.
+    pub fn start(command: Command) -> Task {
         let (changed, changes) = async_channel::bounded(1);
         let shared = Arc::new(Shared {
             console: Mutex::default(),
@@ -77,12 +77,17 @@ impl Task {
             changed,
         });
         let (control, controls) = mpsc::channel();
+        #[cfg(unix)]
+        crate::signals::watch(Running {
+            control: control.clone(),
+            shared: Arc::downgrade(&shared),
+        });
         let thread = {
-            let (shared, closed, path) = (shared.clone(), control.clone(), path.to_os_string());
+            let (shared, closed) = (shared.clone(), control.clone());
             std::thread::Builder::new()
                 .name("ted-task".into())
                 .spawn(move || {
-                    let state = run(&command, &path, &shared, closed, &controls);
+                    let state = run(&command, &shared, closed, &controls);
                     shared.end(state);
                 })
         };
@@ -127,11 +132,32 @@ impl Task {
 
     /// Waits until it ends, at most `patience`. Whether it did.
     pub fn wait(&self, patience: Duration) -> bool {
-        let state = lock(&self.shared.state);
-        let (state, _) = (self.shared.ended)
-            .wait_timeout_while(state, patience, |state| *state == TaskState::Running)
-            .unwrap_or_else(PoisonError::into_inner);
-        *state != TaskState::Running
+        self.shared.wait(patience)
+    }
+}
+
+/// A program to end with ted, for `signals.rs`.
+#[cfg(unix)]
+pub(crate) struct Running {
+    control: mpsc::Sender<Control>,
+    shared: std::sync::Weak<Shared>,
+}
+
+#[cfg(unix)]
+impl Running {
+    /// Whether it still runs.
+    pub fn is_alive(&self) -> bool {
+        (self.shared.upgrade()).is_some_and(|shared| *lock(&shared.state) == TaskState::Running)
+    }
+
+    pub fn kill(&self) {
+        let _ = self.control.send(Control::Kill);
+    }
+
+    pub fn wait(&self, patience: Duration) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.wait(patience);
+        }
     }
 }
 
@@ -142,6 +168,15 @@ impl Drop for Task {
 }
 
 impl Shared {
+    fn wait(&self, patience: Duration) -> bool {
+        let (state, _) = (self.ended)
+            .wait_timeout_while(lock(&self.state), patience, |state| {
+                *state == TaskState::Running
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        *state != TaskState::Running
+    }
+
     fn end(&self, state: TaskState) {
         *lock(&self.state) = state;
         self.ended.notify_all();
@@ -157,13 +192,12 @@ impl Shared {
 /// The whole life of the program.
 fn run(
     command: &Command,
-    path: &OsStr,
     shared: &Arc<Shared>,
     closed: mpsc::Sender<Control>,
     controls: &mpsc::Receiver<Control>,
 ) -> TaskState {
     let started = Instant::now();
-    let mut child = match spawn(command, path) {
+    let mut child = match spawn(command, &search_path()) {
         Ok(child) => child,
         Err(error) => {
             log::warn!("cannot run {}: {error}", command.program);

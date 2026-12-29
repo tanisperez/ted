@@ -32,6 +32,7 @@ ted-cli = { path = "../ted-cli" }
 ted-workspace = { path = "../ted-workspace" }
 ted-symbols = { path = "../ted-symbols" }
 ted-plugins = { path = "../ted-plugins" }
+ted-tasks = { path = "../ted-tasks" }
 similar = { workspace = true }
 chrono = { workspace = true }
 

@@ -29,8 +29,8 @@ use crate::actions::{
     ChangeLanguage, CloseTab, CycleMarkdownView, GitCommit, GitFetch, GitHistory, GitPull, GitPush,
     GitSwitchBranch, GoToFileSymbol, GoToFolderSymbol, NewBranch, NewFile, NewWindow, NextTab,
     OpenFile, OpenFolder, OpenMarkdownPreview, OpenSearch, OpenSettings, OpenShortcuts,
-    OpenSwitcher, PreviousTab, Save, ShowWhatsNew, ToggleExplorer, ToggleGit, ZoomIn, ZoomOut,
-    ZoomReset,
+    OpenSwitcher, PreviousTab, Save, ShowPluginPanel, ShowWhatsNew, ToggleExplorer, ToggleGit,
+    ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::state::launch::{self, LaunchError, Target};
 use crate::state::recents::{self, Recents};
@@ -75,6 +75,8 @@ pub(crate) enum SidePanel {
     Files,
     /// The Git panel.
     Git,
+    /// One of the plugins' ([`AppView::plugin_panels`]).
+    Plugin(usize),
 }
 
 /// What an open document shows.
@@ -261,6 +263,11 @@ pub struct AppView {
     pub(crate) formatting: super::format::Formatting,
     /// The tabs of the open folder, by branch (#214).
     pub(crate) session: super::session::Session,
+    /// The panels of the installed plugins (#226).
+    pub(crate) plugin_panels: Vec<super::plugin_panel::PanelSlot>,
+    /// What runs for them, and its output (#227).
+    pub(crate) tasks: Entity<super::tasks::Tasks>,
+    console: Entity<super::console::ConsoleView>,
     /// Checks the open file on disk when the window gets the focus back.
     _activation: Subscription,
 }
@@ -296,6 +303,14 @@ impl AppView {
         };
         let language_menu = super::language_menu::new_language_menu(window, cx);
         let check_updates = settings.check_updates;
+        let tasks = cx.new(|_| super::tasks::Tasks::default());
+        // The console, and the dot of the status bar.
+        cx.observe(&tasks, |_, _, cx| cx.notify()).detach();
+        let console = cx.new(|cx| super::console::ConsoleView::new(tasks.clone(), cx));
+        cx.subscribe_in(&console, window, |view, _, event, window, cx| {
+            view.console_event(event, window, cx)
+        })
+        .detach();
         let mut view = Self {
             settings,
             recents: recents::load(),
@@ -348,11 +363,15 @@ impl AppView {
             definitions: Default::default(),
             formatting: Default::default(),
             session: Default::default(),
+            plugin_panels: Vec::new(),
+            tasks,
+            console,
             _activation: activation,
         };
         // Quitting does not always close the window first (the updater's restart).
-        cx.on_app_quit(|view, _| {
+        cx.on_app_quit(|view, cx| {
             view.save_on_exit();
+            view.tasks.update(cx, |tasks, _| tasks.kill_all());
             async {}
         })
         .detach();
@@ -411,6 +430,7 @@ impl AppView {
                 self.git.update(cx, |git, cx| git.refresh_status(cx));
             }
         }
+        self.update_plugin_panels(cx);
         cx.notify();
     }
 
@@ -531,7 +551,9 @@ impl AppView {
     fn replace_with(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         let editors = self.editors(cx);
         self.confirm_discard(editors, window, cx, move |this, window, cx| {
-            this.open_target(target, window, cx)
+            this.confirm_stop_tasks(false, window, cx, move |this, window, cx| {
+                this.open_target(target, window, cx)
+            })
         });
     }
 
@@ -593,6 +615,8 @@ impl AppView {
         recents::save(&self.recents);
         self.save_session();
         self.session = Default::default();
+        self.drop_plugin_panels();
+        self.clear_tasks(cx);
         self.documents.clear();
         self.content = Content::Documents;
         match target {
@@ -705,6 +729,7 @@ impl AppView {
         // The explorer shows, also when the Git panel had its place.
         self.explorer_visible = true;
         self.side_panel = SidePanel::Files;
+        self.update_plugin_panels(cx);
         self.reveal_active(window, cx);
     }
 
@@ -1528,6 +1553,10 @@ impl Render for AppView {
                     let panel = match self.side_panel {
                         SidePanel::Files => explorer.into_any_element(),
                         SidePanel::Git => self.git_panel.clone().into_any_element(),
+                        SidePanel::Plugin(index) => match self.plugin_panel(index) {
+                            Some(panel) => panel.clone().into_any_element(),
+                            None => div().into_any_element(),
+                        },
                     };
                     row.child(
                         div()
@@ -1539,7 +1568,21 @@ impl Render for AppView {
                             .child(panel),
                     )
                 })
-                .child(content.min_w_0().h_full())
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(content.min_w_0())
+                        .when(self.tasks.read(cx).open, |column| {
+                            column.child(
+                                div()
+                                    .flex_none()
+                                    .h(px(super::console::CONSOLE_HEIGHT))
+                                    .child(self.console.clone()),
+                            )
+                        }),
+                )
                 // Last, so the handle is above both sides of the line it straddles.
                 .when(self.explorer_visible, |row| {
                     row.relative().child(self.render_resize_handle(cx))
@@ -1712,6 +1755,9 @@ impl Render for AppView {
                     this.toggle_side_panel(SidePanel::Git, cx)
                 }),
             )
+            .on_action(cx.listener(|this, action: &ShowPluginPanel, _, cx| {
+                this.toggle_plugin_panel(&action.panel, cx)
+            }))
             .size_full()
             .relative()
             // Translucent, each panel paints its own part and nothing goes under them all.

@@ -8,7 +8,7 @@ may change in any release. The guide for plugin authors goes in the website (#23
 The official plugins live in `plugins/external`, a Cargo workspace apart from ted's, with their own
 versions. `plugins/api` is `ted-plugin-api`, the Rust crate they are written with: a plugin
 implements its `Plugin` trait, and the crate reads the messages and writes the answers described
-below. `jsp` is the smallest example.
+below. `npm` is an example of a panel, and `jsp` of a language.
 
 `make plugins` leaves each package in `plugins/external/target/packages`, and `make plugins-check`
 also tests them, on their own and loaded by ted. They need Rust's `wasm32-unknown-unknown` target:
@@ -52,8 +52,8 @@ read = ["package.json"]   # The files of the open folder it is given, by name
 A key ted does not know is an error: it could be a permission the user would not be told about.
 `api` and `ted` are checked first, so a plugin for a later ted says which one it needs.
 
-Permissions are only declared for now. Running programs comes with #227, and panels and commands
-with #226.
+A plugin never runs a program nor reads a file by itself. It says which program a row of its panel
+runs, and ted runs it. ted gives it the files.
 
 ## Languages
 
@@ -117,6 +117,71 @@ ones of the grammar. The classes:
 
 A plugin that is stopped, or that answers something else, leaves the file with the colors of the
 grammar.
+
+## Panels
+
+A plugin can add side panels, each one in a `[[panels]]` table:
+
+```toml
+[[panels]]
+id = "scripts"              # What the messages call it
+title = "npm"
+icon = "package"            # One of the icons below
+keys = { default = "Alt+3", mac = "Ctrl+3" }   # Optional
+```
+
+Each panel has a button in the status bar and a command in Settings, Keyboard, in a group with the
+name of the plugin. The keys are a suggestion, written as in `settings.toml`: if another action has
+them, the command starts with none. The user can change them, and `settings.toml` keeps the change
+while the plugin is not there.
+
+The icons: `book`, `bug`, `code`, `database`, `file`, `folder`, `globe`, `list`, `package`, `server`,
+`terminal` and `warning`, which has the color of the warnings.
+
+ted asks for the content of a panel when it opens and when its files change. The message is one line
+of JSON, and then the texts of the files one after another, with nothing between them:
+
+```
+{"type":"panel","panel":"scripts","name":"shop","language":"en","programs":["npm"],"files":[["package.json",42],["web/package.json",31]]}
+```
+
+| Field | |
+| --- | --- |
+| `name` | The name of the open folder |
+| `language` | The language of ted, `en` or `es`. The plugin writes its texts in it |
+| `programs` | The programs of `permissions.run` that are installed |
+| `files` | The files with a name of `permissions.read`: the path from the folder, with `/`, and the bytes of its text. Without `node_modules` nor what the explorer hides. 500 at most, of 1 MB each and 16 MB together |
+
+The answer is what the panel shows, in JSON:
+
+```json
+{
+  "rows": [
+    {"type": "heading", "icon": "package", "text": "shop", "detail": "package.json"},
+    {"type": "item", "text": "dev", "detail": "vite",
+     "run": {"program": "npm", "args": ["run", "dev"], "dir": ""}}
+  ],
+  "empty": {"icon": "package", "title": "No package.json", "text": "", "retry": false}
+}
+```
+
+`empty` shows when there are no rows, and with `retry` it has a button that looks at the folder and
+the programs again. `dir` is from the open folder, with `/`. A program without permission, or a
+folder out of the open one, makes the whole answer invalid.
+
+## Programs
+
+A click on a row with `run` runs its program, and another click stops it. ted does all of it, without
+asking the plugin:
+
+1. The first time in a folder it asks the user whether the folder is trusted, with the command in the
+   question. The answer is kept in `trusted-folders.toml`, in ted's config folder.
+2. It looks for the program in the `PATH`. When ted was not started from a terminal, it is the `PATH`
+   of the user's shell, so what `.zshrc` adds is there.
+3. The output goes to the console under the document, with its colors and with links to addresses and
+   files. It keeps the last 10 000 lines. There is no input.
+4. Stopping it stops everything it started. What is left after 3 seconds is killed. Changing folders
+   and closing ted stop it too, after asking.
 
 ## Module
 

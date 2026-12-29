@@ -41,8 +41,13 @@ impl AppView {
     /// The pending update, at the right of the title bar (#213), `None` while none was found.
     pub(crate) fn render_update_button(&self, cx: &App) -> Option<NoticeButton> {
         let unsaved = self.dirty_flags(cx).iter().any(|dirty| *dirty);
-        let after = matches!(self.target, Some(Target::Folder(_)))
-            .then(|| t!("update.reopens_folder").into());
+        let tasks = self.tasks.read(cx);
+        let reopens = matches!(self.target, Some(Target::Folder(_)))
+            .then(|| t!("update.reopens_folder").into_owned());
+        let stops = (tasks.any_running())
+            .then(|| t!("tasks.close.text", command = tasks.running_titles()).into_owned());
+        let after: Vec<String> = reopens.into_iter().chain(stops).collect();
+        let after = (!after.is_empty()).then(|| after.join(" ").into());
         telaio_app::update::title_bar_button(&self.updater, unsaved, after, cx)
     }
 }

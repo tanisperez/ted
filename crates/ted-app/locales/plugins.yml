@@ -1,0 +1,11 @@
+# The panels of the plugins (#226).
+_version: 2
+"plugins.panel.refresh":
+  en: "Refresh"
+  es: "Actualizar"
+"plugins.panel.retry":
+  en: "Look again"
+  es: "Volver a buscar"
+"plugins.panel.stopped":
+  en: "%{name} has stopped"
+  es: "%{name} se ha parado"

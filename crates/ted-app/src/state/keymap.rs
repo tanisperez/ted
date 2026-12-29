@@ -5,8 +5,8 @@
 //! Keys are written as gpui does (`ctrl-shift-k`, `ctrl-k ctrl-o` for a sequence), in one order of
 //! modifiers ([`normalize`]). `settings.toml` has them as people write them (`Ctrl+Shift+K`).
 
-use std::collections::BTreeMap;
-use std::sync::RwLock;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, PoisonError, RwLock};
 
 use rust_i18n::t;
 use serde::ser::{Serialize, SerializeMap, Serializer};
@@ -60,9 +60,12 @@ pub enum Group {
     Editor,
     Window,
     Git,
+    /// The commands of a plugin, by its name.
+    Plugin(&'static str),
 }
 
 impl Group {
+    /// The ones of ted.
     pub const ALL: [Group; 5] = [
         Group::Search,
         Group::Code,
@@ -78,6 +81,7 @@ impl Group {
             Group::Editor => t!("keymap.group.editor"),
             Group::Window => t!("keymap.group.window"),
             Group::Git => t!("keymap.group.git"),
+            Group::Plugin(name) => name.into(),
         }
         .into_owned()
     }
@@ -106,6 +110,7 @@ impl Scope {
 }
 
 /// An action whose keys can be changed.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Command {
     /// The name in `settings.toml`, and the `shortcuts.action.*` text of its label.
     pub id: &'static str,
@@ -118,11 +123,16 @@ pub struct Command {
     /// `None` for ted's.
     vscode: Option<&'static str>,
     eclipse: Option<&'static str>,
+    /// The title of the panel of a plugin that it shows. Its id is the one of the panel.
+    pub panel: Option<&'static str>,
 }
 
 impl Command {
     pub fn label(&self) -> String {
-        t!(format!("shortcuts.action.{}", self.id)).into_owned()
+        match self.panel {
+            Some(title) => t!("keymap.show_panel", name = title).into_owned(),
+            None => t!(format!("shortcuts.action.{}", self.id)).into_owned(),
+        }
     }
 
     /// The keys `base` gives it, the one shown first.
@@ -170,6 +180,7 @@ const fn command(
         ted,
         vscode: None,
         eclipse: None,
+        panel: None,
     }
 }
 
@@ -296,10 +307,77 @@ pub const COMMANDS: &[Command] = &[
     command("new_branch", "ted::NewBranch", Group::Git, Scope::Window, os("ctrl-alt-n", "cmd-alt-n")),
 ];
 
+/// The panels of the plugins, as commands. They are kept for the life of the process, once each.
+static PLUGIN_COMMANDS: RwLock<Vec<&'static Command>> = RwLock::new(Vec::new());
+
+/// A panel of a plugin, to be a command.
+pub struct PanelCommand {
+    /// The plugin and the panel, with a `/`: no command of ted has one.
+    pub id: String,
+    pub plugin: String,
+    pub title: String,
+    /// The keys it suggests on this system, written as in `settings.toml`.
+    pub keys: Option<String>,
+}
+
+/// Makes `panels` the commands of the plugins, instead of the ones before.
+pub fn set_plugin_commands(panels: Vec<PanelCommand>) {
+    let mut commands = PLUGIN_COMMANDS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    let new = panels.into_iter().map(|panel| {
+        let keys = panel.keys.as_deref().and_then(|keys| {
+            let read = parse_text(keys);
+            if read.is_none() {
+                log::warn!("{}: {keys:?} are not keys, ignored", panel.id);
+            }
+            read
+        });
+        let command = Command {
+            id: keep(&panel.id),
+            action: "ted::ShowPluginPanel",
+            group: Group::Plugin(keep(&panel.plugin)),
+            scope: Scope::Window,
+            ted: keep(&keys.unwrap_or_default()),
+            vscode: None,
+            eclipse: None,
+            panel: Some(keep(&panel.title)),
+        };
+        match commands.iter().find(|known| ***known == command) {
+            Some(known) => *known,
+            None => Box::leak(Box::new(command)),
+        }
+    });
+    *commands = new.collect();
+}
+
+/// `text` for the life of the process. The same text is kept once.
+fn keep(text: &str) -> &'static str {
+    static KEPT: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = kept.get(text) {
+        return known;
+    }
+    let text: &'static str = Box::leak(text.into());
+    kept.insert(text);
+    text
+}
+
+/// The commands of ted and then the plugins'.
+pub fn commands() -> Vec<&'static Command> {
+    let plugins = PLUGIN_COMMANDS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner);
+    COMMANDS.iter().chain(plugins.iter().copied()).collect()
+}
+
 /// The command named `id`.
 pub fn find(id: &str) -> Option<&'static Command> {
-    COMMANDS.iter().find(|command| command.id == id)
+    commands().into_iter().find(|command| command.id == id)
 }
+
+/// The keys of each command, the one shown first.
+pub type Resolved = Vec<(&'static Command, Vec<String>)>;
 
 /// The `[keymap]` table of `settings.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -318,13 +396,16 @@ pub struct Owner {
 }
 
 impl Keymap {
-    /// The keys of each of [`COMMANDS`], the one shown first. No two commands share keys, and none
-    /// starts another one's sequence: the user's keys win over the map's. A command whose shown
-    /// keys are taken is left with none, as Settings says when they are taken.
-    pub fn resolve(&self) -> Vec<Vec<String>> {
-        let mut resolved: Vec<Vec<String>> = vec![Vec::new(); COMMANDS.len()];
+    /// The keys of each command, the one shown first. No two commands share keys, and none starts
+    /// another one's sequence: the user's keys win over the map's, and the map's over the ones a
+    /// plugin suggests. A command whose shown keys are taken is left with none, as Settings says
+    /// when they are taken.
+    pub fn resolve(&self) -> Resolved {
+        let mut resolved: Resolved = (commands().into_iter())
+            .map(|command| (command, Vec::new()))
+            .collect();
         let mut taken: Vec<String> = Vec::new();
-        for (command, keys) in COMMANDS.iter().zip(&mut resolved) {
+        for (command, keys) in &mut resolved {
             if let Some(custom) = self.custom.get(command.id)
                 && !custom.is_empty()
                 && !taken.iter().any(|other| collide(other, custom))
@@ -334,9 +415,12 @@ impl Keymap {
             }
         }
         // The keys shown go before the other ones: Ctrl+H replaces in ted and VS Code alone.
-        for shown in [true, false] {
-            for (command, keys) in COMMANDS.iter().zip(&mut resolved) {
-                if self.custom.contains_key(command.id) || (!shown && keys.is_empty()) {
+        for (plugins, shown) in [(false, true), (false, false), (true, true)] {
+            for (command, keys) in &mut resolved {
+                if command.panel.is_some() != plugins
+                    || self.custom.contains_key(command.id)
+                    || (!shown && keys.is_empty())
+                {
                     continue;
                 }
                 let base: Vec<String> = command.base_keys(self.base).collect();
@@ -363,7 +447,7 @@ impl Keymap {
     /// Another command that has `keys`, or a sequence that starts with them.
     pub fn owner(&self, id: &str, keys: &str) -> Option<Owner> {
         let resolved = self.resolve();
-        let (command, held) = COMMANDS.iter().zip(&resolved).find(|(command, held)| {
+        let (command, held) = resolved.iter().find(|(command, held)| {
             command.id != id && held.iter().any(|key| collide(key, keys))
         })?;
         Some(Owner {
@@ -382,8 +466,9 @@ impl Keymap {
             }
         }
         self.custom.remove(id);
-        let index = COMMANDS.iter().position(|command| command.id == id);
-        let from_map = index.and_then(|index| self.resolve()[index].first().cloned());
+        let resolved = self.resolve();
+        let from_map = (resolved.iter().find(|(command, _)| command.id == id))
+            .and_then(|(_, keys)| keys.first().cloned());
         if from_map.unwrap_or_default() != keys {
             self.custom.insert(id, keys);
         }
@@ -410,9 +495,14 @@ impl Keymap {
                 "" => Some(String::new()),
                 text => parse_text(text),
             });
-            match (find(id), keys) {
-                (Some(command), Some(keys)) => {
-                    custom.insert(command.id, keys);
+            // The plugins are not loaded yet, or one is off: its keys are kept for when it is back.
+            let known = match id.contains('/') {
+                true => Some(keep(id)),
+                false => find(id).map(|command| command.id),
+            };
+            match (known, keys) {
+                (Some(id), Some(keys)) => {
+                    custom.insert(id, keys);
                 }
                 _ => log::warn!("settings.toml: keymap.custom.{id} is not valid, ignored"),
             }
@@ -661,10 +751,10 @@ pub fn display(keys: &str) -> String {
 
 /// The keys in use, by command: the texts of the menus, the tooltips and the shortcuts sheet read
 /// them. Process wide, as the language.
-static ACTIVE: RwLock<Vec<Vec<String>>> = RwLock::new(Vec::new());
+static ACTIVE: RwLock<Resolved> = RwLock::new(Vec::new());
 
 /// Makes `resolved` ([`Keymap::resolve`]) the keys every text shows.
-pub fn set_active(resolved: Vec<Vec<String>>) {
+pub fn set_active(resolved: Resolved) {
     if let Ok(mut active) = ACTIVE.write() {
         *active = resolved;
     }
@@ -672,12 +762,14 @@ pub fn set_active(resolved: Vec<Vec<String>>) {
 
 /// The keys the command `id` shows now, as gpui writes them.
 fn active_key(id: &str) -> Option<String> {
-    let index = COMMANDS.iter().position(|command| command.id == id)?;
     let active = ACTIVE.read().ok()?;
     match active.is_empty() {
         // Before the settings are applied, and in the tests.
-        true => COMMANDS[index].base_keys(BaseKeymap::Ted).next(),
-        false => active.get(index)?.first().cloned(),
+        true => find(id)?.base_keys(BaseKeymap::Ted).next(),
+        false => {
+            let (_, keys) = active.iter().find(|(command, _)| command.id == id)?;
+            keys.first().cloned()
+        }
     }
 }
 
@@ -715,11 +807,10 @@ mod tests {
     use super::*;
 
     fn shown(keymap: &Keymap, id: &str) -> String {
-        let index = COMMANDS
-            .iter()
-            .position(|command| command.id == id)
+        let resolved = keymap.resolve();
+        let (_, keys) = (resolved.iter().find(|(command, _)| command.id == id))
             .unwrap_or_else(|| panic!("no command {id}"));
-        keymap.resolve()[index].first().cloned().unwrap_or_default()
+        keys.first().cloned().unwrap_or_default()
     }
 
     fn keymap(base: BaseKeymap) -> Keymap {
@@ -817,6 +908,48 @@ mod tests {
         assert_eq!((owner.id, owner.keeps_others), ("find_usages", true));
         keymap.assign("push", "shift-f12".into());
         assert_eq!(shown(&keymap, "find_usages"), "alt-f7");
+    }
+
+    /// One test for all of it: the commands of the plugins are of the whole process.
+    #[test]
+    fn the_panels_of_the_plugins() {
+        let panel = |id: &str, keys: &str| PanelCommand {
+            id: id.into(),
+            plugin: "Tests".into(),
+            title: "tests".into(),
+            keys: Some(keys.into()),
+        };
+        let (free, taken) = ("ctrl-alt-shift-f9", "alt-2");
+        set_plugin_commands(vec![
+            panel("t/free", "Ctrl+Alt+Shift+F9"),
+            panel(
+                "t/taken",
+                if cfg!(target_os = "macos") {
+                    "Ctrl+2"
+                } else {
+                    "Alt+2"
+                },
+            ),
+            panel("t/wrong", "Hyper+1"),
+        ]);
+        let mut keymap = Keymap::default();
+        assert_eq!(shown(&keymap, "t/free"), free);
+        assert_eq!(shown(&keymap, "t/taken"), "");
+        assert_eq!(shown(&keymap, "t/wrong"), "");
+        if !cfg!(target_os = "macos") {
+            assert_eq!(shown(&keymap, "toggle_git"), taken);
+        }
+        // Other keys, which wait in the file while the plugin is not there.
+        keymap.assign(keep("t/free"), "ctrl-alt-shift-f8".into());
+        let text = toml::to_string(&BTreeMap::from([("keymap", &keymap)])).unwrap_or_default();
+        set_plugin_commands(Vec::new());
+        assert!(find("t/free").is_none());
+        let table: toml::Table = text.parse().unwrap_or_default();
+        let read = Keymap::parse(&table);
+        assert_eq!(read, keymap);
+        set_plugin_commands(vec![panel("t/free", "Ctrl+Alt+Shift+F9")]);
+        assert_eq!(shown(&read, "t/free"), "ctrl-alt-shift-f8");
+        set_plugin_commands(Vec::new());
     }
 
     #[test]

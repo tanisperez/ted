@@ -93,6 +93,12 @@ impl Console {
         self.lines.get(index)
     }
 
+    /// The index of the longest line, to know how far to scroll. 0 when there is none.
+    pub fn widest(&self) -> usize {
+        let widest = (self.lines.iter().enumerate()).max_by_key(|(_, line)| line.text.len());
+        widest.map_or(0, |(index, _)| index)
+    }
+
     /// Everything, as plain text.
     pub fn text(&self) -> String {
         let mut text = String::new();

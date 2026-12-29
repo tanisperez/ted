@@ -1,0 +1,59 @@
+# The programs the plugins run, their console and the trust of a folder (#227).
+_version: 2
+"tasks.running":
+  en: "Running"
+  es: "En marcha"
+"tasks.stopped":
+  en: "Stopped"
+  es: "Parado"
+"tasks.finished":
+  en: "Finished in %{time}"
+  es: "Terminado en %{time}"
+"tasks.failed":
+  en: "Failed with code %{code}"
+  es: "Falló con código %{code}"
+"tasks.killed":
+  en: "Ended by the system"
+  es: "Lo cerró el sistema"
+"tasks.not_started":
+  en: "Could not start: %{reason}"
+  es: "No se ha podido iniciar: %{reason}"
+"tasks.stop":
+  en: "Stop"
+  es: "Parar"
+"tasks.repeat":
+  en: "Run again"
+  es: "Repetir"
+"tasks.copy":
+  en: "Copy the output"
+  es: "Copiar la salida"
+"tasks.hide":
+  en: "Hide"
+  es: "Ocultar"
+"tasks.no_file":
+  en: "%{name} was not found"
+  es: "No se encuentra %{name}"
+"tasks.trust.title":
+  en: "Trust the folder %{folder}?"
+  es: "¿Confiar en la carpeta %{folder}?"
+"tasks.trust.text":
+  en: "The %{plugin} plugin is about to run %{command}. The scripts of a project can do anything on your computer, so trust it only if you know where it comes from."
+  es: "El plugin %{plugin} va a ejecutar %{command}. Los scripts de un proyecto pueden hacer cualquier cosa en tu equipo, así que confía solo si sabes de dónde viene."
+"tasks.trust.accept":
+  en: "Trust and run"
+  es: "Confiar y ejecutar"
+"tasks.close.title":
+  en: "A script is running"
+  es: "Hay un script en marcha"
+"tasks.close.text":
+  en: "Closing ted stops %{command}."
+  es: "Al cerrar ted se para %{command}."
+"tasks.close.accept":
+  en: "Stop and close"
+  es: "Parar y cerrar"
+"tasks.leave.text":
+  en: "Changing folders stops %{command}."
+  es: "Al cambiar de carpeta se para %{command}."
+"tasks.leave.accept":
+  en: "Stop and change"
+  es: "Parar y cambiar"

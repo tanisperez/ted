@@ -62,6 +62,8 @@ wasmtime = { version = "48.0.12", default-features = false, features = ["std", "
 # Reads `.tedplugin` packages: only stored and deflated entries, no encryption.
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 semver = "1"
+# Stops the programs when a signal ends ted.
+signal-hook = { version = "0.3", default-features = false, features = ["iterator"] }
 # Stops a program with everything it started: process groups on Unix, job objects on Windows.
 process-wrap = { version = "11.1.0", default-features = false, features = ["std", "process-group", "job-object", "creation-flags", "kill-on-drop"] }
 # The WebAssembly of the tests, written as text.

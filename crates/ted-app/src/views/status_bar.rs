@@ -22,7 +22,7 @@ use crate::state::features::Feature;
 use crate::state::keymap;
 use crate::state::settings::TAB_SIZES;
 
-use crate::actions::{OpenShortcuts, ToggleExplorer, ToggleGit};
+use crate::actions::{OpenShortcuts, ShowPluginPanel, ToggleExplorer, ToggleGit};
 use crate::state::launch::Target;
 use crate::state::status::DocumentStatus;
 use crate::theme::metrics::{
@@ -31,6 +31,7 @@ use crate::theme::metrics::{
 use crate::theme::{Palette, PaletteExt};
 
 use super::language_menu::language_menu_popover;
+use super::plugin_panel::plugin_icon;
 use super::root::{AppView, SidePanel};
 
 impl AppView {
@@ -111,6 +112,12 @@ impl AppView {
             .text_size(px(11.5))
             .text_color(palette.fg_subtle)
             .when(folder.is_some(), |bar| {
+                let plugins: Vec<_> = (0..self.plugin_panels.len())
+                    .map(|index| {
+                        self.render_panel_toggle(SidePanel::Plugin(index), None, &palette, cx)
+                            .into_any_element()
+                    })
+                    .collect();
                 bar.child(
                     h_flex()
                         .items_center()
@@ -124,7 +131,8 @@ impl AppView {
                                 &palette,
                                 cx,
                             ))
-                        }),
+                        })
+                        .children(plugins),
                 )
                 .child(div().w(px(1.0)).h(px(14.0)).bg(palette.border))
             })
@@ -499,12 +507,27 @@ impl AppView {
         let hover = palette.hover;
         let hover_fg = palette.fg;
         let (id, icon) = match panel {
-            SidePanel::Files => ("status-files", IconName::Files),
-            SidePanel::Git => ("status-git", IconName::GitBranch),
+            SidePanel::Files => (ElementId::from("status-files"), IconName::Files),
+            SidePanel::Git => ("status-git".into(), IconName::GitBranch),
+            SidePanel::Plugin(index) => (
+                ("status-plugin", index).into(),
+                (self.plugin_panels.get(index)).map_or(IconName::Package, |slot| {
+                    plugin_icon(slot.source.manifest.icon)
+                }),
+            ),
         };
+        let (plugin_key, plugin_title) = match panel {
+            SidePanel::Plugin(index) => (self.plugin_panels.get(index))
+                .map(|slot| (slot.source.key(), slot.source.manifest.title.clone()))
+                .unwrap_or_default(),
+            _ => Default::default(),
+        };
+        // Something of the plugin runs, with its panel shown or not.
+        let running = !plugin_key.is_empty() && self.tasks.read(cx).runs_for(&plugin_key);
         // The background of the active state sits on an outer box so the hover tint can layer on
         // top of it, as the design's inset shadow does.
         div()
+            .relative()
             .rounded(px(RADIUS_MD - 2.0))
             .when(active, |toggle| toggle.bg(palette.accent_subtle))
             .child(
@@ -532,6 +555,14 @@ impl AppView {
                         SidePanel::Git => Tooltip::new(SharedString::from(t!("git.toggle")))
                             .action(&ToggleGit, None)
                             .build(window, cx),
+                        SidePanel::Plugin(_) => Tooltip::new(plugin_title.clone())
+                            .action(
+                                &ShowPluginPanel {
+                                    panel: plugin_key.clone().into(),
+                                },
+                                None,
+                            )
+                            .build(window, cx),
                     })
                     .child(Icon::new(icon).with_size(px(15.0)))
                     .children(badge.map(|count| {
@@ -543,6 +574,17 @@ impl AppView {
                     }))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_side_panel(panel, cx))),
             )
+            .when(running, |toggle| {
+                toggle.child(
+                    div()
+                        .absolute()
+                        .top(px(2.0))
+                        .right(px(3.0))
+                        .size(px(6.0))
+                        .rounded_full()
+                        .bg(palette.success),
+                )
+            })
     }
 }
 

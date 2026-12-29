@@ -169,7 +169,17 @@ impl AppView {
         let Some(Target::Folder(root)) = &self.target else {
             return;
         };
-        let path = root.join(path);
+        self.open_at_line(root.join(path), line, window, cx);
+    }
+
+    /// Opens the file `path`, or its tab, with the cursor on `line`, from 0.
+    pub(crate) fn open_at_line(
+        &mut self,
+        path: std::path::PathBuf,
+        line: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let open = self
             .documents
             .position(|document| document.path.as_deref() == Some(path.as_path()));

@@ -14,6 +14,7 @@ use telaio_ui::components::{
 };
 
 use super::root::AppView;
+use crate::actions::ShowPluginPanel;
 use crate::state::keymap::{self, BaseKeymap, COMMANDS, Command, Group, Keymap, Owner, Stroke};
 use crate::state::settings::SettingsCategory;
 use crate::theme::Palette;
@@ -49,7 +50,7 @@ pub fn keep_fixed_bindings(cx: &mut App) {
 pub fn apply_keymap(keymap: &Keymap, cx: &mut App) {
     let resolved = keymap.resolve();
     let mut bindings = cx.global::<FixedBindings>().0.clone();
-    for (command, keys) in COMMANDS.iter().zip(&resolved) {
+    for (command, keys) in &resolved {
         // The last binding of an action is the one gpui shows as its shortcut.
         for keys in keys.iter().rev() {
             for context in command.scope.contexts() {
@@ -71,9 +72,14 @@ fn binding(
     context: Option<&str>,
     cx: &App,
 ) -> Result<KeyBinding, String> {
-    let action = cx
-        .build_action(command.action, None)
-        .map_err(|error| error.to_string())?;
+    let action = match command.panel {
+        Some(_) => Box::new(ShowPluginPanel {
+            panel: command.id.into(),
+        }),
+        None => cx
+            .build_action(command.action, None)
+            .map_err(|error| error.to_string())?,
+    };
     let predicate = context
         .map(KeyBindingContextPredicate::parse)
         .transpose()
@@ -296,10 +302,14 @@ pub(crate) fn keymap_sections(
     let query = page.search.read(cx).value();
     let mut list = v_flex().mx(px(-ROW_PADDING));
     let mut found = false;
-    for group in Group::ALL {
-        let rows: Vec<(&'static Command, &Vec<String>)> = COMMANDS
-            .iter()
-            .zip(&resolved)
+    let mut groups = Group::ALL.to_vec();
+    for (command, _) in &resolved {
+        if !groups.contains(&command.group) {
+            groups.push(command.group);
+        }
+    }
+    for group in groups {
+        let rows: Vec<&(&'static Command, Vec<String>)> = (resolved.iter())
             .filter(|(command, keys)| command.group == group && matches(command, keys, &query))
             .collect();
         if rows.is_empty() {
@@ -359,7 +369,14 @@ fn command_row(
 ) -> AnyElement {
     let id = command.id;
     let base = current.base_key(command).unwrap_or_default();
-    let changed = keys != base;
+    // The keys a plugin suggests may be taken: it did not lose them, it never had them.
+    let suggested = (command.panel.is_some() && keys.is_empty() && !base.is_empty())
+        .then(|| match current.custom.contains_key(id) {
+            true => None,
+            false => current.owner(id, &base),
+        })
+        .flatten();
+    let changed = keys != base && suggested.is_none();
     let (listening, taken) = match state {
         PageState::Listening { id: at, problem } if *at == id => (Some(problem), None),
         PageState::Taken {
@@ -436,7 +453,7 @@ fn command_row(
     };
 
     let back = (changed && !active).then(|| {
-        let weak = weak.clone();
+        let (weak, base) = (weak.clone(), base.clone());
         let tooltip = match base.is_empty() {
             true => t!("keymap.back_none").into_owned(),
             false => t!("keymap.back", keys = keymap::display(&base)).into_owned(),
@@ -471,8 +488,24 @@ fn command_row(
                 .child(text)
                 .into_any_element(),
         )
+    } else if let Some((keys, owner)) = taken {
+        Some(taken_note(weak, palette, id, keys, owner))
     } else {
-        taken.map(|(keys, owner)| taken_note(weak, palette, id, keys, owner))
+        suggested.map(|owner| {
+            let action = keymap::find(owner.id).map(Command::label);
+            let text = t!(
+                "keymap.suggested",
+                keys = keymap::display(&base),
+                action = action.unwrap_or_default()
+            );
+            div()
+                .px(px(ROW_PADDING))
+                .pb(px(8.0))
+                .text_size(px(12.0))
+                .text_color(palette.fg_muted)
+                .child(text.into_owned())
+                .into_any_element()
+        })
     };
 
     v_flex()

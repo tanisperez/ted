@@ -75,3 +75,9 @@ _version: 2
 "keymap.key.space":
   en: "Space"
   es: "Espacio"
+"keymap.show_panel":
+  en: "Show the %{name} panel"
+  es: "Mostrar el panel de %{name}"
+"keymap.suggested":
+  en: "The plugin suggests %{keys}, which is already %{action}."
+  es: "El plugin sugiere %{keys}, que ya es %{action}."

@@ -184,6 +184,7 @@ impl AppView {
     ) {
         self.settings.language = choice;
         apply_language(choice);
+        self.reload_plugin_panels(cx);
         // The one placeholder kept in an input's state: set it again in the new language.
         let commit_input = self.git.read(cx).commit_input.clone();
         commit_input.update(cx, |input, cx| {
@@ -204,6 +205,7 @@ impl AppView {
             explorer.update(cx, |explorer, cx| explorer.set_excludes(&excludes, cx));
         }
         self.change(window, cx, |settings| settings.explorer_exclude = excludes);
+        self.reload_plugin_panels(cx);
     }
 
     /// Restores every default ("Reset values").
@@ -233,6 +235,7 @@ impl AppView {
             ..defaults
         };
         apply_language(self.settings.language);
+        self.reload_plugin_panels(cx);
         if let Some(fonts) = &self.font_selects {
             fonts.refresh(&self.settings, true, window, cx);
         }

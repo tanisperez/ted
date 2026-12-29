@@ -4,7 +4,15 @@
 //! `gpui`'s `actions!` macro turns each name into a unit struct that implements `gpui::Action`,
 //! bound to keys with `KeyBinding::new` and handled with `on_action`.
 
-use gpui_kit::{App, KeyBinding, actions};
+use gpui_kit::{Action, App, KeyBinding, SharedString, actions};
+
+/// Shows or hides the panel of a plugin, like its status bar toggle.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = ted, no_json)]
+pub struct ShowPluginPanel {
+    /// The plugin and the panel, as in `npm/scripts`.
+    pub panel: SharedString,
+}
 
 actions!(
     ted,

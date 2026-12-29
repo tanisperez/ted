@@ -1,6 +1,7 @@
 //! The gpui views. Kept thin: state and logic live in `crate::state`.
 
 mod choice;
+mod console;
 mod definition;
 mod document;
 mod document_icons;
@@ -22,6 +23,7 @@ mod location;
 mod logo;
 mod markdown;
 pub(crate) mod markdown_preview;
+mod plugin_panel;
 mod plugins;
 mod root;
 pub(crate) mod scrollbars;
@@ -32,6 +34,7 @@ mod settings;
 mod settings_fonts;
 mod status_bar;
 mod tabs;
+mod tasks;
 mod title_bar;
 mod update;
 mod usages;
