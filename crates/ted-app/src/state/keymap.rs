@@ -244,6 +244,7 @@ pub const COMMANDS: &[Command] = &[
         .eclipse(os("ctrl-o", "cmd-o")),
     command("folder_symbols", "ted::GoToFolderSymbol", Group::Code, Scope::Window, os("ctrl-t", "cmd-t"))
         .eclipse(os("ctrl-shift-t", "cmd-shift-t")),
+    command("complete", "telaio_editor_completion::ShowCompletion", Group::Code, Scope::Editor, "ctrl-space"),
     command("format_file", "ted::FormatFile", Group::Code, Scope::Window, os("ctrl-alt-l", "cmd-alt-l"))
         .vscode(three("ctrl-shift-i | alt-shift-f", "alt-shift-f", "alt-shift-f"))
         .eclipse(os("ctrl-shift-f", "cmd-shift-f")),

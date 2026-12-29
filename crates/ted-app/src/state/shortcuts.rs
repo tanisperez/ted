@@ -87,6 +87,7 @@ pub fn groups() -> Vec<ShortcutGroup> {
                 command("go_to_implementations"),
                 command("find_usages"),
                 command("file_symbols"),
+                command("complete"),
                 command("format_file"),
                 command("folder_symbols"),
                 command("navigate_back"),

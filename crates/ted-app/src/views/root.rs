@@ -24,8 +24,8 @@ use telaio_app::window::WindowCorners as _;
 use telaio_syntax::Language;
 use telaio_text::{Buffer, Indent, LineEnding};
 use telaio_ui::components::{
-    CloseScope, EmptyState, Splitter, SplitterDrag, UnsavedChoice, WorkspaceSwitcherState,
-    close_targets, open_shortcuts_dialog, open_unsaved_dialog,
+    CloseScope, EmptyState, MenuItem, Splitter, SplitterDrag, UnsavedChoice,
+    WorkspaceSwitcherState, close_targets, open_shortcuts_dialog, open_unsaved_dialog,
 };
 
 use crate::actions::{
@@ -1887,12 +1887,17 @@ pub(crate) fn new_editor(mut state: EditorState, cx: &mut Context<EditorView>) -
             );
         }
         let mut plugins = telaio_ui::components::MenuEntries::new();
-        for (title, key) in cx
+        for entry in cx
             .try_global::<super::plugins::PluginMenu>()
             .iter()
             .flat_map(|menu| &menu.0)
         {
-            plugins = plugins.action(title.clone(), Box::new(RunPluginCommand::new(key.clone())));
+            let action = Box::new(RunPluginCommand::new(entry.command.clone()));
+            let item = MenuItem::action(entry.title.clone(), action);
+            plugins = plugins.item(match &entry.icon {
+                Some(icon) => item.icon(*icon),
+                None => item,
+            });
         }
         top.section(entries)
             .section(telaio_editor::line_entries(edit))

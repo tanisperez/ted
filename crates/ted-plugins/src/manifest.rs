@@ -221,6 +221,9 @@ pub enum LanguageIcon {
     Web,
 }
 
+/// The most triggers a language has.
+const MAX_TRIGGERS: usize = 20;
+
 /// A language a plugin adds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageManifest {
@@ -235,8 +238,14 @@ pub struct LanguageManifest {
     /// The language of ted whose grammar colors it.
     pub grammar: Option<Language>,
     pub icon: LanguageIcon,
-    /// Whether the plugin reads its files, for more colors and for go to definition.
+    /// Whether the plugin reads its files, for more colors, go to definition and the problems.
     pub analyze: bool,
+    /// Whether it says how to go on writing.
+    pub complete: bool,
+    /// What it is asked after, besides the words, as `.`.
+    pub triggers: Vec<String>,
+    /// Whether it says what is under the pointer.
+    pub hover: bool,
 }
 
 /// A `[[languages]]` as written.
@@ -255,6 +264,12 @@ struct LanguageTable {
     icon: LanguageIcon,
     #[serde(default)]
     analyze: bool,
+    #[serde(default)]
+    complete: bool,
+    #[serde(default)]
+    triggers: Vec<String>,
+    #[serde(default)]
+    hover: bool,
 }
 
 /// `"//"`, or `["<%--", "--%>"]`.
@@ -499,6 +514,15 @@ fn read_languages(tables: Vec<LanguageTable>) -> Result<Vec<LanguageManifest>, M
         for token in tokens {
             check_text("languages.comment", token, 10)?;
         }
+        if !table.complete && !table.triggers.is_empty() {
+            return Err(field("languages.triggers", "needs complete"));
+        }
+        if table.triggers.len() > MAX_TRIGGERS {
+            return Err(field("languages.triggers", "has too many"));
+        }
+        for trigger in &table.triggers {
+            check_text("languages.triggers", trigger, 5)?;
+        }
         languages.push(LanguageManifest {
             id,
             name: table.name,
@@ -508,6 +532,9 @@ fn read_languages(tables: Vec<LanguageTable>) -> Result<Vec<LanguageManifest>, M
             grammar,
             icon: table.icon,
             analyze: table.analyze,
+            complete: table.complete,
+            triggers: table.triggers,
+            hover: table.hover,
         });
     }
     Ok(languages)
@@ -667,6 +694,9 @@ comment = ["/*", "*/"]
 grammar = "html"
 icon = "web"
 analyze = true
+complete = true
+triggers = [".", "->"]
+hover = true
 "#;
 
     #[test]
@@ -683,6 +713,9 @@ analyze = true
                 grammar: Some(Language::Html),
                 icon: LanguageIcon::Web,
                 analyze: true,
+                complete: true,
+                triggers: vec![".".into(), "->".into()],
+                hover: true,
             }]
         );
         let line = PLI.replace(r#"["/*", "*/"]"#, r#""--""#);
@@ -733,6 +766,8 @@ analyze = true
             ("[\"/*\", \"*/\"]", "\"\""),
             ("\"web\"", "\"/tmp/a.svg\""),
             ("analyze", "color"),
+            ("complete = true\n", ""),
+            ("\"->\"", "\"\""),
         ] {
             let text = PLI.replacen(from, to, 1);
             assert_ne!(text, PLI, "{from}");

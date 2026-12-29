@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::context::Asked;
 use crate::{
-    Event, File, Folder, Item, Notice, OpenFile, Panel, Plugin, Request, RequestError, Response,
-    Ted,
+    Document, Event, File, Folder, Item, Notice, OpenFile, Panel, Plugin, Request, RequestError,
+    Response, Ted,
 };
 
 /// The plugin with its message and its answer, which stay in memory until the next message.
@@ -35,6 +35,20 @@ enum Header {
     },
     Analyze {
         language: String,
+        #[serde(default)]
+        locale: String,
+    },
+    Complete {
+        language: String,
+        #[serde(default)]
+        locale: String,
+        offset: usize,
+    },
+    Hover {
+        language: String,
+        #[serde(default)]
+        locale: String,
+        offset: usize,
     },
     Folder {
         name: String,
@@ -93,7 +107,15 @@ struct Shown {
     panels: Vec<String>,
 }
 
-/// The answer of every message but `analyze`.
+fn document<'a>(language: &'a str, locale: &'a str, text: &'a str) -> Document<'a> {
+    Document {
+        language,
+        locale,
+        text,
+    }
+}
+
+/// The answer of every message but the ones about the text of a language.
 #[derive(Serialize)]
 struct Answer<'a> {
     panels: BTreeMap<&'a str, Panel>,
@@ -161,8 +183,29 @@ impl<P: Plugin> Guest<P> {
         };
         let (plugin, ted) = (&mut self.plugin, &mut self.ted);
         match header {
-            Header::Analyze { language } => {
-                (plugin.analyze(&language, body)).write(&mut self.answer);
+            Header::Analyze { language, locale } => {
+                let document = document(&language, &locale, body);
+                (plugin.analyze(&document, ted)).write(&mut self.answer);
+                return &self.answer;
+            }
+            Header::Complete {
+                language,
+                locale,
+                offset,
+            } => {
+                let document = document(&language, &locale, body);
+                let completions = plugin.complete(&document, offset, ted);
+                let _ = serde_json::to_writer(&mut self.answer, &completions);
+                return &self.answer;
+            }
+            Header::Hover {
+                language,
+                locale,
+                offset,
+            } => {
+                let hover = plugin.hover(&document(&language, &locale, body), offset, ted);
+                let answer = serde_json::json!({ "hover": hover });
+                let _ = serde_json::to_writer(&mut self.answer, &answer);
                 return &self.answer;
             }
             Header::Start { settings, data } => {
@@ -271,8 +314,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        Action, Analysis, Button, Check, Choice, Color, Column, Empty, Icon, Link, Order, Run,
-        Table, TableRow, Text, Tone,
+        Action, Analysis, Button, Check, Choice, Color, Column, Completion, Completions, Empty,
+        Hover, Icon, Link, Order, Run, Table, TableRow, Text, Tone,
     };
 
     /// Colors the whole text and links it to a file named as the language.
@@ -280,10 +323,10 @@ mod tests {
     struct Whole;
 
     impl Plugin for Whole {
-        fn analyze(&mut self, language: &str, text: &str) -> Analysis {
+        fn analyze(&mut self, document: &Document, _: &Ted) -> Analysis {
             let mut analysis = Analysis::default();
-            analysis.color(0..text.len(), Color::Type);
-            analysis.link(1..2, Link::File(language.into()));
+            analysis.color(0..document.text.len(), Color::Type);
+            analysis.link(1..2, Link::File(document.language.into()));
             analysis
         }
 
@@ -317,6 +360,59 @@ mod tests {
         assert_eq!(answer(&mut guest, message), expected);
         // The next one starts again.
         assert_eq!(answer(&mut guest, message), expected);
+    }
+
+    /// Knows one word, `SUMA`, and nothing of the others.
+    #[derive(Default)]
+    struct Words;
+
+    impl Plugin for Words {
+        fn analyze(&mut self, document: &Document, _: &Ted) -> Analysis {
+            let mut analysis = Analysis::default();
+            analysis.error(0..1, document.locale);
+            analysis.warning(1..2, "b");
+            analysis
+        }
+
+        fn complete(&mut self, document: &Document, offset: usize, ted: &Ted) -> Completions {
+            let mut completions = Completions::default();
+            completions.push(Completion::new("SUMA").detail(ted.setting("detail")));
+            completions.push(
+                Completion::new("SUBSTR")
+                    .insert("SUBSTR(")
+                    .documentation("d"),
+            );
+            completions.start = Some(document.word_at(offset).start);
+            completions
+        }
+
+        fn hover(&mut self, document: &Document, offset: usize, _: &Ted) -> Option<Hover> {
+            let word = &document.text[document.word_at(offset)];
+            (word == "SUMA").then(|| Hover::new("SUMA FIXED").text("Line 2"))
+        }
+    }
+
+    #[test]
+    fn problems_completion_and_hover() {
+        let mut guest = Guest::<Words>::default();
+        let mut ask = |head: &str| answer(&mut guest, &format!("{{{head}}}\n = SUMA;"));
+        assert_eq!(ask(r#""type":"start","settings":{"detail":"total"}"#), "{}");
+        assert_eq!(
+            ask(r#""type":"analyze","language":"pli","locale":"es""#),
+            "{\"links\":[],\"problems\":[[0,1,\"error\",\"es\"],[1,2,\"warning\",\"b\"]]}\n"
+        );
+        assert_eq!(
+            ask(r#""type":"complete","language":"pli","locale":"es","offset":5"#),
+            concat!(
+                r#"{"start":3,"items":[{"label":"SUMA","detail":"total"},"#,
+                r#"{"label":"SUBSTR","documentation":"d","insert":"SUBSTR("}]}"#
+            )
+        );
+        let hover = r#""type":"hover","language":"pli","locale":"es","offset":"#;
+        let expected = r#"{"hover":{"title":"SUMA FIXED","text":"Line 2"}}"#;
+        assert_eq!(ask(&format!("{hover}4")), expected);
+        assert_eq!(ask(&format!("{hover}0")), r#"{"hover":null}"#);
+        assert_eq!(ask(&format!("{hover}99")), r#"{"hover":null}"#);
     }
 
     #[test]

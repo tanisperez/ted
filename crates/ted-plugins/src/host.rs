@@ -25,6 +25,8 @@ struct Shared {
     runtime: OnceLock<Runtime>,
     /// The plugins in use, so what one adds, languages or panels, shares it.
     plugins: Mutex<HashMap<PluginId, Weak<LazyPlugin>>>,
+    /// The language of ted.
+    locale: Mutex<String>,
 }
 
 impl Host {
@@ -36,8 +38,15 @@ impl Host {
                 cache: plugins.join(".compiled"),
                 runtime: OnceLock::new(),
                 plugins: Mutex::default(),
+                locale: Mutex::new("en".into()),
             }),
         }
+    }
+
+    /// The language of what the plugins say about a text, from their next answer.
+    pub fn set_locale(&self, locale: &str) {
+        let shared = &self.shared.locale;
+        *shared.lock().unwrap_or_else(PoisonError::into_inner) = locale.to_string();
     }
 
     /// The runtime, for installing. It starts a thread the first time.
@@ -113,6 +122,12 @@ impl LazyPlugin {
                 .clone()
         };
         plugin.call_blocking(message)
+    }
+
+    /// The language of ted.
+    pub fn locale(&self) -> String {
+        let locale = &self.host.shared.locale;
+        (locale.lock().unwrap_or_else(PoisonError::into_inner)).clone()
     }
 
     /// Its settings and what it keeps, if it has any.

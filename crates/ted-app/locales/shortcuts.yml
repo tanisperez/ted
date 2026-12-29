@@ -213,6 +213,9 @@ _version: 2
 "shortcuts.action.find_usages":
   en: "Find usages"
   es: "Buscar usos"
+"shortcuts.action.complete":
+  en: "Complete the word, in the languages of plugins"
+  es: "Completar la palabra, en los lenguajes de plugins"
 "shortcuts.action.file_symbols":
   en: "Go to a symbol of the file"
   es: "Ir a un símbolo del archivo"

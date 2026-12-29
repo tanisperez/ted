@@ -2,15 +2,15 @@
 //! change in any release of ted.
 //!
 //! ```
-//! use ted_plugin_api::{Analysis, Color, Plugin};
+//! use ted_plugin_api::{Analysis, Color, Document, Plugin, Ted};
 //!
 //! #[derive(Default)]
 //! struct Shout;
 //!
 //! impl Plugin for Shout {
-//!     fn analyze(&mut self, _language: &str, text: &str) -> Analysis {
+//!     fn analyze(&mut self, document: &Document, _ted: &Ted) -> Analysis {
 //!         let mut analysis = Analysis::default();
-//!         for (at, _) in text.match_indices('!') {
+//!         for (at, _) in document.text.match_indices('!') {
 //!             analysis.color(at..at + 1, Color::Keyword);
 //!         }
 //!         analysis
@@ -86,7 +86,9 @@ mod http;
 mod panel;
 mod table;
 
-pub use analysis::{Analysis, Color, Link};
+pub use analysis::{
+    Analysis, Color, Completion, Completions, Document, Hover, Link, Problem, Severity,
+};
 pub use canvas::{Align, Canvas, Circle, Line, Paint, Rect, Shape};
 pub use context::Ted;
 pub use control::{Button, Check, Choice, Control, Text};
@@ -102,12 +104,25 @@ use std::ops::Range;
 /// A plugin. ted makes one when it first needs it and keeps it until it closes, so what it knows
 /// goes in its fields. ted calls it for one thing at a time.
 pub trait Plugin: Default {
-    /// The colors and links of `text`, a file of the language with the id `language` of the
-    /// manifest. Called for the languages with `analyze = true`, with the whole text, when a file
-    /// is opened and after each edit.
-    fn analyze(&mut self, language: &str, text: &str) -> Analysis {
-        let _ = (language, text);
+    /// The colors, links and problems of a file. Called for the languages with `analyze = true`,
+    /// when a file is opened and after each edit.
+    fn analyze(&mut self, document: &Document, ted: &Ted) -> Analysis {
+        let _ = (document, ted);
         Analysis::default()
+    }
+
+    /// What can be written at the byte `offset`. Called for the languages with `complete = true`,
+    /// when the user starts a word, writes one of `triggers` or presses Ctrl+Space.
+    fn complete(&mut self, document: &Document, offset: usize, ted: &Ted) -> Completions {
+        let _ = (document, offset, ted);
+        Completions::default()
+    }
+
+    /// What there is at the byte `offset`. Called for the languages with `hover = true`, when the
+    /// pointer rests on a word.
+    fn hover(&mut self, document: &Document, offset: usize, ted: &Ted) -> Option<Hover> {
+        let _ = (document, offset, ted);
+        None
     }
 
     /// A folder opened, or the user wants to look again: what came from a server is old. The

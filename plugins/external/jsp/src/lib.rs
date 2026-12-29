@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use ted_plugin_api::{Analysis, Color, Link, Plugin};
+use ted_plugin_api::{Analysis, Color, Document, Link, Plugin, Ted};
 
 ted_plugin_api::export!(Jsp);
 
@@ -11,10 +11,10 @@ ted_plugin_api::export!(Jsp);
 pub struct Jsp;
 
 impl Plugin for Jsp {
-    fn analyze(&mut self, _language: &str, text: &str) -> Analysis {
+    fn analyze(&mut self, document: &Document, _: &Ted) -> Analysis {
         let mut analysis = Analysis::default();
         let mut page = Page {
-            text,
+            text: document.text,
             analysis: &mut analysis,
             painted: 0,
         };
@@ -287,8 +287,12 @@ mod tests {
 
     use super::*;
 
+    fn analyze(text: &str) -> Analysis {
+        Jsp.analyze(&Document::new("jsp", text), &Ted::default())
+    }
+
     fn colors(text: &str) -> Vec<(&str, Color)> {
-        (Jsp.analyze("jsp", text).colors.into_iter())
+        (analyze(text).colors.into_iter())
             .map(|(range, color)| (&text[range], color))
             .collect()
     }
@@ -340,7 +344,7 @@ mod tests {
         let page = "<%@ page import=\"codes.tanis.Order\" %>\n<%@ include file=\"header.jspf\" %>\n\
                     <% Order order = new Order(); %>\n<jsp:include page=\"/WEB-INF/footer.jsp\"/>\n\
                     <jsp:include page=\"${other}\"/>\n";
-        let links: Vec<_> = (Jsp.analyze("jsp", page).links.into_iter())
+        let links: Vec<_> = (analyze(page).links.into_iter())
             .map(|(range, link)| (&page[range], link))
             .collect();
         let order = ("Order", Link::Type("Order".into()));
@@ -369,7 +373,7 @@ mod tests {
                 let Some(text) = page.get(start..end) else {
                     continue;
                 };
-                let analysis = Jsp.analyze("jsp", text);
+                let analysis = analyze(text);
                 let ranges = analysis.colors.iter().map(|(range, _)| range);
                 let mut last = 0;
                 for range in ranges {

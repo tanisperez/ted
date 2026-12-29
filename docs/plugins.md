@@ -84,13 +84,16 @@ comment = "##"              # Or two for a block: ["<!--", "-->"]. Optional
 grammar = "html"            # The language of ted whose grammar colors it. Optional
 icon = "web"                # `code` (the default), `data`, `script`, `text` or `web`
 analyze = true              # The plugin reads its files. Off by default
+complete = true             # It says how to go on writing. Off by default
+triggers = ["#", "$"]       # What it is asked after, besides the words. Optional
+hover = true                # It says what is under the pointer. Off by default
 ```
 
 At least one extension or file name is needed. `grammar` is the name of the language in lowercase,
 with `_` for spaces, the same key as in the `[languages]` tables of `settings.toml`. A file that ted
 itself recognizes stays with ted's language, and the name of a language of ted cannot be used.
 
-With `analyze` off no code of the plugin runs. With it on, the plugin gets the whole text when a
+Without `analyze`, `complete` and `hover` no code of the plugin runs. With `analyze`, the plugin gets the whole text when a
 file is opened and after each edit, in the background. Its answer is used until the next one:
 painting and Ctrl+click never wait for a plugin, and what it said moves with the edits meanwhile. The
 plugin starts with the first file of its languages.
@@ -98,14 +101,15 @@ plugin starts with the first file of its languages.
 The message is one line of JSON and then the text, as it is:
 
 ```
-{"type":"analyze","language":"velocity"}
+{"type":"analyze","language":"velocity","locale":"en"}
 #parse("head.vm") ...
 ```
 
-The answer is one line of JSON with the links, and then the colors in binary:
+`locale` is the language of ted, for the texts the user reads. The answer is one line of JSON with the
+links and the problems, and then the colors in binary:
 
 ```
-{"links":[[8,15,"file","head.vm"]]}
+{"links":[[8,15,"file","head.vm"]],"problems":[[17,20,"error","This directive has no end."]]}
 <start><end><class><start><end><class>...
 ```
 
@@ -121,6 +125,10 @@ A link is `[start, end, kind, target]`. ted finds the place, with the index of t
 | `type` | The name of a class or another type |
 | `name` | The name of anything declared in the folder |
 
+A problem is `[start, end, kind, text]`, in any order. `error` is underlined in red and `warning` in
+amber, and the text, of one line, shows when the pointer is over it. An empty one takes the character
+after it. Of two in the same place only the first one is kept, and no more than 10 000 in all.
+
 A color is three unsigned 32 bit numbers, little endian: start, end and class. Colors go over the
 ones of the grammar. The classes:
 
@@ -132,6 +140,47 @@ ones of the grammar. The classes:
 
 A plugin that is stopped, or that answers something else, leaves the file with the colors of the
 grammar.
+
+### Completion
+
+With `complete`, ted asks how to go on when the user starts a word, writes one of `triggers` or
+presses Ctrl+Space. `offset` is the cursor:
+
+```
+{"type":"complete","language":"velocity","locale":"en","offset":17}
+#parse("head.vm") ...
+```
+
+```json
+{"start":16,"items":[{"label":"#foreach","detail":"directive","documentation":"Goes over a list.","insert":"#foreach( $item in $list )\n#end"}]}
+```
+
+`start` is where what they replace starts, in the line of the cursor. Without it, the word before the
+cursor: letters, digits and `_`. Only `label` is needed. `detail` is a few words at the right,
+`documentation` shows under the menu while its row is selected, and `insert` is what is written, if it
+is not the label.
+
+The answer has everything that can go there, up to 5000 rows and in its order, not only what starts
+as the word. ted shows the rows that go with it, in any case, and does not ask again until the next
+word.
+
+### Hover
+
+With `hover`, ted asks what there is under the pointer when it rests on a word:
+
+```
+{"type":"hover","language":"velocity","locale":"en","offset":3}
+#parse("head.vm") ...
+```
+
+```json
+{"hover":{"title":"#parse(file)","text":"Writes another template here."}}
+```
+
+`title` is in the font of the code, and any of the two can be missing. `null` shows nothing.
+
+Typing never waits for the plugin. What it answers once the text, the cursor or the pointer are
+somewhere else is dropped.
 
 ## Panels
 
@@ -485,7 +534,7 @@ Any status is a response, also `404` or `500`. When there is none, the message h
 - ted's log has the method, the server, the status and the time of each one, never the path, the
   headers nor a body.
 
-The answer with the colors of a language has no requests.
+The answers about the text of a language have no requests.
 
 ## Programs
 

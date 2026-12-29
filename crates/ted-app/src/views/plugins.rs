@@ -15,7 +15,7 @@ use ted_plugins::{
     panels,
 };
 
-use super::plugin_panel::PanelSlot;
+use super::plugin_panel::{PanelSlot, plugin_icon};
 use super::root::{AppView, SidePanel};
 use crate::actions::RunPluginCommand;
 use crate::state::config::config_dir;
@@ -33,7 +33,15 @@ const NOTICE_TIME: Duration = Duration::from_secs(5);
 /// The commands of the plugins for the open file, by their title and their key, for the menu of
 /// the editors.
 #[derive(Default)]
-pub(crate) struct PluginMenu(pub Vec<(SharedString, SharedString)>);
+pub(crate) struct PluginMenu(pub Vec<PluginMenuEntry>);
+
+#[derive(Clone)]
+pub(crate) struct PluginMenuEntry {
+    pub title: SharedString,
+    /// The command, as [`PluginCommand::key`] says it.
+    pub command: SharedString,
+    pub icon: Option<IconName>,
+}
 
 impl Global for PluginMenu {}
 
@@ -127,6 +135,7 @@ impl AppView {
             return;
         };
         let language = rust_i18n::locale();
+        host.set_locale(&language);
         let translated = self.plugins.read.iter().cloned().map(|mut plugin| {
             plugin.manifest = plugin.manifest.map(|read| read.translated(&language));
             plugin
@@ -414,7 +423,11 @@ impl AppView {
         set_plugin_commands(entries);
         let menu = (commands.iter())
             .filter(|command| command.manifest.menu)
-            .map(|command| (command.manifest.title.clone().into(), command.key().into()));
+            .map(|command| PluginMenuEntry {
+                title: command.manifest.title.clone().into(),
+                command: command.key().into(),
+                icon: command.manifest.icon.map(plugin_icon),
+            });
         cx.set_global(PluginMenu(menu.collect()));
         // The ones of the plugins that stay keep their view.
         let mut before = std::mem::take(&mut self.plugin_panels);
