@@ -1,0 +1,21 @@
+//! External plugins (#224): the `.tedplugin` package and its manifest, the plugins installed in a
+//! folder, and the runtime that runs one as WebAssembly on its own thread. No gpui.
+//!
+//! Everything here may read files or compile, so nothing is meant for the main thread except
+//! [`Plugin::call`], which only queues. See `docs/plugins.md` for the format and the protocol.
+
+mod manifest;
+mod package;
+mod runtime;
+mod store;
+
+pub use manifest::{API_VERSION, Manifest, ManifestError, Permissions, PluginId};
+pub use package::{InstallError, Package, PackageError};
+pub use runtime::{Limits, ModuleError, Plugin, Runtime, Stopped};
+pub use semver::Version;
+pub use store::{Installed, installed, remove};
+
+/// The manifest, at the root of a package.
+const MANIFEST_FILE: &str = "plugin.toml";
+/// The WebAssembly module, at the root of a package.
+const MODULE_FILE: &str = "plugin.wasm";

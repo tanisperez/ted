@@ -1,0 +1,348 @@
+//! `plugin.toml`: who a plugin is, what it needs of ted and what it may do.
+
+use std::fmt;
+
+use semver::Version;
+use serde::Deserialize;
+use thiserror::Error;
+
+/// The version of the plugin API this ted offers. Experimental in ted 2.0: it may change in any
+/// release, and a plugin made for another one is not loaded.
+pub const API_VERSION: u32 = 1;
+
+/// Names Windows keeps for devices, so no file or folder can have them.
+const RESERVED: [&str; 22] = [
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
+
+/// Whether Windows keeps `name`, with or without an extension, for a device.
+pub(crate) fn is_reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    RESERVED.iter().any(|word| stem.eq_ignore_ascii_case(word))
+}
+
+/// The id of a plugin, which is also the name of its folder: lowercase ASCII letters, digits and
+/// single dashes, starting with a letter, 40 characters at most.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PluginId(String);
+
+impl PluginId {
+    /// The id, or `None` when `text` is not a valid one.
+    pub fn new(text: &str) -> Option<Self> {
+        let valid = text.len() <= 40
+            && text.starts_with(|first: char| first.is_ascii_lowercase())
+            && text
+                .bytes()
+                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+            && !text.ends_with('-')
+            && !text.contains("--")
+            && !is_reserved(text);
+        valid.then(|| Self(text.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for PluginId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Why a manifest is not accepted.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ManifestError {
+    #[error("{0}")]
+    Syntax(String),
+    #[error("`{field}` {problem}")]
+    Field {
+        field: &'static str,
+        problem: &'static str,
+    },
+    /// Made for another version of the plugin API.
+    #[error("it needs version {0} of the plugin API, and this ted has {API_VERSION}")]
+    Api(i64),
+    /// Made for a later ted.
+    #[error("it needs ted {0} or later")]
+    Ted(Version),
+    #[error("cannot read it: {0}")]
+    Unreadable(String),
+}
+
+/// What a plugin may do. The user sees all of it before installing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Permissions {
+    /// The programs it may run, by name and never by path.
+    pub run: Vec<String>,
+    /// The names of the files of the open folder it is given.
+    pub read: Vec<String>,
+}
+
+impl Permissions {
+    /// Whether it asks for nothing.
+    pub fn is_empty(&self) -> bool {
+        self.run.is_empty() && self.read.is_empty()
+    }
+}
+
+/// The manifest of a plugin that this ted can load.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Manifest {
+    pub id: PluginId,
+    pub name: String,
+    pub version: Version,
+    pub description: String,
+    pub author: String,
+    /// An `https://` address.
+    pub homepage: Option<String>,
+    pub permissions: Permissions,
+}
+
+/// The file as written. A key ted does not know is an error and not ignored: it could be a
+/// permission the user would not be told about.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    id: String,
+    name: String,
+    version: String,
+    #[serde(rename = "api")]
+    _api: u32,
+    #[serde(rename = "ted")]
+    _ted: Option<String>,
+    description: String,
+    author: String,
+    homepage: Option<String>,
+    #[serde(default)]
+    permissions: Permissions,
+}
+
+impl Manifest {
+    /// Reads a manifest for the version `ted` of ted. The versions are checked before anything
+    /// else, so a plugin for a later ted says so instead of failing on a key this one lacks.
+    pub fn parse(text: &str, ted: &Version) -> Result<Self, ManifestError> {
+        let syntax = |error: toml::de::Error| ManifestError::Syntax(error.message().to_string());
+        let table: toml::Table = text.parse().map_err(syntax)?;
+        if let Some(api) = table.get("api").and_then(toml::Value::as_integer)
+            && api != i64::from(API_VERSION)
+        {
+            return Err(ManifestError::Api(api));
+        }
+        if let Some(needed) = table.get("ted").and_then(toml::Value::as_str) {
+            let needed = short_version(needed)
+                .ok_or_else(|| field("ted", "is not a version, as in \"2.0\""))?;
+            // A development build counts as its release.
+            if (ted.major, ted.minor, ted.patch) < (needed.major, needed.minor, needed.patch) {
+                return Err(ManifestError::Ted(needed));
+            }
+        }
+        let file: File = toml::from_str(text).map_err(syntax)?;
+        check_text("name", &file.name, 40)?;
+        check_text("description", &file.description, 200)?;
+        check_text("author", &file.author, 80)?;
+        if let Some(homepage) = &file.homepage {
+            check_text("homepage", homepage, 200)?;
+            if !homepage.starts_with("https://") {
+                return Err(field("homepage", "is not an https:// address"));
+            }
+        }
+        check_names("permissions.run", &file.permissions.run)?;
+        check_names("permissions.read", &file.permissions.read)?;
+        Ok(Self {
+            id: PluginId::new(&file.id).ok_or_else(|| {
+                field(
+                    "id",
+                    "is not lowercase letters, digits and dashes, 40 at most",
+                )
+            })?,
+            name: file.name,
+            version: Version::parse(&file.version)
+                .map_err(|_| field("version", "is not a version, as in \"1.0.0\""))?,
+            description: file.description,
+            author: file.author,
+            homepage: file.homepage,
+            permissions: file.permissions,
+        })
+    }
+}
+
+fn field(field: &'static str, problem: &'static str) -> ManifestError {
+    ManifestError::Field { field, problem }
+}
+
+/// `2`, `2.4` or `2.4.1`.
+fn short_version(text: &str) -> Option<Version> {
+    let missing = 2usize.checked_sub(text.matches('.').count())?;
+    Version::parse(&format!("{text}{}", ".0".repeat(missing))).ok()
+}
+
+/// A text the user is shown: one line, with nothing that hides or reorders what it says.
+fn check_text(name: &'static str, text: &str, most: usize) -> Result<(), ManifestError> {
+    if text.trim().is_empty() {
+        return Err(field(name, "is empty"));
+    }
+    if text.chars().count() > most {
+        return Err(field(name, "is too long"));
+    }
+    if text.chars().any(is_invisible) {
+        return Err(field(name, "has characters that are not seen"));
+    }
+    Ok(())
+}
+
+/// Control characters, and the ones of Unicode that take no room or change the direction.
+fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
+/// Names of programs or files: never a path, and only what can be read as it is.
+fn check_names(name: &'static str, names: &[String]) -> Result<(), ManifestError> {
+    let valid = |text: &String| {
+        text.len() <= 100
+            && text.starts_with(|first: char| first.is_ascii_alphanumeric() || first == '.')
+            && !text.ends_with('.')
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-+".contains(&byte))
+    };
+    if names.iter().all(valid) {
+        Ok(())
+    } else {
+        Err(field(name, "has something that is not a plain name"))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    const NPM: &str = r#"
+id = "npm"
+name = "npm"
+version = "1.0.0"
+api = 1
+ted = "2.0"
+description = "Run the scripts of every package.json."
+author = "The ted project"
+homepage = "https://ted.tanis.codes/plugins/npm"
+
+[permissions]
+run = ["npm"]
+read = ["package.json"]
+"#;
+
+    fn parse(text: &str) -> Result<Manifest, ManifestError> {
+        Manifest::parse(text, &Version::new(2, 0, 0))
+    }
+
+    #[test]
+    fn a_whole_manifest() {
+        let manifest = parse(NPM).unwrap();
+        assert_eq!(manifest.id.as_str(), "npm");
+        assert_eq!(manifest.version, Version::new(1, 0, 0));
+        assert_eq!(manifest.permissions.run, ["npm"]);
+        assert_eq!(manifest.permissions.read, ["package.json"]);
+        assert!(!manifest.permissions.is_empty());
+    }
+
+    #[test]
+    fn a_later_ted_is_named_before_any_key_it_adds() {
+        let text = NPM.replace("ted = \"2.0\"", "ted = \"2.4\"\nthemes = [\"a\"]");
+        assert_eq!(parse(&text), Err(ManifestError::Ted(Version::new(2, 4, 0))));
+        let text = NPM.replace("api = 1", "api = 2\nthemes = [\"a\"]");
+        assert_eq!(parse(&text), Err(ManifestError::Api(2)));
+    }
+
+    #[test]
+    fn a_development_build_counts_as_its_release() {
+        let dev = Version::parse("2.0.0-dev").unwrap();
+        assert!(Manifest::parse(NPM, &dev).is_ok());
+    }
+
+    #[test]
+    fn short_versions() {
+        assert_eq!(short_version("2"), Some(Version::new(2, 0, 0)));
+        assert_eq!(short_version("2.4"), Some(Version::new(2, 4, 0)));
+        assert_eq!(short_version("2.4.1"), Some(Version::new(2, 4, 1)));
+        assert_eq!(short_version("2.4.1.0"), None);
+        assert_eq!(short_version(""), None);
+    }
+
+    #[test]
+    fn an_unknown_key_or_permission_is_an_error() {
+        let error = parse(&NPM.replace("run =", "network ="));
+        assert!(
+            matches!(&error, Err(ManifestError::Syntax(text)) if text.contains("network")),
+            "{error:?}"
+        );
+        assert!(parse(&format!("wrong = 1\n{NPM}")).is_err());
+        assert!(parse(&NPM.replace("api = 1\n", "")).is_err());
+    }
+
+    #[test]
+    fn ids() {
+        for id in ["npm", "jsp", "ibm-pli", "x2"] {
+            assert!(PluginId::new(id).is_some(), "{id}");
+        }
+        for id in [
+            "",
+            "Npm",
+            "2x",
+            "-a",
+            "a-",
+            "a--b",
+            "a.b",
+            "../a",
+            "a/b",
+            "ñu",
+            "con",
+            "com1",
+            &"a".repeat(41),
+        ] {
+            assert!(PluginId::new(id).is_none(), "{id}");
+        }
+    }
+
+    #[test]
+    fn texts_cannot_hide_anything() {
+        for name in ["", "  ", "two\\nlines", "a\\u202Eb", "zero\\u200Bwidth"] {
+            let text = NPM.replace("name = \"npm\"", &format!("name = \"{name}\""));
+            assert!(
+                matches!(
+                    parse(&text),
+                    Err(ManifestError::Field { field: "name", .. })
+                ),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_program_or_a_file_is_a_name_and_not_a_path() {
+        for name in ["", "/bin/sh", "../x", "a b", "sh -c", "C:x", "..", "a\\\\b"] {
+            let text = NPM.replace("run = [\"npm\"]", &format!("run = [\"{name}\"]"));
+            assert!(
+                matches!(
+                    parse(&text),
+                    Err(ManifestError::Field {
+                        field: "permissions.run",
+                        ..
+                    })
+                ),
+                "{name}"
+            );
+        }
+        for name in ["g++", ".nvmrc", "python3.12"] {
+            let text = NPM.replace("run = [\"npm\"]", &format!("run = [\"{name}\"]"));
+            assert!(parse(&text).is_ok(), "{name}");
+        }
+    }
+}
