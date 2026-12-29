@@ -74,7 +74,7 @@ impl AppView {
             };
             let mut tab = DocumentTab::new(name);
             if matches!(document.view, DocumentView::Preview(_)) {
-                tab = tab.detail(t!("markdown.tab_detail"));
+                tab = tab.detail(ted_markdown::tab_detail());
             }
             tabs = tabs.item(
                 tab.icon(icon)

@@ -14,7 +14,6 @@ path = "src/main.rs"
 gpui-kit = { workspace = true }
 async-channel = { workspace = true }
 notify = { workspace = true }
-mermaid-rs-renderer = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 toml = { workspace = true }
 log = { workspace = true }
@@ -34,6 +33,7 @@ ted-symbols = { path = "../ted-symbols" }
 ted-plugins = { path = "../ted-plugins" }
 ted-tasks = { path = "../ted-tasks" }
 ted-format = { path = "../../plugins/internal/format" }
+ted-markdown = { path = "../../plugins/internal/markdown" }
 chrono = { workspace = true }
 
 # The Windows resources, compiled when the target is Windows (build.rs), from any host.

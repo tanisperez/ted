@@ -20,7 +20,7 @@ use super::features::Features;
 use super::keymap::Keymap;
 use super::languages::Languages;
 use super::locale::LanguageChoice;
-use super::markdown_view::MarkdownView;
+use ted_markdown::MarkdownView;
 
 pub use telaio_app::logging::LogLevel;
 

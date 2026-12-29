@@ -27,7 +27,6 @@ use telaio_ui::translucency::{OPACITY_RANGE, OPACITY_STEP, Translucency, round_o
 use crate::state::keymap;
 use crate::state::launch::shorten_path;
 use crate::state::locale::{self, LANGUAGES, LanguageChoice};
-use crate::state::markdown_view::MarkdownView;
 use crate::state::settings::{
     self, CursorShapeChoice, LineHeightChoice, MONO_FONT_SIZE_RANGE, MONO_FONT_SIZE_STEP,
     OccurrencesColor, RULERS, Settings, SettingsCategory, Startup, TAB_SIZES, ThemeChoice,
@@ -389,13 +388,23 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
         }
         SettingsCategory::Features => {
             let format = ted_format::settings_rows(&view.formatter, &palette, cx);
-            features_sections(
-                weak.clone(),
+            let (on_view, on_sync) = (weak.clone(), weak.clone());
+            let markdown = ted_markdown::settings_rows(
+                settings.markdown_view,
+                settings.markdown_sync_scroll,
                 &palette,
-                &settings,
-                markdown_rows(weak.clone(), &palette, &settings),
-                Some(format),
-            )
+                move |view, window, cx| {
+                    let _ = on_view.update(cx, |app, cx| {
+                        app.change(window, cx, |settings| settings.markdown_view = view)
+                    });
+                },
+                move |on, window, cx| {
+                    let _ = on_sync.update(cx, |app, cx| {
+                        app.change(window, cx, |settings| settings.markdown_sync_scroll = on)
+                    });
+                },
+            );
+            features_sections(weak.clone(), &palette, &settings, markdown, Some(format))
         }
         SettingsCategory::Files => {
             let mut sections = vec![
@@ -1063,43 +1072,6 @@ fn cursor_shapes(weak: WeakEntity<AppView>, current: CursorShapeChoice) -> Segme
         );
     }
     control
-}
-
-/// The settings of the Markdown preview, under its card in Features (#170): the view a Markdown
-/// file opens with and whether the preview follows the editor.
-fn markdown_rows(
-    weak: WeakEntity<AppView>,
-    palette: &Palette,
-    settings: &Settings,
-) -> Vec<AnyElement> {
-    let mut views = SegmentedControl::new("settings-markdown-view");
-    for view in MarkdownView::ALL {
-        let weak = weak.clone();
-        views = views.item(
-            SegmentedItem::new(view.label())
-                .selected(view == settings.markdown_view)
-                .on_click(move |window, cx| {
-                    let _ = weak.update(cx, |app, cx| {
-                        app.change(window, cx, |settings| settings.markdown_view = view)
-                    });
-                }),
-        );
-    }
-    vec![
-        LabeledRow::new(t!("settings.markdown.view"), views).into_any_element(),
-        LabeledRow::new(
-            t!("settings.markdown.sync_scroll"),
-            toggle(
-                "settings-markdown-sync",
-                weak,
-                palette,
-                settings.markdown_sync_scroll,
-                |settings, on| settings.markdown_sync_scroll = on,
-            ),
-        )
-        .description(t!("settings.markdown.sync_scroll_description"))
-        .into_any_element(),
-    ]
 }
 
 /// "Indentation": the tab size and whether Tab inserts spaces.

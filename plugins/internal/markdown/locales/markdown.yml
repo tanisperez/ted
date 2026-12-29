@@ -39,3 +39,12 @@ _version: 2
 "markdown.word":
   en: "1 word"
   es: "1 palabra"
+"markdown.settings.view":
+  en: "View when opening a .md"
+  es: "Vista al abrir un .md"
+"markdown.settings.sync_scroll":
+  en: "Synchronized scroll"
+  es: "Scroll sincronizado"
+"markdown.settings.sync_scroll_description":
+  en: "The preview follows the editor in the split view."
+  es: "La vista previa sigue al editor en la vista dividida."

@@ -96,7 +96,7 @@ pub(crate) enum DocumentView {
     /// The uses of a definition (`views/usages.rs`, #175).
     Usages(Entity<super::usages::UsagesView>),
     /// The Markdown preview of an editor in a tab of its own (`views/markdown_preview.rs`).
-    Preview(Entity<super::markdown_preview::MarkdownPreview>),
+    Preview(Entity<ted_markdown::MarkdownPreview>),
     /// The release notes of this version (`views/whats_new.rs`). There is one.
     WhatsNew(Entity<telaio_app::whats_new::WhatsNewView>),
 }
@@ -116,7 +116,7 @@ pub(crate) struct Document {
     pub(crate) _subscription: Option<Subscription>,
     /// The preview of a Markdown document and its view, made when it first shows
     /// (`views/markdown.rs`).
-    pub(crate) markdown: Option<Entity<super::markdown_preview::MarkdownPreview>>,
+    pub(crate) markdown: Option<Entity<ted_markdown::MarkdownPreview>>,
 }
 
 impl Document {
@@ -195,10 +195,8 @@ pub struct AppView {
     resizing_explorer: bool,
     /// Touchpad travel with Ctrl held not yet turned into a zoom step (#111).
     zoom_scroll: f32,
-    /// The editor's share of the Markdown split view, 0.5 at first and kept for the window (#102).
-    pub(crate) markdown_share: f32,
-    /// Whether the Markdown split's divider is being dragged.
-    pub(crate) resizing_markdown: bool,
+    /// How the Markdown split view is shared (#102).
+    pub(crate) markdown_split: Entity<ted_markdown::MarkdownSplit>,
     /// The window title last set, so it is only set again when it changes.
     last_title: String,
     /// The user chose to close the window without saving: it may close now.
@@ -312,6 +310,8 @@ impl AppView {
             view.console_event(event, window, cx)
         })
         .detach();
+        let markdown_split = cx.new(|_| ted_markdown::MarkdownSplit::default());
+        cx.observe(&markdown_split, |_, _, cx| cx.notify()).detach();
         let formatter = cx.new(|_| Formatter::new(settings.features.format.clone()));
         cx.observe(&formatter, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&formatter, window, |view, _, event, window, cx| {
@@ -337,8 +337,7 @@ impl AppView {
             history_layout: Default::default(),
             resizing_explorer: false,
             zoom_scroll: 0.0,
-            markdown_share: 0.5,
-            resizing_markdown: false,
+            markdown_split,
             last_title: String::new(),
             closing: false,
             settings_category: SettingsCategory::default(),

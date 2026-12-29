@@ -168,7 +168,7 @@ ted-app ──> ted-workspace ──> telaio-text
    ├──────> ted-symbols ──> ted-workspace, telaio-syntax
    ├──────> ted-plugins ──> telaio-syntax
    ├──────> ted-tasks (standalone)
-   ├──────> plugins/internal/*: ted-format ──> telaio-editor, telaio-syntax
+   ├──────> plugins/internal/*: ted-format, ted-markdown ──> telaio-editor, telaio-syntax
    ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff, telaio-git-ui (from telaio)
    └──────> ted-cli (standalone, depends on no other ted crate)
 ```
@@ -205,7 +205,8 @@ ted-app ──> ted-workspace ──> telaio-text
 - `plugins/internal/*` (#229): the features compiled with ted, a crate each, with its settings, its
   view and its own `locales`. Each one is an entity: `AppView` gives it the folder and the settings,
   and follows its events, as with `GitModel`. No common trait for them, and none depends on
-  `ted-app`. Their switch, their shortcut and their action stay in ted. `ted-format` is the first.
+  `ted-app`. Their switch, their shortcut and their action stay in ted. `ted-format` is Format the file, and
+  `ted-markdown` the Markdown preview with its Mermaid diagrams.
 - `ted-locales`: the checks of the translations, for the tests of ted and of each internal plugin.
 - `ted-cli`: `-h/--help`, `-V/--version` and the path argument, `IDENTITY` (the
   `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`.

@@ -49,14 +49,7 @@ impl AppView {
         let markdown = self
             .active_markdown(cx)
             .map(|preview| (preview.read(cx).words(), preview.read(cx).view()));
-        let words = markdown.map(|(words, _)| match words {
-            1 => t!("markdown.word").into_owned(),
-            count => t!(
-                "markdown.words",
-                count = telaio_app::number::format_integer(count as u64)
-            )
-            .into_owned(),
-        });
+        let words = markdown.map(|(words, _)| ted_markdown::words_label(words));
         let shows_cursor = markdown.is_none_or(|(_, view)| view.shows_editor());
         // The Vim mode and the keys typed so far (#163).
         let vim = self

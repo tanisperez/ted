@@ -7173,7 +7173,6 @@ dependencies = [
  "fastrand",
  "gpui-kit",
  "log",
- "mermaid-rs-renderer",
  "notify 8.2.2",
  "pretty_assertions",
  "rust-i18n",
@@ -7182,6 +7181,7 @@ dependencies = [
  "ted-cli",
  "ted-format",
  "ted-locales",
+ "ted-markdown",
  "ted-plugins",
  "ted-symbols",
  "ted-tasks",
@@ -7225,6 +7225,23 @@ dependencies = [
 [[package]]
 name = "ted-locales"
 version = "2.0.0-dev"
+
+[[package]]
+name = "ted-markdown"
+version = "2.0.0-dev"
+dependencies = [
+ "gpui-kit",
+ "log",
+ "mermaid-rs-renderer",
+ "pretty_assertions",
+ "rust-i18n",
+ "serde",
+ "ted-locales",
+ "telaio-app",
+ "telaio-editor",
+ "telaio-syntax",
+ "telaio-ui",
+]
 
 [[package]]
 name = "ted-plugins"

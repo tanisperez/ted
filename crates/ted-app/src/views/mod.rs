@@ -21,7 +21,6 @@ mod languages;
 mod location;
 mod logo;
 mod markdown;
-pub(crate) mod markdown_preview;
 mod plugin_panel;
 mod plugins;
 mod root;

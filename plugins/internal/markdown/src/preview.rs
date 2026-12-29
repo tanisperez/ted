@@ -26,10 +26,10 @@ use telaio_syntax::{
     Block, BlockKind, Inline, InlineStyle, MarkdownDocument, parse_markdown, word_count,
 };
 
-use crate::state::markdown_view::MarkdownView;
-use crate::state::mermaid::{DiagramColors, diagram_key, render_diagram};
-use crate::theme::{Palette, PaletteExt};
+use crate::mermaid::{DiagramColors, diagram_key, render_diagram};
+use crate::view::MarkdownView;
 use telaio_editor::SyntaxColors;
+use telaio_ui::{Palette, PaletteExt};
 
 use telaio_editor::views::editor::EditorView;
 
@@ -80,7 +80,7 @@ fn diagram_colors(palette: &Palette) -> DiagramColors {
 }
 
 /// The preview of one editor's document.
-pub(crate) struct MarkdownPreview {
+pub struct MarkdownPreview {
     editor: Entity<EditorView>,
     /// What the document shows. A preview tab is always `Preview`.
     view: MarkdownView,
@@ -117,7 +117,7 @@ struct Copied {
 const COPIED_FOR: Duration = Duration::from_millis(1500);
 
 impl MarkdownPreview {
-    pub(crate) fn new(
+    pub fn new(
         editor: Entity<EditorView>,
         view: MarkdownView,
         sync_scroll: bool,
@@ -149,20 +149,20 @@ impl MarkdownPreview {
         preview
     }
 
-    pub(crate) fn editor(&self) -> &Entity<EditorView> {
+    pub fn editor(&self) -> &Entity<EditorView> {
         &self.editor
     }
 
-    pub(crate) fn view(&self) -> MarkdownView {
+    pub fn view(&self) -> MarkdownView {
         self.view
     }
 
     /// The words of the document, for the status bar.
-    pub(crate) fn words(&self) -> usize {
+    pub fn words(&self) -> usize {
         self.document.words
     }
 
-    pub(crate) fn set_view(&mut self, view: MarkdownView, cx: &mut Context<Self>) {
+    pub fn set_view(&mut self, view: MarkdownView, cx: &mut Context<Self>) {
         if self.view != view {
             let was_shown = self.view.shows_preview();
             self.view = view;
@@ -177,7 +177,7 @@ impl MarkdownPreview {
         }
     }
 
-    pub(crate) fn set_sync_scroll(&mut self, sync_scroll: bool, cx: &mut Context<Self>) {
+    pub fn set_sync_scroll(&mut self, sync_scroll: bool, cx: &mut Context<Self>) {
         self.sync_scroll = sync_scroll;
         self.followed = None;
         self.follow_editor(cx);
