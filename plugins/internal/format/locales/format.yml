@@ -1,0 +1,57 @@
+# Format the file (#120): the action, its notices and the strip above the editor
+# and its settings.
+_version: 2
+"format.menu":
+  en: "Format file"
+  es: "Formatear archivo"
+"format.done":
+  en: "Formatted with %{program}"
+  es: "Formateado con %{program}"
+"format.unchanged":
+  en: "Already formatted"
+  es: "Ya estaba formateado"
+"format.no_formatter":
+  en: "No formatter for %{language}"
+  es: "No hay formateador para %{language}"
+"format.not_installed":
+  en: "%{program} is not installed or is not on the PATH."
+  es: "%{program} no está instalado o no está en el PATH."
+"format.configure":
+  en: "Configure"
+  es: "Configurar"
+"format.failed":
+  en: "%{program} could not format: %{message}"
+  es: "%{program} no ha podido formatear: %{message}"
+"format.go_to_line":
+  en: "Go to line"
+  es: "Ir a la línea"
+"format.settings.on_save":
+  en: "On save"
+  es: "Al guardar"
+"format.settings.on_save_description":
+  en: "Formats every time the file is saved, only if the formatter is installed."
+  es: "Formatea cada vez que se guarda, solo si el formateador está instalado."
+"format.settings.formatters":
+  en: "Formatters"
+  es: "Formateadores"
+"format.settings.command":
+  en: "Command"
+  es: "Comando"
+"format.settings.status":
+  en: "Status"
+  es: "Estado"
+"format.settings.installed":
+  en: "installed"
+  es: "instalado"
+"format.settings.missing":
+  en: "not found"
+  es: "no está"
+"format.settings.add":
+  en: "Add language"
+  es: "Añadir lenguaje"
+"format.settings.explain":
+  en: "The command gets the text on its standard input and gives it back formatted on its standard output; {file} is the path of the file. Status is checked when the page opens, looking for the program on the PATH."
+  es: "El comando recibe el texto por la entrada estándar y devuelve el formateado por la salida; {file} es la ruta del archivo. «Estado» se comprueba al abrir la página, buscando el programa en el PATH."
+"format.settings.language":
+  en: "Language"
+  es: "Lenguaje"

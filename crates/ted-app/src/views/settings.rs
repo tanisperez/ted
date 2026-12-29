@@ -109,7 +109,8 @@ impl AppView {
         self.create_keymap_page(window, cx);
         self.create_git_settings(window, cx);
         if self.feature_on(Feature::Format) {
-            self.create_format_inputs(window, cx);
+            self.formatter
+                .update(cx, |formatter, cx| formatter.open_settings(window, cx));
         }
         let weak = cx.weak_entity();
         window.open_dialog(cx, move |dialog, window, _cx| {
@@ -387,27 +388,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             super::languages::languages_sections(weak.clone(), &palette, &settings)
         }
         SettingsCategory::Features => {
-            let on_save = LabeledRow::new(
-                t!("features.format.on_save"),
-                toggle(
-                    "settings-format-on-save",
-                    weak.clone(),
-                    &palette,
-                    settings.features.format_on_save,
-                    |settings, on| settings.features.format_on_save = on,
-                ),
-            )
-            .description(t!("features.format.on_save_description"))
-            .into_any_element();
-            let format = super::features::format_rows(
-                weak.clone(),
-                &palette,
-                &settings,
-                on_save,
-                &view.formatting.inputs,
-                &|row| view.formatter_installed(row),
-                cx,
-            );
+            let format = ted_format::settings_rows(&view.formatter, &palette, cx);
             features_sections(
                 weak.clone(),
                 &palette,

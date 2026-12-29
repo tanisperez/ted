@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
-default-members = ["crates/*"]
+members = ["crates/*", "plugins/internal/*"]
+default-members = ["crates/*", "plugins/internal/*"]
 
 [workspace.package]
 edition = "2024"

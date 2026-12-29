@@ -7179,8 +7179,9 @@ dependencies = [
  "rust-i18n",
  "serde",
  "serde_json",
- "similar",
  "ted-cli",
+ "ted-format",
+ "ted-locales",
  "ted-plugins",
  "ted-symbols",
  "ted-tasks",
@@ -7204,6 +7205,26 @@ version = "2.0.0-dev"
 dependencies = [
  "telaio-app",
 ]
+
+[[package]]
+name = "ted-format"
+version = "2.0.0-dev"
+dependencies = [
+ "gpui-kit",
+ "pretty_assertions",
+ "rust-i18n",
+ "similar",
+ "ted-locales",
+ "telaio-editor",
+ "telaio-syntax",
+ "telaio-text",
+ "telaio-ui",
+ "toml 1.2.1+spec-1.1.0",
+]
+
+[[package]]
+name = "ted-locales"
+version = "2.0.0-dev"
 
 [[package]]
 name = "ted-plugins"

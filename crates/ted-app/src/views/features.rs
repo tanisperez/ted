@@ -27,12 +27,12 @@ use rust_i18n::t;
 use telaio_ui::components::{CheckState, TriCheckbox, menu_choice_item, rich_menu_width};
 
 use super::root::AppView;
-use gpui_kit::component::input::InputState;
+use ted_format::FormatEvent;
 use telaio_app::features::{self, FeatureHooks, FeatureRegistry};
 
+use crate::actions::FormatFile;
 use crate::state::features::{DefinitionLanguage, Feature, Features, Resolution};
-use crate::state::format::FormatLanguage;
-use crate::state::settings::Settings;
+use crate::state::settings::{Settings, SettingsCategory};
 use crate::theme::Palette;
 
 /// The Markdown preview: the split view, the preview tab and their toolbar.
@@ -94,17 +94,29 @@ impl FeatureHooks<AppView> for GoToDefinitionFeature {
     }
 }
 
-/// Format the file (#120): nothing to build; on, the table of Settings checks its programs.
+/// Format the file (#120), `plugins/internal/format`. Its switch is in Settings, so its table
+/// shows at once.
 struct FormatFeature;
 
 impl FeatureHooks<AppView> for FormatFeature {
     fn enable(&self, view: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
-        view.create_format_inputs(window, cx);
+        let settings = view.settings.features.format.clone();
+        view.formatter.update(cx, |formatter, cx| {
+            formatter.set_settings(settings, window, cx);
+            formatter.open_settings(window, cx);
+        });
     }
 
     fn disable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
-        view.drop_formatting();
-        cx.notify();
+        view.formatter
+            .update(cx, |formatter, cx| formatter.clear(cx));
+    }
+
+    fn reconfigure(&self, view: &mut AppView, window: &mut Window, cx: &mut Context<AppView>) {
+        let settings = view.settings.features.format.clone();
+        view.formatter.update(cx, |formatter, cx| {
+            formatter.set_settings(settings, window, cx)
+        });
     }
 }
 
@@ -177,7 +189,7 @@ impl AppView {
                 && ((feature == Feature::GoToDefinition
                     && before.definition_languages != self.settings.features.definition_languages)
                     || (feature == Feature::Format
-                        && before.format_commands != self.settings.features.format_commands))
+                        && before.format != self.settings.features.format))
             {
                 feature.hooks().reconfigure(self, window, cx);
             }
@@ -194,6 +206,49 @@ impl AppView {
     pub(crate) fn features_file_saved(&mut self, path: &Path, cx: &mut Context<Self>) {
         let switches = self.settings.features.switches.clone();
         features::file_saved(&switches, path, self, cx);
+    }
+}
+
+impl AppView {
+    /// `Ctrl+Alt+L`: formats the file shown.
+    pub(crate) fn on_format_file(
+        &mut self,
+        _: &FormatFile,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.editor().cloned() else {
+            return;
+        };
+        if self.feature_on(Feature::Format) {
+            let folder = self.open_folder().cloned();
+            self.formatter.update(cx, |formatter, cx| {
+                formatter.format(editor, folder.as_deref(), cx)
+            });
+        }
+    }
+
+    pub(super) fn format_event(
+        &mut self,
+        event: &FormatEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            FormatEvent::SettingsChanged(format) => {
+                self.change_feature(Feature::Format, window, cx, |features| {
+                    features.format = format.clone()
+                })
+            }
+            FormatEvent::OpenSettings => {
+                self.settings_category = SettingsCategory::Features;
+                self.open_settings(window, cx);
+                // The card of Format is the last but one, short Vim: the end of the page shows it
+                // whole. The layout clamps the offset.
+                self.settings_scroll
+                    .set_offset(point(px(0.0), px(-100_000.0)));
+            }
+        }
     }
 }
 
@@ -423,150 +478,4 @@ fn definition_languages(
                 .child(t!("features.go_to_definition.explain").into_owned()),
         )
         .into_any_element()
-}
-
-/// Width of the Status column of the formatters table.
-const STATUS_COLUMN: f32 = 70.0;
-/// Width of the Language column of the formatters table.
-const LANGUAGE_COLUMN: f32 = 150.0;
-
-/// The settings of Format the file: Format on save and the formatters table, a row per language
-/// with its command (a field, applied on Enter or when it is left), whether its program is on the
-/// `PATH` and a cross to remove it, and Add language.
-pub(super) fn format_rows(
-    weak: WeakEntity<AppView>,
-    palette: &Palette,
-    settings: &Settings,
-    on_save: AnyElement,
-    inputs: &[(FormatLanguage, Entity<InputState>)],
-    installed: &dyn Fn(FormatLanguage) -> Option<bool>,
-    cx: &App,
-) -> Vec<AnyElement> {
-    let features = &settings.features;
-    let missing: Vec<FormatLanguage> = FormatLanguage::ALL
-        .into_iter()
-        .filter(|row| !features.format_commands.iter().any(|(item, _)| item == row))
-        .collect();
-    let add_weak = weak.clone();
-    let add = Button::new("feature-format-add")
-        .outline()
-        .small()
-        .icon(IconName::Plus)
-        .label(t!("features.format.add"))
-        .disabled(missing.is_empty())
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            let mut menu = rich_menu_width(menu, 260.0);
-            for row in missing.clone() {
-                let weak = add_weak.clone();
-                menu = menu.item(menu_choice_item(
-                    row.label(),
-                    Some(row.default_command().into()),
-                    false,
-                    move |window, cx| {
-                        let _ = weak.update(cx, |view, cx| {
-                            view.change_feature(Feature::Format, window, cx, |features| {
-                                features.add_formatter(row)
-                            });
-                            view.create_format_inputs(window, cx);
-                        });
-                    },
-                ));
-            }
-            menu
-        });
-    let mut table = v_flex()
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(palette.border)
-        .overflow_hidden()
-        .text_size(px(12.5))
-        .child(
-            h_flex()
-                .h(px(28.0))
-                .pl(px(12.0))
-                .pr(px(4.0))
-                .gap(px(10.0))
-                .bg(palette.surface)
-                .text_size(px(11.5))
-                .text_color(palette.fg_muted)
-                .child(
-                    div()
-                        .w(px(LANGUAGE_COLUMN))
-                        .flex_none()
-                        .child(t!("features.go_to_definition.language").into_owned()),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .child(t!("features.format.command").into_owned()),
-                )
-                .child(
-                    div()
-                        .w(px(STATUS_COLUMN))
-                        .child(t!("features.format.status").into_owned()),
-                )
-                .child(div().w(px(30.0))),
-        );
-    for (index, (row, command)) in features.format_commands.iter().enumerate() {
-        let row = *row;
-        let field = match inputs.iter().find(|(item, _)| *item == row) {
-            Some((_, input)) => telaio_ui::components::text_field(input, cx).into_any_element(),
-            None => div().child(command.clone()).into_any_element(),
-        };
-        let status = match installed(row) {
-            Some(true) => div()
-                .text_color(palette.success)
-                .child(t!("features.format.installed").into_owned()),
-            Some(false) => div()
-                .text_color(palette.fg_subtle)
-                .child(t!("features.format.missing").into_owned()),
-            None => div(),
-        };
-        let remove = weak.clone();
-        table = table.child(
-            h_flex()
-                .min_h(px(36.0))
-                .pl(px(12.0))
-                .pr(px(4.0))
-                .gap(px(10.0))
-                .border_t_1()
-                .border_color(palette.border)
-                .child(div().w(px(LANGUAGE_COLUMN)).flex_none().child(row.label()))
-                .child(div().flex_1().min_w_0().py(px(3.0)).child(field))
-                .child(div().w(px(STATUS_COLUMN)).text_size(px(11.5)).child(status))
-                .child(
-                    div().w(px(30.0)).flex().justify_center().child(
-                        Button::new(SharedString::from(format!("feature-format-remove-{index}")))
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::Close)
-                            .on_click(move |_, window, cx| {
-                                let _ = remove.update(cx, |view, cx| {
-                                    view.change_feature(Feature::Format, window, cx, |features| {
-                                        features.remove_formatter(row)
-                                    });
-                                    view.create_format_inputs(window, cx);
-                                });
-                            }),
-                    ),
-                ),
-        );
-    }
-    let formatters = v_flex()
-        .gap(px(10.0))
-        .child(
-            h_flex()
-                .justify_between()
-                .gap(px(16.0))
-                .child(t!("features.format.formatters").into_owned())
-                .child(add),
-        )
-        .child(table)
-        .child(
-            div()
-                .text_size(px(12.0))
-                .text_color(palette.fg_muted)
-                .child(t!("features.format.explain").into_owned()),
-        );
-    vec![on_save, formatters.into_any_element()]
 }

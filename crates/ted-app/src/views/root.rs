@@ -16,6 +16,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
+use ted_format::Formatter;
 use ted_workspace::{FileContent, LoadedFile, load_file, load_head};
 use telaio_app::window::WindowCorners as _;
 use telaio_syntax::Language;
@@ -259,8 +260,8 @@ pub struct AppView {
     pub(crate) search: Option<WeakEntity<super::search::SearchResults>>,
     /// Go to definition: the index of the open folder and the Back and Forward history (#168).
     pub(crate) definitions: super::definition::Definitions,
-    /// Format the file: its last failure and notice (#120).
-    pub(crate) formatting: super::format::Formatting,
+    /// Format the file (#120).
+    pub(crate) formatter: Entity<Formatter>,
     /// The tabs of the open folder, by branch (#214).
     pub(crate) session: super::session::Session,
     /// The panels of the installed plugins (#226).
@@ -309,6 +310,12 @@ impl AppView {
         let console = cx.new(|cx| super::console::ConsoleView::new(tasks.clone(), cx));
         cx.subscribe_in(&console, window, |view, _, event, window, cx| {
             view.console_event(event, window, cx)
+        })
+        .detach();
+        let formatter = cx.new(|_| Formatter::new(settings.features.format.clone()));
+        cx.observe(&formatter, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&formatter, window, |view, _, event, window, cx| {
+            view.format_event(event, window, cx)
         })
         .detach();
         let mut view = Self {
@@ -361,7 +368,7 @@ impl AppView {
             indexing: None,
             search: None,
             definitions: Default::default(),
-            formatting: Default::default(),
+            formatter,
             session: Default::default(),
             plugin_panels: Vec::new(),
             tasks,
@@ -966,7 +973,8 @@ impl AppView {
                 }
                 EditorEvent::VimChanged => cx.notify(),
                 EditorEvent::Changed => {
-                    this.clear_format_error(editor);
+                    this.formatter
+                        .update(cx, |formatter, cx| formatter.edited(editor, cx));
                     this.arrows_edited(editor, cx);
                 }
                 EditorEvent::GutterIcon { id, position } => {
@@ -1495,7 +1503,7 @@ impl Render for AppView {
                 let document = match self.documents.active().map(|document| &document.view) {
                     Some(DocumentView::Editor(editor)) => {
                         // A formatter that failed says so above the editor (#120).
-                        let error = self.render_format_error(editor, cx);
+                        let error = ted_format::error_strip(&self.formatter, editor, cx);
                         v_flex()
                             .flex_1()
                             .min_h_0()
@@ -1827,7 +1835,10 @@ pub(crate) fn new_editor(mut state: EditorState, cx: &mut Context<EditorView>) -
                 .action(t!("usages.menu"), Box::new(crate::actions::FindUsages));
         }
         if format {
-            top = top.action(t!("format.menu"), Box::new(crate::actions::FormatFile));
+            top = top.action(
+                ted_format::action_name(),
+                Box::new(crate::actions::FormatFile),
+            );
         }
         top.section(entries)
             .section(telaio_editor::line_entries(edit))

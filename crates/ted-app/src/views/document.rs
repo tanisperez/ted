@@ -14,6 +14,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 use ted_workspace::{FileContent, load_file, modified_time, save_file};
 
+use crate::state::features::Feature;
 use crate::state::launch::{Target, display_name};
 
 use super::choice::{Choice, ChoiceStyle, ask};
@@ -106,7 +107,7 @@ impl AppView {
             return Task::ready(false);
         }
         let known = state.disk_modified;
-        let format = self.format_on_save_command(&editor, cx);
+        let format = self.feature_on(Feature::Format);
         let (trim, final_newline) = (
             self.settings.trim_trailing_whitespace,
             self.settings.insert_final_newline,
@@ -145,8 +146,14 @@ impl AppView {
                 crate::state::editorconfig::cleanup(&config, trim, final_newline);
 
             // Format on save (#120), on the text as it is now.
-            if let Some(command) = format {
-                AppView::format_before_save(this.clone(), editor.clone(), command, cx).await;
+            let formatting = this.update(cx, |view, cx| {
+                let folder = view.open_folder().cloned();
+                view.formatter.update(cx, |formatter, cx| {
+                    format.then(|| formatter.before_save(&editor, folder.as_deref(), cx))
+                })
+            });
+            if let Ok(Some(Some(formatting))) = formatting {
+                formatting.await;
             }
             let snapshot = editor.update(cx, |editor, _| editor.state.buffer.clone());
             let version = snapshot.version();

@@ -177,7 +177,7 @@ impl AppView {
                     .child(op.progress_label())
             }))
             .children(self.render_definition_status(&palette))
-            .children(self.render_format_status(&palette))
+            .children(ted_format::status(&self.formatter, &palette, cx))
             .child(div().flex_1())
             .children(status.map(|status| {
                 h_flex()

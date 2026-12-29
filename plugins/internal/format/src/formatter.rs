@@ -1,155 +1,12 @@
-//! Format the file (#120): the formatter of each language, an external program that reads the
-//! text on its standard input and writes it formatted on its standard output. ted brings none.
-//! Plain Rust, tested without a window: the table of formatters, splitting a command, looking for
+//! The formatter of each language, an external program that reads the text on its standard input
+//! and writes it formatted on its standard output. ted brings none. Splitting a command, looking for
 //! its program on the `PATH`, running it, and turning its output into the edits of one undo step.
-//!
-//! ```toml
-//! [features.format]
-//! enabled = true
-//! on_save = false
-//!
-//! [features.format.commands]
-//! rust = "rustfmt --edition 2024 --emit stdout"
-//! javascript = "prettier --stdin-filepath {file}"
-//! ```
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use telaio_syntax::Language;
 use telaio_text::Edit;
-
-/// A row of the formatters table: one or more languages of telaio-syntax that share a formatter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FormatLanguage {
-    Rust,
-    /// JavaScript, TypeScript, JSON and CSS: prettier.
-    Web,
-    Python,
-    Xml,
-    Shell,
-    Java,
-    Kotlin,
-    Toml,
-    Yaml,
-    Markdown,
-    Html,
-}
-
-impl FormatLanguage {
-    /// In the order the table and the Add language menu list them.
-    pub const ALL: [FormatLanguage; 11] = [
-        FormatLanguage::Rust,
-        FormatLanguage::Web,
-        FormatLanguage::Python,
-        FormatLanguage::Xml,
-        FormatLanguage::Shell,
-        FormatLanguage::Html,
-        FormatLanguage::Java,
-        FormatLanguage::Kotlin,
-        FormatLanguage::Markdown,
-        FormatLanguage::Toml,
-        FormatLanguage::Yaml,
-    ];
-
-    /// The rows the table starts with (design `ted 1.5.0`).
-    pub const DEFAULTS: [FormatLanguage; 5] = [
-        FormatLanguage::Rust,
-        FormatLanguage::Web,
-        FormatLanguage::Python,
-        FormatLanguage::Xml,
-        FormatLanguage::Shell,
-    ];
-
-    /// Its key in `[features.format.commands]`.
-    pub fn key(self) -> &'static str {
-        match self {
-            FormatLanguage::Rust => "rust",
-            FormatLanguage::Web => "javascript",
-            FormatLanguage::Python => "python",
-            FormatLanguage::Xml => "xml",
-            FormatLanguage::Shell => "shell",
-            FormatLanguage::Java => "java",
-            FormatLanguage::Kotlin => "kotlin",
-            FormatLanguage::Toml => "toml",
-            FormatLanguage::Yaml => "yaml",
-            FormatLanguage::Markdown => "markdown",
-            FormatLanguage::Html => "html",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            FormatLanguage::Rust => "Rust",
-            FormatLanguage::Web => "JS, TS, JSON, CSS",
-            FormatLanguage::Python => "Python",
-            FormatLanguage::Xml => "XML, Maven POM",
-            FormatLanguage::Shell => "Shell",
-            FormatLanguage::Java => "Java",
-            FormatLanguage::Kotlin => "Kotlin",
-            FormatLanguage::Toml => "TOML",
-            FormatLanguage::Yaml => "YAML",
-            FormatLanguage::Markdown => "Markdown",
-            FormatLanguage::Html => "HTML",
-        }
-    }
-
-    /// The languages of telaio-syntax it formats.
-    pub fn languages(self) -> &'static [Language] {
-        match self {
-            FormatLanguage::Rust => &[Language::Rust],
-            FormatLanguage::Web => &[
-                Language::JavaScript,
-                Language::TypeScript,
-                Language::Tsx,
-                Language::Json,
-                Language::Css,
-            ],
-            FormatLanguage::Python => &[Language::Python],
-            FormatLanguage::Xml => &[Language::Xml],
-            FormatLanguage::Shell => &[Language::Shell],
-            FormatLanguage::Java => &[Language::Java],
-            FormatLanguage::Kotlin => &[Language::Kotlin],
-            FormatLanguage::Toml => &[Language::Toml],
-            FormatLanguage::Yaml => &[Language::Yaml],
-            FormatLanguage::Markdown => &[Language::Markdown],
-            FormatLanguage::Html => &[Language::Html],
-        }
-    }
-
-    /// The row a file of `language` belongs to.
-    pub fn of(language: Language) -> Option<FormatLanguage> {
-        FormatLanguage::ALL
-            .into_iter()
-            .find(|row| row.languages().contains(&language))
-    }
-
-    /// The command a new row starts with: the usual formatter of the language.
-    pub fn default_command(self) -> &'static str {
-        match self {
-            FormatLanguage::Rust => "rustfmt --edition 2024 --emit stdout",
-            FormatLanguage::Web
-            | FormatLanguage::Yaml
-            | FormatLanguage::Markdown
-            | FormatLanguage::Html => "prettier --stdin-filepath {file}",
-            FormatLanguage::Python => "ruff format -",
-            FormatLanguage::Xml => "xmllint --format -",
-            FormatLanguage::Shell => "shfmt",
-            FormatLanguage::Java => "google-java-format -",
-            FormatLanguage::Kotlin => "ktfmt -",
-            FormatLanguage::Toml => "taplo fmt -",
-        }
-    }
-}
-
-/// The formatters table, with its defaults.
-pub fn default_commands() -> Vec<(FormatLanguage, String)> {
-    FormatLanguage::DEFAULTS
-        .iter()
-        .map(|row| (*row, row.default_command().to_string()))
-        .collect()
-}
 
 /// The words of `command`, split at spaces outside quotes, with `{file}` replaced by `file`.
 pub fn split_command(command: &str, file: &str) -> Vec<String> {
@@ -183,6 +40,14 @@ pub fn split_command(command: &str, file: &str) -> Vec<String> {
         .into_iter()
         .map(|word| word.replace("{file}", file))
         .collect()
+}
+
+/// The program of a command: its first word.
+pub fn program_name(command: &str) -> String {
+    split_command(command, "")
+        .into_iter()
+        .next()
+        .unwrap_or_default()
 }
 
 /// The program of `command`, found on the `PATH` (or the path written, when it has a folder).
@@ -384,17 +249,6 @@ mod tests {
             ["sh", "-c", "fmt \"x\"", ""]
         );
         assert!(split_command("   ", "").is_empty());
-    }
-
-    #[test]
-    fn the_table_starts_with_the_design_rows() {
-        let rows: Vec<&str> = default_commands()
-            .iter()
-            .map(|(row, _)| row.key())
-            .collect();
-        assert_eq!(rows, ["rust", "javascript", "python", "xml", "shell"]);
-        assert_eq!(FormatLanguage::of(Language::Tsx), Some(FormatLanguage::Web));
-        assert_eq!(FormatLanguage::of(Language::Log), None);
     }
 
     #[test]
