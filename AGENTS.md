@@ -106,8 +106,8 @@ Expo/React Native conventions here.
 - Features that can be turned off (decided on 2026-12-16, #170): built-in plugins, never loaded at
   run time. Each one implements `FeatureHooks` (`views/features.rs`: enable, disable, reconfigure,
   folder opened, file saved); `state/features.rs` holds the switches and the `[features.*]`
-  tables of `settings.toml`. Settings has a Features page (Características) with a card per
-  feature. Off, a feature builds nothing and shows nothing: Markdown preview, minimap, Git (ted
+  tables of `settings.toml`. They are in Settings, Plugins, with the external ones, and their options open
+  from their card (#246, `views/plugins_page.rs`). Off, a feature builds nothing and shows nothing: Markdown preview, minimap, Git (ted
   never runs `git`), go to definition and Vim (off by default).
 - Color themes (decided on 2026-12-18, #200): every color comes from telaio's color themes
   (`ColorTheme`: Blue Moon, Indigo, Graphite), each with the UI tokens and the syntax colors of
@@ -204,7 +204,9 @@ ted-app ──> ted-workspace ──> telaio-text
   panel can have (#240) is painted by `views/plugin_controls.rs`, `plugin_rows.rs` and
   `plugin_drawing.rs`. The commands (#244) are entries of the keymap, as the panels, and any answer can
   have a notice, a panel to show or edits of the file of the last command, which are dropped if its
-  text has changed (`state/plugin_edits.rs`, #245). The HTTP
+  text has changed (`state/plugin_edits.rs`, #245). Their settings (#246) are declared in the manifest,
+  drawn by ted and kept in `[plugins.*]` of `settings.toml` (`state/plugin_settings.rs`), the secret ones
+  in the keyring through gpui's credentials (`views/plugins.rs`), and what they store in `data.rs`. The HTTP
   requests (#242) are ted's too (`http.rs`), each on a thread of its own and only to the servers of
   the manifest.
 - `ted-tasks`: the programs ted runs for the plugins (#227): process groups on Unix and job objects

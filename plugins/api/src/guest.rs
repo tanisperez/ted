@@ -23,6 +23,16 @@ pub struct Guest<P> {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Header {
+    /// Before anything else, if there is something in it.
+    Start {
+        #[serde(default)]
+        settings: BTreeMap<String, String>,
+        #[serde(default)]
+        data: BTreeMap<String, String>,
+    },
+    Settings {
+        values: BTreeMap<String, String>,
+    },
     Analyze {
         language: String,
     },
@@ -32,6 +42,8 @@ enum Header {
         programs: Vec<String>,
         /// The path and the bytes of each one.
         files: Vec<(String, usize)>,
+        #[serde(default)]
+        data: BTreeMap<String, String>,
         refresh: bool,
     },
     Show,
@@ -97,6 +109,10 @@ struct Answer<'a> {
     /// A panel to show.
     #[serde(skip_serializing_if = "Option::is_none")]
     show: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    store: BTreeMap<String, Option<String>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    store_folder: BTreeMap<String, Option<String>>,
 }
 
 #[derive(Serialize)]
@@ -120,6 +136,8 @@ impl<'a> Answer<'a> {
             edits: edits.collect(),
             notice: asked.notice,
             show: asked.show,
+            store: asked.store,
+            store_folder: asked.store_folder,
         }
     }
 }
@@ -147,11 +165,22 @@ impl<P: Plugin> Guest<P> {
                 (plugin.analyze(&language, body)).write(&mut self.answer);
                 return &self.answer;
             }
+            Header::Start { settings, data } => {
+                ted.set_settings(settings);
+                ted.set_data(data);
+                self.answer.extend_from_slice(b"{}");
+                return &self.answer;
+            }
+            Header::Settings { values } => {
+                ted.set_settings(values);
+                plugin.settings_changed(ted);
+            }
             Header::Folder {
                 name,
                 language,
                 programs,
                 files,
+                data,
                 refresh,
             } => {
                 let mut rest = body;
@@ -160,12 +189,13 @@ impl<P: Plugin> Guest<P> {
                     rest = after;
                     File::new(path, text)
                 });
-                ted.set_folder(Folder {
+                let folder = Folder {
                     files: files.collect(),
                     name,
                     language,
                     programs,
-                });
+                };
+                ted.set_folder(folder, data);
                 if refresh {
                     plugin.refresh(ted);
                 }
@@ -541,6 +571,45 @@ mod tests {
             answer(&mut guest, tick),
             r#"{"panels":{"p":{"rows":[],"every":30,"empty":null}},"notice":{"text":"p","kind":"error"}}"#
         );
+    }
+
+    /// Counts how many times it has been told of something.
+    #[derive(Default)]
+    struct Count;
+
+    impl Plugin for Count {
+        fn settings_changed(&mut self, ted: &mut Ted) {
+            let count: usize = ted
+                .stored("count")
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+            ted.store("count", (count + 1).to_string());
+            ted.store_for_folder("page", ted.number("page").to_string());
+            ted.forget("old");
+            assert!(ted.is_on("tell") && ted.setting("other").is_empty());
+            assert_eq!(ted.stored_for_folder("seen"), Some("yes"));
+        }
+    }
+
+    #[test]
+    fn settings_and_what_is_stored() {
+        let mut guest = Guest::<Count>::default();
+        let start = r#"{"type":"start","settings":{"page":"50"},"data":{"count":"4","old":"x"}}"#;
+        assert_eq!(answer(&mut guest, start), "{}");
+        let folder = r#"{"type":"folder","panels":[],"name":"","language":"en","programs":[],"files":[],"data":{"seen":"yes"},"refresh":false}"#;
+        assert_eq!(answer(&mut guest, folder), r#"{"panels":{}}"#);
+        let change = |page: u8| {
+            format!(
+                r#"{{"type":"settings","panels":[],"values":{{"page":"{page}","tell":"true"}}}}"#
+            )
+        };
+        let expected = |count: u8, page: u8| {
+            format!(
+                r#"{{"panels":{{}},"store":{{"count":"{count}","old":null}},"store_folder":{{"page":"{page}"}}}}"#
+            )
+        };
+        assert_eq!(answer(&mut guest, &change(60)), expected(5, 60));
+        assert_eq!(answer(&mut guest, &change(70)), expected(6, 70));
     }
 
     #[test]

@@ -18,3 +18,87 @@ _version: 2
 "plugins.notice.not_written":
   en: "%{name} has not written anything: the file has changed or is read only"
   es: "%{name} no ha escrito nada: el archivo ha cambiado o es de solo lectura"
+"plugins.page.installed":
+  en: "Installed"
+  es: "Instalados"
+"plugins.page.included":
+  en: "Included in ted"
+  es: "Incluidos en ted"
+"plugins.page.none":
+  en: "None yet."
+  es: "Ninguno todavía."
+"plugins.page.footer":
+  en: "A plugin that is off loads nothing."
+  es: "Un plugin apagado no carga nada."
+"plugins.page.options":
+  en: "Options of %{name}"
+  es: "Opciones de %{name}"
+"plugins.page.remove":
+  en: "Remove %{name}"
+  es: "Quitar %{name}"
+"plugins.page.stopped":
+  en: "It stopped answering and ted has stopped it."
+  es: "Dejó de responder y ted lo ha parado."
+"plugins.page.restart":
+  en: "Load again"
+  es: "Volver a cargar"
+"plugins.page.needs_ted":
+  en: "It needs ted %{version} or later."
+  es: "Pide ted %{version} o posterior."
+"plugins.page.needs_other_ted":
+  en: "It is made for another version of ted."
+  es: "Está hecho para otra versión de ted."
+"plugins.page.not_valid":
+  en: "It cannot be loaded: %{problem}"
+  es: "No se puede cargar: %{problem}"
+"plugins.page.not_compatible":
+  en: "Not compatible"
+  es: "No compatible"
+"plugins.permission.run":
+  en: "Runs %{names}"
+  es: "Ejecuta %{names}"
+"plugins.permission.read":
+  en: "Reads %{names}"
+  es: "Lee %{names}"
+"plugins.permission.http":
+  en: "Connects to %{names}"
+  es: "Se conecta a %{names}"
+"plugins.permission.editor_read":
+  en: "Reads the open file"
+  es: "Lee el archivo abierto"
+"plugins.permission.editor_write":
+  en: "Reads and changes the open file"
+  es: "Lee y cambia el archivo abierto"
+"plugins.permission.none":
+  en: "No permissions"
+  es: "Sin permisos"
+"plugins.remove.title":
+  en: "Remove %{name}?"
+  es: "¿Quitar %{name}?"
+"plugins.remove.text":
+  en: "Its options and what it has kept are deleted too."
+  es: "También se borran sus opciones y lo que ha guardado."
+"plugins.remove.accept":
+  en: "Remove"
+  es: "Quitar"
+"plugins.option.back":
+  en: "Back"
+  es: "Volver"
+"plugins.option.keyring":
+  en: "Kept in the keyring of the system."
+  es: "Se guarda en el llavero del sistema."
+"plugins.option.no_keyring":
+  en: "There is no keyring. It will be asked for each time ted opens."
+  es: "No hay un llavero disponible. Se pedirá cada vez que abras ted."
+"plugins.option.reading":
+  en: "Reading the keyring…"
+  es: "Leyendo el llavero…"
+"plugins.option.kept":
+  en: "Saved"
+  es: "Guardada"
+"plugins.option.change":
+  en: "Change"
+  es: "Cambiar"
+"plugins.option.secret_placeholder":
+  en: "Write it here"
+  es: "Escribe la clave"

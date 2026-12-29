@@ -27,9 +27,9 @@ _version: 2
 "settings.category.files":
   en: "Files"
   es: "Archivos"
-"settings.category.features":
-  en: "Features"
-  es: "Características"
+"settings.category.plugins":
+  en: "Plugins"
+  es: "Plugins"
 "settings.category.git":
   en: "Git"
   es: "Git"

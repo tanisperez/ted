@@ -6,10 +6,12 @@
 
 mod canvas;
 mod client;
+mod data;
 mod host;
 mod http;
 mod languages;
 mod manifest;
+mod options;
 mod package;
 mod panels;
 mod runtime;
@@ -19,6 +21,7 @@ pub use canvas::{Align, Canvas, Paint, Shape};
 pub use client::{
     ActiveFile, Answer, Folder, Message, Notice, NoticeKind, PluginClient, PluginError, TextEdit,
 };
+pub use data::{Changes, Values};
 pub use host::Host;
 pub use http::{Method, Request, RequestError, Requests, Response};
 pub use languages::add_languages;
@@ -26,6 +29,7 @@ pub use manifest::{
     API_VERSION, CommandManifest, EditorAccess, Icon, LanguageIcon, LanguageManifest, Manifest,
     ManifestError, PanelManifest, Permissions, PluginId, SuggestedKeys,
 };
+pub use options::{OptionKind, OptionManifest, option_values};
 pub use package::{InstallError, Package, PackageError};
 pub use panels::{
     Action, Badge, Cell, Column, Control, Empty, Item, Order, PanelContent, PluginCommand,

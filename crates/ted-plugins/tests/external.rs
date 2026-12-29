@@ -74,9 +74,10 @@ fn npm() {
     let show = |folder: Folder| {
         let message = Message::Folder {
             folder: folder.into(),
+            data: Default::default(),
             refresh: true,
         };
-        let mut answer = panel.plugin.tell(&message, &["scripts".into()]).unwrap();
+        let mut answer = (panel.plugin.tell(&message, &["scripts".into()], None)).unwrap();
         answer.panels.remove("scripts").unwrap()
     };
     assert_eq!(

@@ -1,5 +1,6 @@
 //! `plugin.toml`: who a plugin is, what it needs of ted and what it may do.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use semver::Version;
@@ -8,6 +9,7 @@ use telaio_syntax::{CommentDefinition, Language};
 use thiserror::Error;
 
 use crate::http::is_server;
+use crate::options::{OptionKind, OptionManifest, OptionTable, read_options};
 
 /// The version of the plugin API this ted offers. Experimental in ted 2.0: it may change in any
 /// release, and a plugin made for another one is not loaded.
@@ -119,7 +121,12 @@ pub struct Manifest {
     pub languages: Vec<LanguageManifest>,
     pub panels: Vec<PanelManifest>,
     pub commands: Vec<CommandManifest>,
+    pub settings: Vec<OptionManifest>,
+    /// The texts of above in other languages of ted, as in `es`, by the text.
+    translations: Translations,
 }
+
+type Translations = BTreeMap<String, BTreeMap<String, String>>;
 
 /// An icon of ted, for the panels and what is in them. The set is part of the API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -281,6 +288,10 @@ struct File {
     panels: Vec<PanelManifest>,
     #[serde(default)]
     commands: Vec<CommandManifest>,
+    #[serde(default)]
+    settings: Vec<OptionTable>,
+    #[serde(default)]
+    translations: Translations,
 }
 
 impl Manifest {
@@ -322,7 +333,7 @@ impl Manifest {
         }
         let panels = check_panels(file.panels)?;
         let commands = check_commands(file.commands, &panels, &file.permissions)?;
-        Ok(Self {
+        let mut manifest = Self {
             id: PluginId::new(&file.id).ok_or_else(|| {
                 field(
                     "id",
@@ -339,7 +350,50 @@ impl Manifest {
             languages: read_languages(file.languages)?,
             panels,
             commands,
-        })
+            settings: read_options(file.settings)?,
+            translations: BTreeMap::new(),
+        };
+        manifest.check_translations(&file.translations)?;
+        manifest.translations = file.translations;
+        Ok(manifest)
+    }
+
+    /// The texts the user is shown, but the names: they are the same in every language.
+    fn texts(&mut self) -> Vec<&mut String> {
+        let mut texts = vec![&mut self.description];
+        texts.extend(self.panels.iter_mut().map(|panel| &mut panel.title));
+        texts.extend(self.commands.iter_mut().map(|command| &mut command.title));
+        for setting in &mut self.settings {
+            texts.extend([&mut setting.label, &mut setting.detail]);
+            if let OptionKind::Choice { options, .. } = &mut setting.kind {
+                texts.extend(options.iter_mut().map(|(_, text)| text));
+            }
+        }
+        texts
+    }
+
+    fn check_translations(&mut self, translations: &Translations) -> Result<(), ManifestError> {
+        let texts: Vec<String> = self.texts().into_iter().map(|text| text.clone()).collect();
+        for (text, translation) in translations.values().flatten() {
+            if !texts.contains(text) {
+                return Err(field("translations", "has a text that is not in it"));
+            }
+            check_text("translations", translation, 200)?;
+        }
+        Ok(())
+    }
+
+    /// The same in `language`. What is not translated stays as it is.
+    pub fn translated(&self, language: &str) -> Self {
+        let mut manifest = self.clone();
+        if let Some(translations) = self.translations.get(language) {
+            for text in manifest.texts() {
+                if let Some(translation) = translations.get(text.as_str()) {
+                    text.clone_from(translation);
+                }
+            }
+        }
+        manifest
     }
 }
 
@@ -465,7 +519,7 @@ fn key(name: &str) -> String {
     name.to_lowercase().replace(' ', "_")
 }
 
-fn field(field: &'static str, problem: &'static str) -> ManifestError {
+pub(crate) fn field(field: &'static str, problem: &'static str) -> ManifestError {
     ManifestError::Field { field, problem }
 }
 
@@ -476,7 +530,7 @@ fn short_version(text: &str) -> Option<Version> {
 }
 
 /// A text the user is shown: one line, with nothing that hides or reorders what it says.
-fn check_text(name: &'static str, text: &str, most: usize) -> Result<(), ManifestError> {
+pub(crate) fn check_text(name: &'static str, text: &str, most: usize) -> Result<(), ManifestError> {
     if text.trim().is_empty() {
         return Err(field(name, "is empty"));
     }
@@ -536,6 +590,27 @@ read = ["package.json"]
 
     fn parse(text: &str) -> Result<Manifest, ManifestError> {
         Manifest::parse(text, &Version::new(2, 0, 0))
+    }
+
+    #[test]
+    fn translations() {
+        let manifest = |translation: &str| {
+            Manifest::parse(
+                &format!(
+                    "id = \"a\"\nname = \"A\"\nversion = \"1.0.0\"\napi = 1\n\
+                     description = \"Orders\"\nauthor = \"x\"\n\
+                     settings = [{{ id = \"o\", type = \"choice\", label = \"Order\", \
+                     options = [[\"new\", \"Newest\"]] }}]\n[translations.es]\n{translation}"
+                ),
+                &Version::new(2, 0, 0),
+            )
+        };
+        let read = manifest("Orders = \"Pedidos\"\nNewest = \"Nuevos\"").unwrap();
+        let mut spanish = read.translated("es");
+        assert_eq!(spanish.texts(), ["Pedidos", "Order", "", "Nuevos"]);
+        assert_eq!(read.translated("en"), read);
+        assert!(manifest("Other = \"Otro\"").is_err());
+        assert!(manifest("Orders = \"\"").is_err());
     }
 
     #[test]

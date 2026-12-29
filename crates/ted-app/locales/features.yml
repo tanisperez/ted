@@ -1,50 +1,38 @@
 # The features that can be turned off in Settings (#170).
 _version: 2
-"features.intro":
-  en: "Parts of ted that can be turned off. A feature that is off loads nothing, takes no memory and leaves no buttons nor actions."
-  es: "Partes de ted que se pueden apagar. Una característica apagada no carga nada, no ocupa memoria y no deja botones ni acciones."
-"features.markdown_preview.title":
-  en: "Markdown preview"
-  es: "Vista previa de Markdown"
-"features.markdown_preview.description":
-  en: "The split view and the preview tab of Markdown files."
-  es: "La vista dividida y la pestaña de vista previa de los archivos Markdown."
-"features.minimap.title":
-  en: "Minimap"
-  es: "Minimapa"
-"features.minimap.description":
-  en: "The small view of the whole file at the right of the editor."
-  es: "La vista reducida del archivo a la derecha del editor."
 "features.git.title":
   en: "Git"
   es: "Git"
 "features.git.description":
-  en: "The Git panel, the history, the diff, the branch in the status bar, the marks of the gutter and their actions. Off, ted never runs git."
-  es: "El panel Git, el historial, el diff, la rama en la barra de estado, las marcas del margen y sus acciones. Apagado, ted no ejecuta git."
-"features.git.cost":
-  en: "runs git"
-  es: "ejecuta git"
+  en: "Panel, history, diff, branch and marks of the gutter."
+  es: "Panel, historial, diff, rama y marcas del margen."
+"features.markdown_preview.title":
+  en: "Markdown preview"
+  es: "Vista previa de Markdown"
+"features.markdown_preview.description":
+  en: "Split view and preview tab."
+  es: "Vista dividida y pestaña de vista previa."
+"features.minimap.title":
+  en: "Minimap"
+  es: "Minimapa"
+"features.minimap.description":
+  en: "The small view of the file, at the right."
+  es: "La vista reducida del archivo, a la derecha."
 "features.go_to_definition.title":
   en: "Go to definition"
   es: "Ir a la definición"
 "features.go_to_definition.description":
-  en: "Ctrl+click and %{definition} on a class, a method or a function. %{usages} finds its usages and %{symbols} searches the symbols of the folder. %{back} and %{forward} go back and forward."
-  es: "Ctrl+clic y %{definition} sobre una clase, un método o una función. %{usages} busca sus usos y %{symbols} busca los símbolos de la carpeta. %{back} y %{forward} para volver y avanzar."
-"features.go_to_definition.cost":
-  en: "index when a folder opens"
-  es: "índice al abrir una carpeta"
+  en: "Ctrl+click, usages and symbols. Indexes the folder when it opens."
+  es: "Ctrl+clic, usos y símbolos. Indexa la carpeta al abrirla."
 "features.format.title":
   en: "Format file"
   es: "Formatear archivo"
 "features.format.description":
-  en: "%{format} formats with the formatter of the language, if it is installed."
-  es: "%{format} formatea con el formateador del lenguaje, si está instalado."
-"features.format.cost":
-  en: "runs external programs"
-  es: "ejecuta programas externos"
+  en: "Uses the formatter of each language. Runs external programs."
+  es: "Usa el formateador de cada lenguaje. Ejecuta programas externos."
 "features.vim.title":
-  en: "Vim key bindings"
-  es: "Atajos de Vim"
+  en: "Vim"
+  es: "Vim"
 "features.vim.description":
-  en: "Normal, insert and visual modes in every editor."
-  es: "Modos normal, inserción y visual en todos los editores."
+  en: "The modes and keys of Vim in the editor."
+  es: "Los modos y las teclas de Vim en el editor."

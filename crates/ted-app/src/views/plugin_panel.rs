@@ -351,7 +351,10 @@ impl AppView {
         let root = self.open_folder().cloned();
         let excludes = self.settings.explorer_exclude.clone();
         let (client, active) = (plugin.clone(), self.window_active);
-        let session = cx.new(|_| PluginSession::new(client, root, excludes, active));
+        let waits = self.read_secrets(plugin.id(), cx);
+        let session = cx.new(|_| PluginSession::new(client, root, excludes, active, waits));
+        // Settings shows whether it has stopped.
+        cx.observe(&session, |_, _, cx| cx.notify()).detach();
         let id = plugin.id().clone();
         cx.subscribe(&session, move |view, _, event, cx| match event {
             SessionEvent::Notice(notice) => view.show_notice(notice.clone(), cx),
@@ -364,7 +367,7 @@ impl AppView {
     }
 
     /// Shows the panel named `key` for a command, and its first field takes the focus.
-    fn show_plugin_panel(&mut self, key: &str, cx: &mut Context<Self>) {
+    pub(super) fn show_plugin_panel(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(index) = (self.plugin_panels.iter()).position(|slot| slot.source.key() == key)
         else {
             return;

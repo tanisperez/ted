@@ -1,6 +1,7 @@
 //! The external plugins (`ted-plugins`): what the installed ones add to ted. A plugin does not run
 //! until something of it is used.
 
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -9,18 +10,20 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use ted_plugins::{
-    Host, Installed, LanguageIcon, Notice, NoticeKind, PluginClient, PluginCommand, PluginPanel,
-    SuggestedKeys, add_languages, commands, installed, panels,
+    Host, Installed, LanguageIcon, Manifest, Notice, NoticeKind, OptionManifest, PluginClient,
+    PluginCommand, PluginId, PluginPanel, SuggestedKeys, add_languages, commands, installed,
+    panels,
 };
 
 use super::plugin_panel::PanelSlot;
-use super::root::AppView;
+use super::root::{AppView, SidePanel};
 use crate::actions::RunPluginCommand;
 use crate::state::config::config_dir;
 use crate::state::keymap::{PluginEntry, set_plugin_commands};
 use crate::state::whats_new::VERSION;
 use crate::theme::Palette;
 use ted_ui::{FileKind, set_added_kinds};
+use telaio_syntax::Language;
 
 /// The folder of the plugins, in the config directory.
 const PLUGINS_DIR: &str = "plugins";
@@ -34,44 +37,341 @@ pub(crate) struct PluginMenu(pub Vec<(SharedString, SharedString)>);
 
 impl Global for PluginMenu {}
 
+/// The external plugins of this window.
+#[derive(Default)]
+pub(crate) struct Plugins {
+    host: Option<Host>,
+    /// By their id, with the ones off and the ones that are not valid.
+    read: Vec<Installed>,
+    /// The same, in the language of ted.
+    pub installed: Vec<Installed>,
+    /// The ones on.
+    loaded: HashMap<PluginId, Loaded>,
+    /// What the keyring said, `None` until it does.
+    secrets: HashMap<PluginId, Option<Secrets>>,
+    /// The options open in Settings.
+    pub options: Option<super::plugins_page::OptionsPage>,
+}
+
+struct Loaded {
+    client: PluginClient,
+    languages: Vec<Language>,
+}
+
+/// The secret settings of a plugin. Never in a file nor in the log.
+pub(crate) struct Secrets {
+    pub values: BTreeMap<String, String>,
+    /// Whether the system has a keyring. Without one they are gone when ted closes.
+    pub keyring: bool,
+}
+
+impl Plugins {
+    pub fn find(&self, id: &PluginId) -> Option<&Installed> {
+        self.installed.iter().find(|plugin| plugin.id == *id)
+    }
+
+    fn manifest(&self, id: &PluginId) -> Option<&Manifest> {
+        self.find(id)?.manifest.as_ref().ok()
+    }
+
+    /// The settings of the plugin `id`.
+    pub fn options(&self, id: &PluginId) -> &[OptionManifest] {
+        self.manifest(id).map_or(&[], |manifest| &manifest.settings)
+    }
+
+    /// What the keyring said of the plugin `id`, if it has.
+    pub fn secrets(&self, id: &PluginId) -> Option<&Secrets> {
+        self.secrets.get(id)?.as_ref()
+    }
+
+    fn secret_ids(&self, id: &PluginId) -> Vec<String> {
+        (self.options(id).iter().filter(|option| option.is_secret()))
+            .map(|option| option.id.clone())
+            .collect()
+    }
+}
+
+/// What the keyring has a secret under.
+fn secret_address(plugin: &PluginId, option: &str) -> String {
+    format!("ted-plugin://{plugin}/{option}")
+}
+
 impl AppView {
-    /// Reads the manifests of the installed plugins in the background and adds their languages
-    /// and panels. The files open by then take theirs.
+    /// Reads the manifests of the installed plugins in the background, and adds what the ones on
+    /// have. The files open by then take their languages.
     pub(crate) fn load_plugins(&mut self, cx: &mut Context<Self>) {
         let Some(dir) = config_dir().map(|dir| dir.join(PLUGINS_DIR)) else {
             return;
         };
+        self.plugins.host = Some(Host::new(&dir));
         let load = cx.background_spawn(async move {
             let version = VERSION.parse().ok()?;
-            let plugins = installed(&dir, &version);
-            let host = Host::new(&dir);
-            let languages: Vec<_> = plugins
-                .iter()
-                .flat_map(|plugin| add_languages(&host, plugin))
-                .collect();
-            set_added_kinds(plugins.iter().flat_map(file_kinds).collect());
-            let panels: Vec<_> = (plugins.iter())
-                .flat_map(|plugin| panels(&host, plugin))
-                .collect();
-            let commands: Vec<_> = (plugins.iter())
-                .flat_map(|plugin| commands(&host, plugin))
-                .collect();
-            Some((!languages.is_empty(), panels, commands))
+            Some(installed(&dir, &version))
         });
         cx.spawn(async move |this, cx| {
-            let Some((languages, panels, commands)) = load.await else {
+            let Some(installed) = load.await.filter(|installed| !installed.is_empty()) else {
                 return;
             };
             let _ = this.update(cx, |view, cx| {
-                if languages {
-                    view.plugin_languages_changed(cx);
+                view.plugins.read = installed;
+                view.apply_plugins(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Adds what the plugins that are on have, and takes away what the others had. The ones that
+    /// stay go on as they were. Also when the language of ted changes.
+    pub(super) fn apply_plugins(&mut self, cx: &mut Context<Self>) {
+        let Some(host) = self.plugins.host.clone() else {
+            return;
+        };
+        let language = rust_i18n::locale();
+        let translated = self.plugins.read.iter().cloned().map(|mut plugin| {
+            plugin.manifest = plugin.manifest.map(|read| read.translated(&language));
+            plugin
+        });
+        self.plugins.installed = translated.collect();
+        let settings = &self.settings.plugins;
+        let on: Vec<_> = (self.plugins.installed.iter())
+            .filter(|plugin| plugin.manifest.is_ok() && settings.enabled(&plugin.id))
+            .cloned()
+            .collect();
+        let gone: Vec<_> = (self.plugins.loaded.keys())
+            .filter(|id| !on.iter().any(|plugin| plugin.id == **id))
+            .cloned()
+            .collect();
+        let mut languages_changed = false;
+        for id in &gone {
+            languages_changed |= self.unload_plugin(id);
+        }
+        for plugin in &on {
+            if self.plugins.loaded.contains_key(&plugin.id) {
+                continue;
+            }
+            let Some(client) = PluginClient::of(&host, plugin) else {
+                continue;
+            };
+            client.set_settings(self.plugin_values(&plugin.id));
+            let languages = add_languages(&host, plugin);
+            languages_changed |= !languages.is_empty();
+            let loaded = Loaded { client, languages };
+            self.plugins.loaded.insert(plugin.id.clone(), loaded);
+        }
+        set_added_kinds(on.iter().flat_map(file_kinds).collect());
+        if languages_changed {
+            self.plugin_languages_changed(cx);
+        }
+        let panels: Vec<_> = on.iter().flat_map(|plugin| panels(&host, plugin)).collect();
+        let commands: Vec<_> = (on.iter())
+            .flat_map(|plugin| commands(&host, plugin))
+            .collect();
+        let had = !self.plugin_panels.is_empty() || !self.plugin_commands.is_empty();
+        if had || !panels.is_empty() || !commands.is_empty() {
+            self.add_plugin_actions(panels, commands, cx);
+        }
+        cx.notify();
+    }
+
+    /// Lets go of the plugin `id`, which ends. Its panels and commands go when they are set again.
+    /// Gives whether it had languages.
+    fn unload_plugin(&mut self, id: &PluginId) -> bool {
+        self.plugin_sessions.remove(id);
+        for slot in &mut self.plugin_panels {
+            if slot.source.plugin.id() == id {
+                slot.view = None;
+            }
+        }
+        let Some(loaded) = self.plugins.loaded.remove(id) else {
+            return false;
+        };
+        for language in &loaded.languages {
+            language.remove();
+        }
+        !loaded.languages.is_empty()
+    }
+
+    pub(crate) fn set_plugin_enabled(
+        &mut self,
+        id: &PluginId,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.change(window, cx, |settings| settings.plugins.set_enabled(id, on));
+        self.apply_plugins(cx);
+    }
+
+    /// Removes the plugin `id`, with its settings, its secrets and what it kept.
+    pub(super) fn remove_plugin(
+        &mut self,
+        id: &PluginId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dir) = config_dir().map(|dir| dir.join(PLUGINS_DIR)) else {
+            return;
+        };
+        for option in self.plugins.secret_ids(id) {
+            let delete = cx.delete_credentials(&secret_address(id, &option));
+            // Without a keyring there was nothing to delete.
+            cx.spawn(async move |_, _| drop(delete.await)).detach();
+        }
+        self.plugins.secrets.remove(id);
+        self.plugins.read.retain(|plugin| plugin.id != *id);
+        self.change(window, cx, |settings| settings.plugins.remove(id));
+        // Before its files: Windows does not delete one in use.
+        self.apply_plugins(cx);
+        let id = id.clone();
+        let removed = cx.background_spawn(async move {
+            ted_plugins::remove(&dir, &id)
+                .inspect_err(|error| log::warn!("cannot remove the plugin {id}: {error}"))
+                .is_ok()
+        });
+        cx.spawn(async move |this, cx| {
+            if !removed.await {
+                // Shows it again: it is still there.
+                let _ = this.update(cx, |view, cx| view.load_plugins(cx));
+            }
+        })
+        .detach();
+    }
+
+    /// The value of each setting of the plugin `id`, with the secrets known.
+    fn plugin_values(&self, id: &PluginId) -> BTreeMap<String, String> {
+        let mut values = (self.settings.plugins).values(id, self.plugins.options(id));
+        if let Some(secrets) = self.plugins.secrets(id) {
+            values.extend(secrets.values.clone());
+        }
+        values
+    }
+
+    /// Changes a setting of a plugin that is not a secret, and tells it.
+    pub(super) fn set_plugin_option(
+        &mut self,
+        id: &PluginId,
+        option: &OptionManifest,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self.settings.plugins.clone();
+        self.change(window, cx, |settings| {
+            settings.plugins.set(id, option, value)
+        });
+        if self.settings.plugins != before {
+            self.tell_plugin_settings(id, cx);
+        }
+    }
+
+    fn tell_plugin_settings(&mut self, id: &PluginId, cx: &mut Context<Self>) {
+        let values = self.plugin_values(id);
+        if let Some(session) = self.plugin_sessions.get(id) {
+            session.update(cx, |session, cx| session.set_settings(values, cx));
+        } else if let Some(loaded) = self.plugins.loaded.get(id) {
+            // Only its languages may be in use: it starts again with the next text.
+            loaded.client.set_settings(values);
+            loaded.client.restart();
+        }
+        cx.notify();
+    }
+
+    /// Asks the keyring for the secrets of the plugin `id`, once. Gives whether the plugin has to
+    /// wait for them. The system may ask the user to open the keyring, so this is for when they are
+    /// needed.
+    pub(super) fn read_secrets(&mut self, id: &PluginId, cx: &mut Context<Self>) -> bool {
+        let options = self.plugins.secret_ids(id);
+        if options.is_empty() {
+            return false;
+        }
+        if let Some(secrets) = self.plugins.secrets.get(id) {
+            return secrets.is_none();
+        }
+        self.plugins.secrets.insert(id.clone(), None);
+        let id = id.clone();
+        cx.spawn(async move |this, cx| {
+            let mut secrets = Secrets {
+                values: BTreeMap::new(),
+                keyring: true,
+            };
+            for option in options {
+                let read = cx.update(|cx| cx.read_credentials(&secret_address(&id, &option)));
+                match read.await {
+                    Ok(Some((_, value))) => {
+                        if let Ok(value) = String::from_utf8(value) {
+                            secrets.values.insert(option, value);
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        log::warn!("there is no keyring for the plugin {id}: {error}");
+                        secrets.keyring = false;
+                        break;
+                    }
                 }
-                if !panels.is_empty() || !commands.is_empty() {
-                    view.add_plugin_actions(panels, commands, cx);
+            }
+            let _ = this.update(cx, |view, cx| {
+                // It may have been removed meanwhile.
+                if let Some(slot @ None) = view.plugins.secrets.get_mut(&id) {
+                    *slot = Some(secrets);
+                    view.tell_plugin_settings(&id, cx);
                 }
             });
         })
         .detach();
+        true
+    }
+
+    /// Keeps `value` as the secret `option` of the plugin `id`, in the keyring if there is one,
+    /// and tells the plugin. An empty one forgets it.
+    pub(super) fn set_plugin_secret(
+        &mut self,
+        id: &PluginId,
+        option: &str,
+        value: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Some(secrets)) = self.plugins.secrets.get_mut(id) else {
+            return;
+        };
+        let address = secret_address(id, option);
+        let write = match value.is_empty() {
+            true => {
+                secrets.values.remove(option);
+                cx.delete_credentials(&address)
+            }
+            false => {
+                let write = cx.write_credentials(&address, option, value.as_bytes());
+                secrets.values.insert(option.to_string(), value);
+                write
+            }
+        };
+        if secrets.keyring {
+            let id = id.clone();
+            cx.spawn(async move |this, cx| {
+                let Err(error) = write.await else {
+                    return;
+                };
+                log::warn!("the keyring does not keep a secret of the plugin {id}: {error}");
+                let _ = this.update(cx, |view, cx| {
+                    if let Some(Some(secrets)) = view.plugins.secrets.get_mut(&id) {
+                        secrets.keyring = false;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        self.tell_plugin_settings(id, cx);
+    }
+
+    /// Starts again a plugin that stopped.
+    pub(super) fn restart_plugin(&mut self, id: &PluginId, cx: &mut Context<Self>) {
+        if let Some(session) = self.plugin_sessions.get(id) {
+            session.update(cx, |session, cx| session.refresh(cx));
+        }
+        // It said that the plugin had stopped.
+        self.hide_notice(cx);
     }
 
     /// Puts `panels` in the status bar, `commands` in the menu of the editor and both in the keymap
@@ -116,9 +416,26 @@ impl AppView {
             .filter(|command| command.manifest.menu)
             .map(|command| (command.manifest.title.clone().into(), command.key().into()));
         cx.set_global(PluginMenu(menu.collect()));
-        let slot = |source| PanelSlot { source, view: None };
+        // The ones of the plugins that stay keep their view.
+        let mut before = std::mem::take(&mut self.plugin_panels);
+        let shown = match self.side_panel {
+            SidePanel::Plugin(index) => before.get(index).map(|slot| slot.source.key()),
+            _ => None,
+        };
+        let slot = |source: PluginPanel| {
+            let key = source.key();
+            let view = (before.iter_mut())
+                .find(|slot| slot.source.key() == key)
+                .and_then(|slot| slot.view.take());
+            PanelSlot { source, view }
+        };
         self.plugin_panels = panels.into_iter().map(slot).collect();
         self.plugin_commands = commands;
+        if let Some(shown) = shown {
+            let index = (self.plugin_panels.iter()).position(|slot| slot.source.key() == shown);
+            self.side_panel = index.map_or(SidePanel::Files, SidePanel::Plugin);
+        }
+        self.update_plugin_panels(cx);
         self.apply_keymap_change(cx);
     }
 

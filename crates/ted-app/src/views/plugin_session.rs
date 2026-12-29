@@ -93,6 +93,10 @@ pub(crate) struct PluginSession {
     answered_events: u64,
     /// Why the last message has no answer.
     problem: Option<PluginError>,
+    /// The keyring has not said the secrets of the plugin yet: nothing is sent.
+    waits_secrets: bool,
+    /// What the plugin keeps for the folder, read with its files.
+    data: ted_plugins::Values,
     /// What the plugin knows of the folder, and where it came from.
     folder: Option<(NamedFiles, Arc<Folder>)>,
     /// What came from its servers is old, until the plugin is told.
@@ -125,6 +129,7 @@ impl PluginSession {
         root: Option<PathBuf>,
         excludes: Vec<String>,
         active: bool,
+        waits_secrets: bool,
     ) -> Self {
         Self {
             plugin,
@@ -137,6 +142,8 @@ impl PluginSession {
             sent_events: 0,
             answered_events: 0,
             problem: None,
+            waits_secrets,
+            data: ted_plugins::Values::new(),
             folder: None,
             old: true,
             loading: None,
@@ -285,6 +292,31 @@ impl PluginSession {
             });
         })
         .detach();
+    }
+
+    /// The settings are these now. The first time they come with the secrets of the keyring, and
+    /// the plugin starts with them.
+    pub fn set_settings(&mut self, values: BTreeMap<String, String>, cx: &mut Context<Self>) {
+        self.plugin.set_settings(values.clone());
+        let is_first = std::mem::take(&mut self.waits_secrets);
+        if self.problem.is_some() {
+            return self.refresh(cx);
+        }
+        if is_first || self.folder.is_none() {
+            // It may have started for a file of its languages. The next message starts it.
+            self.plugin.restart();
+            return self.work(cx);
+        }
+        // Only the last ones matter.
+        self.queue
+            .retain(|message| !matches!(message, Message::Settings { .. }));
+        self.requests.restart();
+        self.tell(Message::Settings { values }, cx);
+    }
+
+    /// Whether the plugin stopped.
+    pub fn has_stopped(&self) -> bool {
+        matches!(self.problem, Some(PluginError::Stopped(_)))
     }
 
     fn run_command(
@@ -441,6 +473,7 @@ impl PluginSession {
     fn load(&mut self, known: Option<NamedFiles>, cx: &mut Context<Self>) {
         let permissions = self.plugin.permissions.clone();
         let (root, excludes) = (self.root.clone(), self.excludes.clone());
+        let plugin = self.plugin.clone();
         let wait = known.is_some();
         let language = rust_i18n::locale().to_string();
         self.loading = Some(cx.spawn(async move |this, cx| {
@@ -448,13 +481,14 @@ impl PluginSession {
                 cx.background_executor().timer(CHANGES_PAUSE).await;
             }
             let load = cx.background_spawn(async move {
+                let data = plugin.folder_data(root.as_deref());
                 // Without a folder there are no files to look for.
                 let names = match root {
                     Some(_) => permissions.read.as_slice(),
                     None => &[],
                 };
-                let root = root.unwrap_or_default();
-                let files = known.unwrap_or_else(|| NamedFiles::find(&root, &excludes, names));
+                let dir = root.clone().unwrap_or_default();
+                let files = known.unwrap_or_else(|| NamedFiles::find(&dir, &excludes, names));
                 let programs = match permissions.run.is_empty() {
                     true => Vec::new(),
                     false => {
@@ -466,21 +500,19 @@ impl PluginSession {
                     }
                 };
                 let folder = Folder {
-                    name: match root.as_os_str().is_empty() {
-                        true => String::new(),
-                        false => display_name(&root),
-                    },
+                    name: root.as_deref().map_or_else(String::new, display_name),
                     language,
                     programs,
                     files: files.read(),
                 };
-                (files, folder)
+                (files, folder, data)
             });
-            let (files, folder) = load.await;
+            let (files, folder, data) = load.await;
             let _ = this.update(cx, |session, cx| {
                 if !session.shown.is_empty() {
                     session.watch(&files, cx);
                 }
+                session.data = data;
                 session.loaded(files, folder, cx);
             });
         }));
@@ -493,7 +525,12 @@ impl PluginSession {
             self.folder = Some((files, folder.clone()));
             self.requests.restart();
             let refresh = std::mem::take(&mut self.old);
-            self.queue.push_back(Message::Folder { folder, refresh });
+            let data = std::mem::take(&mut self.data);
+            self.queue.push_back(Message::Folder {
+                folder,
+                data,
+                refresh,
+            });
         }
         self.queue.extend(self.commands.drain(..));
         self.work(cx);
@@ -538,7 +575,7 @@ impl PluginSession {
 
     /// Sends the messages there are, one after another.
     fn work(&mut self, cx: &mut Context<Self>) {
-        if std::mem::replace(&mut self.busy, true) {
+        if self.waits_secrets || std::mem::replace(&mut self.busy, true) {
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -547,10 +584,13 @@ impl PluginSession {
                     let message = session.next_message();
                     session.busy = message.is_some();
                     let shown = session.shown.clone();
-                    message.map(|message| (message, shown, session.plugin.clone(), session.start))
+                    let root = session.root.clone();
+                    message.map(|message| {
+                        (message, shown, root, session.plugin.clone(), session.start)
+                    })
                 });
                 // Also ends with the folder.
-                let Ok(Some((message, shown, plugin, start))) = next else {
+                let Ok(Some((message, shown, root, plugin, start))) = next else {
                     return;
                 };
                 let rows = match &message {
@@ -559,7 +599,10 @@ impl PluginSession {
                     }
                     _ => None,
                 };
-                let answer = cx.background_spawn(async move { plugin.tell(&message, &shown) });
+                let answer =
+                    cx.background_spawn(
+                        async move { plugin.tell(&message, &shown, root.as_deref()) },
+                    );
                 let answer = answer.await;
                 let _ = this.update(cx, |session, cx| {
                     if session.start == start {
@@ -586,6 +629,9 @@ impl PluginSession {
                 edits,
                 notice,
                 show,
+                // Written already.
+                store: _,
+                store_folder: _,
             }) => {
                 self.problem = None;
                 if !edits.is_empty() {

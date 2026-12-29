@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::*;
@@ -371,44 +372,16 @@ impl PluginPanelView {
                 id, label, options, ..
             } => {
                 let value = value(id).to_string();
-                let text = (options.iter().find(|(option, _)| *option == value))
-                    .map(|(_, text)| text.clone())
-                    .unwrap_or_default();
-                let (view, id, options) = (cx.weak_entity(), id.clone(), options.clone());
-                let row = h_flex()
-                    .w_full()
-                    .items_center()
-                    .gap(px(6.0))
-                    .text_size(px(TEXT_SIZE))
-                    .child(div().flex_1().min_w_0().truncate().child(text))
-                    .child(
-                        Icon::new(IconName::ChevronDown)
-                            .flex_none()
-                            .size(px(12.0))
-                            .text_color(palette.fg_subtle),
-                    );
-                let list = select_trigger(element(&id), palette, cx)
+                let (view, id) = (cx.weak_entity(), id.clone());
+                let trigger = select_trigger(element(&id), palette, cx)
                     .h(px(HEIGHT))
                     .w_full()
                     .px(px(9.0))
-                    .child(row)
-                    .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
-                        let mut menu = rich_menu_width(menu, 220.0).scrollable(true);
-                        for (option, text) in &options {
-                            let (view, id, option) = (view.clone(), id.clone(), option.clone());
-                            menu = menu.item(menu_choice_item(
-                                text.clone(),
-                                None,
-                                option == value,
-                                move |_, cx| {
-                                    let _ = view.update(cx, |view, cx| {
-                                        view.change(&id, option.clone(), cx)
-                                    });
-                                },
-                            ));
-                        }
-                        menu
-                    });
+                    .text_size(px(TEXT_SIZE));
+                let on_change = move |option, _: &mut Window, cx: &mut App| {
+                    let _ = view.update(cx, |view: &mut Self, cx| view.change(&id, option, cx));
+                };
+                let list = choice_list(trigger, value, options.clone(), on_change, palette);
                 labelled(label, palette).child(list).into_any_element()
             }
             Control::Check { id, label, .. } => {
@@ -476,5 +449,44 @@ fn labelled(label: &str, palette: &Palette) -> Div {
                     .text_color(palette.fg_muted)
                     .child(label.to_string()),
             )
+        })
+}
+
+/// A list that opens under `trigger` to choose one of `options`, a value and its text each.
+pub(super) fn choice_list(
+    trigger: Button,
+    value: String,
+    options: Vec<(String, String)>,
+    on_change: impl Fn(String, &mut Window, &mut App) + Clone + 'static,
+    palette: &Palette,
+) -> impl IntoElement {
+    let text = (options.iter().find(|(option, _)| *option == value))
+        .map(|(_, text)| text.clone())
+        .unwrap_or_default();
+    let row = h_flex()
+        .w_full()
+        .items_center()
+        .gap(px(6.0))
+        .child(div().flex_1().min_w_0().truncate().child(text))
+        .child(
+            Icon::new(IconName::ChevronDown)
+                .flex_none()
+                .size(px(12.0))
+                .text_color(palette.fg_subtle),
+        );
+    trigger
+        .child(row)
+        .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
+            let mut menu = rich_menu_width(menu, 220.0).scrollable(true);
+            for (option, text) in &options {
+                let (on_change, chosen) = (on_change.clone(), option.clone());
+                menu = menu.item(menu_choice_item(
+                    text.clone(),
+                    None,
+                    *option == value,
+                    move |window, cx| on_change(chosen.clone(), window, cx),
+                ));
+            }
+            menu
         })
 }

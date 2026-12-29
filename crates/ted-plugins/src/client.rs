@@ -4,11 +4,13 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::data::{Changes, Values};
 use crate::host::LazyPlugin;
 use crate::panels::clean;
 use crate::{
@@ -41,7 +43,14 @@ pub struct Folder {
 pub enum Message {
     /// The first one, and when something of the folder changes. With `refresh`, what the plugin
     /// got from its servers is old.
-    Folder { folder: Arc<Folder>, refresh: bool },
+    Folder {
+        folder: Arc<Folder>,
+        /// What the plugin keeps for the folder.
+        data: Values,
+        refresh: bool,
+    },
+    /// The user changed the settings. These are all of them.
+    Settings { values: BTreeMap<String, String> },
     /// Another panel shows.
     Show,
     /// The user clicked on something of `panel` that is for the plugin, or changed a control.
@@ -124,6 +133,9 @@ pub struct Answer {
     pub notice: Option<Notice>,
     /// The id of a panel of the plugin to show.
     pub show: Option<String>,
+    /// What it wants to keep, for itself and for the folder.
+    pub store: Changes,
+    pub store_folder: Changes,
 }
 
 /// Why there is no answer.
@@ -156,7 +168,12 @@ enum Fields<'a> {
         programs: &'a [String],
         /// The path and the length of each one, in bytes.
         files: Vec<(&'a str, usize)>,
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        data: &'a Values,
         refresh: bool,
+    },
+    Settings {
+        values: &'a BTreeMap<String, String>,
     },
     Show {},
     Event {
@@ -200,6 +217,12 @@ struct FileLine<'a> {
 }
 
 impl PluginClient {
+    /// The one of `installed`, which does not start until it is told something.
+    pub fn of(host: &Host, installed: &Installed) -> Option<Self> {
+        let manifest = installed.manifest.as_ref().ok()?;
+        Some(Self::new(host, installed, manifest))
+    }
+
     pub(crate) fn new(host: &Host, installed: &Installed, manifest: &Manifest) -> Self {
         Self {
             plugin: host.plugin(installed),
@@ -212,12 +235,41 @@ impl PluginClient {
         &self.plugin.id
     }
 
-    /// Sends `message` and checks the answer. `shown` are the ids of the panels ted shows now.
+    /// Sends `message` and checks the answer. `shown` are the ids of the panels ted shows now, and
+    /// `root` the open folder: what the plugin keeps is written here, before the next message.
     /// Blocking.
-    pub fn tell(&self, message: &Message, shown: &[String]) -> Result<Answer, PluginError> {
+    pub fn tell(
+        &self,
+        message: &Message,
+        shown: &[String],
+        root: Option<&Path>,
+    ) -> Result<Answer, PluginError> {
         let answer = self.plugin.call_blocking(write(message, shown)?)?;
-        self.read(&answer)
-            .inspect_err(|problem| log::warn!("plugin {}: {problem}", self.plugin.id))
+        let mut answer = self
+            .read(&answer)
+            .inspect_err(|problem| log::warn!("plugin {}: {problem}", self.plugin.id))?;
+        let kept = |folder, changes| {
+            if let Err(error) = self.plugin.store.write(folder, changes) {
+                log::warn!("plugin {} cannot keep its data: {error}", self.plugin.id);
+            }
+        };
+        kept(None, std::mem::take(&mut answer.store));
+        let folder = std::mem::take(&mut answer.store_folder);
+        if root.is_some() {
+            kept(root, folder);
+        }
+        Ok(answer)
+    }
+
+    /// What the plugin keeps for the folder `root`. Blocking.
+    pub fn folder_data(&self, root: Option<&Path>) -> Values {
+        root.map_or_else(Values::new, |root| self.plugin.store.read(Some(root)))
+    }
+
+    /// The values of its settings from its next start. One that runs has to be told with
+    /// [`Message::Settings`], or start again.
+    pub fn set_settings(&self, values: BTreeMap<String, String>) {
+        self.plugin.set_settings(values);
     }
 
     /// Makes a request. The response comes through the channel, once, and it is for
@@ -271,7 +323,11 @@ impl PluginClient {
 
 fn write(message: &Message, panels: &[String]) -> Result<Vec<u8>, PluginError> {
     let (kind, fields) = match message {
-        Message::Folder { folder, refresh } => (
+        Message::Folder {
+            folder,
+            data,
+            refresh,
+        } => (
             "folder",
             Fields::Folder {
                 name: &folder.name,
@@ -280,9 +336,11 @@ fn write(message: &Message, panels: &[String]) -> Result<Vec<u8>, PluginError> {
                 files: (folder.files.iter())
                     .map(|(path, text)| (path.as_str(), text.len()))
                     .collect(),
+                data,
                 refresh: *refresh,
             },
         ),
+        Message::Settings { values } => ("settings", Fields::Settings { values }),
         Message::Show => ("show", Fields::Show {}),
         Message::Event {
             panel,
@@ -363,8 +421,6 @@ fn write(message: &Message, panels: &[String]) -> Result<Vec<u8>, PluginError> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use std::path::{Path, PathBuf};
-
     use pretty_assertions::assert_eq;
 
     use super::*;
@@ -385,11 +441,12 @@ mod tests {
         assert_eq!(
             text(&Message::Folder {
                 folder: Arc::new(folder),
+                data: Values::from([("a".into(), "1".into())]),
                 refresh: true
             }),
             concat!(
                 r#"{"type":"folder","panels":["orders"],"name":"shop","language":"es","#,
-                r#""programs":["npm"],"files":[["a/x",3],["b",2]],"refresh":true}"#,
+                r#""programs":["npm"],"files":[["a/x",3],["b",2]],"data":{"a":"1"},"refresh":true}"#,
                 "\nñ\n{}"
             )
         );
@@ -466,7 +523,7 @@ mod tests {
     fn the_answers() {
         let installed = Installed {
             id: PluginId::new("orders").unwrap(),
-            dir: PathBuf::from("/nowhere"),
+            dir: "/nowhere".into(),
             manifest: Err(ManifestError::Api(0)),
         };
         let mut client = PluginClient {

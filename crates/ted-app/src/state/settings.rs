@@ -20,6 +20,7 @@ use super::features::Features;
 use super::keymap::Keymap;
 use super::languages::Languages;
 use super::locale::LanguageChoice;
+use super::plugin_settings::PluginSettings;
 use ted_markdown::MarkdownView;
 
 pub use telaio_app::logging::LogLevel;
@@ -44,14 +45,15 @@ pub enum SettingsCategory {
     /// What each language changes of Editor (#84).
     Languages,
     Files,
-    Features,
+    /// The features of ted and the external plugins.
+    Plugins,
     Git,
     About,
 }
 
 impl SettingsCategory {
     /// In the order of the left column, the same rule as Postino's (#208): how it looks
-    /// (Appearance, Editor), its keys (Keyboard), what is ted's own (Files, Languages), Git, Features and About.
+    /// (Appearance, Editor), its keys (Keyboard), what is ted's own (Files, Languages), Git, Plugins and About.
     pub const ALL: [SettingsCategory; 8] = [
         SettingsCategory::Appearance,
         SettingsCategory::Editor,
@@ -59,7 +61,7 @@ impl SettingsCategory {
         SettingsCategory::Files,
         SettingsCategory::Languages,
         SettingsCategory::Git,
-        SettingsCategory::Features,
+        SettingsCategory::Plugins,
         SettingsCategory::About,
     ];
 
@@ -71,7 +73,7 @@ impl SettingsCategory {
             SettingsCategory::Keyboard => t!("settings.category.keyboard"),
             SettingsCategory::Languages => t!("settings.category.languages"),
             SettingsCategory::Files => t!("settings.category.files"),
-            SettingsCategory::Features => t!("settings.category.features"),
+            SettingsCategory::Plugins => t!("settings.category.plugins"),
             SettingsCategory::Git => t!("settings.category.git"),
             SettingsCategory::About => t!("settings.category.about"),
         }
@@ -502,6 +504,9 @@ pub struct Settings {
     pub keymap: Keymap,
     /// What each language changes of Editor (#84), as `[languages.*]` tables.
     pub languages: Languages,
+    /// The external plugins (#246), as `[plugins.*]` tables.
+    #[serde(skip_serializing_if = "PluginSettings::is_empty")]
+    pub plugins: PluginSettings,
     /// The features that can be turned off (#170): last, as `[features.*]` tables.
     pub features: Features,
 }
@@ -571,6 +576,7 @@ impl Default for Settings {
             check_updates: true,
             keymap: Keymap::default(),
             languages: Languages::default(),
+            plugins: PluginSettings::default(),
             features: Features::default(),
             git_commit_action: GitCommitAction::default(),
             git_pull: GitPull::default(),
@@ -800,6 +806,7 @@ fn parse_settings(content: &str) -> Settings {
     }
     settings.keymap = Keymap::parse(&table);
     settings.languages = Languages::parse(&table);
+    settings.plugins = PluginSettings::parse(&table);
     settings.features = Features::parse(&table);
     settings
 }

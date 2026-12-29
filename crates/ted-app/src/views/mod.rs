@@ -26,6 +26,7 @@ mod plugin_panel;
 mod plugin_rows;
 mod plugin_session;
 mod plugins;
+mod plugins_page;
 mod root;
 pub(crate) mod scrollbars;
 mod search;

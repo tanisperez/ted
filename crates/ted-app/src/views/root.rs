@@ -262,6 +262,7 @@ pub struct AppView {
     /// The tabs of the open folder, by branch (#214).
     pub(crate) session: super::session::Session,
     /// The panels of the installed plugins (#226).
+    pub(crate) plugins: super::plugins::Plugins,
     pub(crate) plugin_panels: Vec<super::plugin_panel::PanelSlot>,
     pub(crate) plugin_commands: Vec<ted_plugins::PluginCommand>,
     /// What a plugin says in the status bar (#247), and what takes it away.
@@ -406,6 +407,7 @@ impl AppView {
             definitions,
             formatter,
             session: Default::default(),
+            plugins: super::plugins::Plugins::default(),
             plugin_panels: Vec::new(),
             plugin_commands: Vec::new(),
             plugin_notice: None,

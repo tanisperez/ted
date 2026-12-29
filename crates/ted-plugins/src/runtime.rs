@@ -141,7 +141,8 @@ impl Runtime {
 
 struct Call {
     message: Vec<u8>,
-    answer: async_channel::Sender<Result<Vec<u8>, Stopped>>,
+    /// `None` if nobody waits for it.
+    answer: Option<async_channel::Sender<Result<Vec<u8>, Stopped>>>,
 }
 
 /// A plugin at work. Dropping it ends its thread, once it is done with the message it has.
@@ -162,6 +163,14 @@ impl Plugin {
         async move { receiver.recv().await.unwrap_or_else(|_| Err(gone())) }
     }
 
+    /// Queues a message whose answer does not matter. It is not skipped.
+    pub(crate) fn tell(&self, message: Vec<u8>) {
+        let _ = self.calls.send(Call {
+            message,
+            answer: None,
+        });
+    }
+
     /// As [`Plugin::call`], and waits for the answer. Never on the main thread.
     pub fn call_blocking(&self, message: Vec<u8>) -> Result<Vec<u8>, Stopped> {
         let receiver = self.queue(message);
@@ -172,7 +181,10 @@ impl Plugin {
     /// it.
     fn queue(&self, message: Vec<u8>) -> async_channel::Receiver<Result<Vec<u8>, Stopped>> {
         let (answer, receiver) = async_channel::bounded(1);
-        let _ = self.calls.send(Call { message, answer });
+        let _ = self.calls.send(Call {
+            message,
+            answer: Some(answer),
+        });
         receiver
     }
 }
@@ -197,7 +209,7 @@ impl Worker {
             Err(reason) => log::warn!("plugin {} stopped: {reason}", self.id),
         }
         while let Ok(call) = inbox.recv() {
-            if call.answer.is_closed() {
+            if (call.answer.as_ref()).is_some_and(|answer| answer.is_closed()) {
                 continue;
             }
             let answer = match &mut guest {
@@ -209,7 +221,9 @@ impl Worker {
                 // This also frees its memory.
                 guest = Err(reason.clone());
             }
-            let _ = call.answer.try_send(answer);
+            if let Some(waiting) = call.answer {
+                let _ = waiting.try_send(answer);
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
-//! The built-in features that can be turned off (#170): the hooks of each feature and the
-//! Features page of Settings, on telaio-app's `features` (the hooks trait, the registry that
-//! calls them and the cards).
+//! The built-in features that can be turned off (#170): the hooks of each feature, on telaio-app's
+//! `features` (the hooks trait and the registry that calls them). Their cards are in
+//! `plugins_page.rs`.
 //!
 //! A feature is a type implementing [`FeatureHooks`]. Its switch in Settings calls
 //! [`AppView::set_feature`], which saves the setting and then runs `enable` or `disable`: off, a
@@ -19,16 +19,15 @@ use std::path::Path;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use rust_i18n::t;
 
+use super::plugins_page::OptionsOf;
 use super::root::AppView;
 use ted_format::FormatEvent;
 use telaio_app::features::{self, FeatureHooks, FeatureRegistry};
 
 use crate::actions::FormatFile;
 use crate::state::features::{Feature, Features};
-use crate::state::settings::{Settings, SettingsCategory};
-use crate::theme::Palette;
+use crate::state::settings::SettingsCategory;
 
 /// The Markdown preview: the split view, the preview tab and their toolbar.
 struct MarkdownPreviewFeature;
@@ -237,43 +236,10 @@ impl AppView {
                 })
             }
             FormatEvent::OpenSettings => {
-                self.settings_category = SettingsCategory::Features;
+                self.settings_category = SettingsCategory::Plugins;
                 self.open_settings(window, cx);
-                // The card of Format is the last but one, short Vim: the end of the page shows it
-                // whole. The layout clamps the offset.
-                self.settings_scroll
-                    .set_offset(point(px(0.0), px(-100_000.0)));
+                self.open_plugin_options(OptionsOf::Feature(Feature::Format), window, cx);
             }
         }
     }
-}
-
-/// The Features page of Settings: one card per feature, with its own settings under it while it
-/// is on.
-pub(super) fn features_sections(
-    weak: WeakEntity<AppView>,
-    palette: &Palette,
-    settings: &Settings,
-    markdown_rows: Vec<AnyElement>,
-    definition_rows: Vec<AnyElement>,
-    format_rows: Vec<AnyElement>,
-) -> Vec<AnyElement> {
-    let mut markdown_rows = Some(markdown_rows);
-    let mut definition_rows = Some(definition_rows);
-    let mut format_rows = Some(format_rows);
-    let features = &settings.features;
-    features::features_page(
-        &features.switches,
-        t!("features.intro").into_owned(),
-        |feature| match feature {
-            Feature::MarkdownPreview => markdown_rows.take().unwrap_or_default(),
-            Feature::GoToDefinition => definition_rows.take().unwrap_or_default(),
-            Feature::Format => format_rows.take().unwrap_or_default(),
-            _ => Vec::new(),
-        },
-        move |feature, on, window, cx| {
-            let _ = weak.update(cx, |view, cx| view.set_feature(feature, on, window, cx));
-        },
-        palette,
-    )
 }

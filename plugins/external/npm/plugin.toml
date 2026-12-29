@@ -16,3 +16,6 @@ id = "scripts"
 title = "npm"
 icon = "package"
 keys = { default = "Alt+3", mac = "Ctrl+3" }
+
+[translations.es]
+"The scripts of every package.json, in a panel." = "Los scripts de cada package.json, en un panel."

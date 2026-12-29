@@ -51,11 +51,19 @@ http = ["https://example.com"]   # The servers it may ask
 editor = "read"           # Or "write". The open file, when one of its commands is used
 ```
 
+The texts for the user can be in other languages of ted too, by the text. What is not there stays as
+it is. The names are the same in every language:
+
+```toml
+[translations.es]
+"Run the scripts of every package.json." = "Ejecuta los scripts de cada package.json."
+```
+
 A key ted does not know is an error: it could be a permission the user would not be told about.
 `api` and `ted` are checked first, so a plugin for a later ted says which one it needs.
 
 A plugin never runs a program, reads a file nor opens a connection by itself. It says which program a
-row of its panel row of its panel runs, and ted runs it. ted gives it the files, makes its requests and writes in the
+row of its panel runs, and ted runs it. ted gives it the files, makes its requests and writes in the
 open file.
 
 A server is `http://` or `https://`, its name and its port if it is not the usual one, with nothing
@@ -167,6 +175,54 @@ works with the panels hidden, and with a file open and no folder.
 `menu` is for the commands about the open file: they are also in the menu of the editor, and they
 only show with a file open. It needs `permissions.editor`.
 
+## Settings
+
+What the user can choose, each one in a `[[settings]]` table. ted draws them in Settings, Plugins, and
+keeps them in `settings.toml`, under `[plugins.<id>.settings]`:
+
+```toml
+[[settings]]
+id = "page"                 # What the plugin calls it
+type = "number"
+label = "Orders in a page"
+detail = "The server gives 200 at most."   # Under the label. Optional
+default = 50                # Optional
+min = 10
+max = 200
+step = 10
+```
+
+| `type` | `default` | Besides |
+| --- | --- | --- |
+| `text` | A text. Empty without one | |
+| `number` | A whole number. `min` without one | `min`, 0 without one, `max`, a million at most, and `step`, 1 without one |
+| `switch` | `true` or `false`. Off without one | |
+| `choice` | The value of one of them. The first without one | `options`, as in `[["new", "Newest first"], ["old", "Oldest first"]]`: the value and its text |
+| `secret` | It has none | |
+
+A `secret` is a password or a token. It goes to the keyring of the system, never to a file nor to the
+log. Without a keyring ted only remembers it until it closes. It is empty until the user writes it, so
+the plugin has to be ready for that.
+
+The plugin has every value from the start, as a text, and a `settings` message when one changes. For
+example, with `ted-plugin-api`:
+
+1. The panel shows. `ted.setting("team")` is `"north"`, and the plugin asks the server for its orders.
+2. The user changes the team in Settings. ted sends the `settings` message, which is
+   `Plugin::settings_changed`.
+3. The plugin asks for the orders of the other team, and its panel changes.
+
+## Data
+
+A plugin can keep texts by a key, for itself or for the open folder: `ted.store("last", "A-1042")` and
+`ted.store_for_folder(...)`. They are there the next time ted opens.
+
+- They are in the disk of the user, in `plugins/.data/<id>/`, and anybody with the disk can read them.
+  A password goes in a `secret` setting.
+- Each of the two takes 1 MB at most. What does not fit is not stored, nor the rest of its answer, and
+  the log says so.
+- An update keeps them. Removing the plugin takes them away, with its settings and its secrets.
+
 ## Messages
 
 A plugin with panels or commands is told what happens, and what it answers is always the same: the content of
@@ -175,7 +231,9 @@ which one it is, and `panels` has the ids of the panels that show now, none if t
 
 | `type` | When | Fields |
 | --- | --- | --- |
-| `folder` | The first one, when something of the folder changes, and when the user looks again | The ones below |
+| `start` | Before any other, if it has settings or something kept | `settings`, the values by their id, and `data`, what it keeps for itself. Its answer does not count |
+| `settings` | The user changed a setting | `values`, all of them |
+| `folder` | The first one after `start`, when something of the folder changes, and when the user looks again | The ones below |
 | `show` | A panel shows that was hidden | |
 | `event` | The user clicked on something with an `event` action, pressed a button or changed a control | `panel`, `id`, `value` and `values`, what every control of the panel has |
 | `command` | The user used a command | `id`, `value` and `file`. See "The open file" |
@@ -195,6 +253,7 @@ The texts of the files follow the line of `folder`, one after another, with noth
 | `language` | The language of ted, `en` or `es`. The plugin writes its texts in it |
 | `programs` | The programs of `permissions.run` that are installed |
 | `files` | The files with a name of `permissions.read`: the path from the folder, with `/`, and the bytes of its text. Without `node_modules` nor what the explorer hides. 500 at most, of 1 MB each and 16 MB together |
+| `data` | What the plugin keeps for this folder, if there is something |
 | `refresh` | Whether what came from a server is old: the folder has just opened, or the user pressed the button to look again |
 
 The answer, in JSON:
@@ -239,6 +298,7 @@ The answer of any message can also have:
 | `notice` | A line for the status bar: `text` and `kind`, which is `info`, `success` or `error`. There is one at a time. It goes after 5 seconds, or with a click. An error stays until the click or the next one |
 | `show` | The id of a panel of the plugin to show, with its first field ready to write |
 | `edits` | Changes of the open file. See below |
+| `store`, `store_folder` | What to keep, by its key, for the plugin and for the folder. `null` forgets one |
 
 A panel with `"every": 30` gets a `tick` every 30 seconds, 5 at least, to ask its server again. Only
 while it shows and the user is in the window of ted: when they come back late, it gets one at once.
@@ -467,3 +527,6 @@ as its answer, until the plugin is started again.
 One folder per plugin, named by its id. Installing compiles the module, unpacks to a temporary
 folder beside it and renames it, so a failure leaves the previous version as it was. The compiled
 modules are kept in a cache: after an update of ted they are compiled again on first use.
+
+Settings, Plugins has them all. One that is off adds nothing to ted, not even its languages, and its
+settings and its data stay for when it is on again.

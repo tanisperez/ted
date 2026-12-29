@@ -1,7 +1,8 @@
 //! The Settings modal: opened from the title bar gear and `Ctrl ,` / `Cmd ,`, closed with the
 //! cross, Escape or a click outside, as Postino's (`views/settings.rs`), with its categories in
 //! the same order (#208): Appearance (language, theme, mode, interface font, window), Editor (font,
-//! display, cursor, occurrences, indentation), Keyboard (`views/keymap.rs`), Files, Languages, Git, Features and About.
+//! display, cursor, occurrences, indentation), Keyboard (`views/keymap.rs`), Files, Languages, Git,
+//! Plugins (`views/plugins_page.rs`) and About.
 //!
 //! Every control writes `AppView::settings` and calls [`AppView::apply_settings`], which applies
 //! the change at once and saves `settings.toml`: there is no Save button.
@@ -36,8 +37,8 @@ use crate::theme::{self, Palette, PaletteExt};
 use telaio_editor::state::editor::set_indentation;
 
 use super::document_icons;
-use super::features::features_sections;
 use super::logo::logo;
+use super::plugins_page::plugins_sections;
 use super::root::AppView;
 use super::settings_fonts::{FontSelects, font_preview, line_height};
 use crate::state::features::Feature;
@@ -62,6 +63,7 @@ impl AppView {
             return;
         }
         self.settings_scroll.set_offset(Point::default());
+        self.plugins.options = None;
         let excludes = self.settings.explorer_exclude.join(", ");
         let input = cx.new(|cx| InputState::new(window, cx).default_value(excludes));
         // Applied when the field is left or Enter is pressed, not on every keystroke: a pattern
@@ -184,7 +186,8 @@ impl AppView {
     ) {
         self.settings.language = choice;
         apply_language(choice);
-        self.reload_plugin_panels(cx);
+        self.drop_plugin_panels();
+        self.apply_plugins(cx);
         // The one placeholder kept in an input's state: set it again in the new language.
         let commit_input = self.git.read(cx).commit_input.clone();
         commit_input.update(cx, |input, cx| {
@@ -232,10 +235,13 @@ impl AppView {
         self.settings = Settings {
             log_level: kept.0,
             highlight_max_size_mb: kept.1,
+            // What is on and its options are chosen one by one, as the features.
+            plugins: self.settings.plugins.clone(),
             ..defaults
         };
         apply_language(self.settings.language);
-        self.reload_plugin_panels(cx);
+        self.drop_plugin_panels();
+        self.apply_plugins(cx);
         if let Some(fonts) = &self.font_selects {
             fonts.refresh(&self.settings, true, window, cx);
         }
@@ -255,6 +261,7 @@ impl AppView {
 
     fn set_category(&mut self, category: SettingsCategory, cx: &mut Context<Self>) {
         self.settings_category = category;
+        self.plugins.options = None;
         self.reset_keymap_page(cx);
         self.settings_scroll.set_offset(Point::default());
         cx.notify();
@@ -334,7 +341,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
     let category = if shown.contains(&category) {
         category
     } else {
-        SettingsCategory::Features
+        SettingsCategory::Plugins
     };
     let categories = shown.iter().map(|category| {
         let icon = match category {
@@ -343,7 +350,7 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             SettingsCategory::Keyboard => IconName::Keyboard,
             SettingsCategory::Languages => IconName::Languages,
             SettingsCategory::Files => IconName::Files,
-            SettingsCategory::Features => IconName::Blocks,
+            SettingsCategory::Plugins => IconName::Puzzle,
             SettingsCategory::Git => IconName::GitBranch,
             SettingsCategory::About => IconName::Info,
         };
@@ -386,33 +393,16 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
         SettingsCategory::Languages => {
             super::languages::languages_sections(weak.clone(), &palette, &settings)
         }
-        SettingsCategory::Features => {
-            let format = ted_format::settings_rows(&view.formatter, &palette, cx);
-            let (on_view, on_sync) = (weak.clone(), weak.clone());
-            let markdown = ted_markdown::settings_rows(
-                settings.markdown_view,
-                settings.markdown_sync_scroll,
-                &palette,
-                move |view, window, cx| {
-                    let _ = on_view.update(cx, |app, cx| {
-                        app.change(window, cx, |settings| settings.markdown_view = view)
-                    });
-                },
-                move |on, window, cx| {
-                    let _ = on_sync.update(cx, |app, cx| {
-                        app.change(window, cx, |settings| settings.markdown_sync_scroll = on)
-                    });
-                },
-            );
-            let definition = ted_definition::settings_rows(&view.definitions, &palette, cx);
-            features_sections(
-                weak.clone(),
-                &palette,
-                &settings,
-                markdown,
-                definition,
-                format,
-            )
+        SettingsCategory::Plugins => {
+            let rows = |feature| match feature {
+                Feature::MarkdownPreview => markdown_rows(&weak, &settings, &palette),
+                Feature::GoToDefinition => {
+                    ted_definition::settings_rows(&view.definitions, &palette, cx)
+                }
+                Feature::Format => ted_format::settings_rows(&view.formatter, &palette, cx),
+                _ => Vec::new(),
+            };
+            plugins_sections(weak.clone(), &palette, view, rows, cx)
         }
         SettingsCategory::Files => {
             let mut sections = vec![
@@ -470,7 +460,10 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
     } else {
         layout
             .footer(
-                t!("settings.footer.applied"),
+                match category {
+                    SettingsCategory::Plugins => t!("plugins.page.footer"),
+                    _ => t!("settings.footer.applied"),
+                },
                 GhostButton::new("settings-reset", t!("settings.footer.reset")).on_click(
                     move |_, window, cx| {
                         let _ = weak.update(cx, |view, cx| view.reset_settings(window, cx));
@@ -479,6 +472,30 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
             )
             .into_any_element()
     }
+}
+
+/// The options of the Markdown preview.
+fn markdown_rows(
+    weak: &WeakEntity<AppView>,
+    settings: &Settings,
+    palette: &Palette,
+) -> Vec<AnyElement> {
+    let (on_view, on_sync) = (weak.clone(), weak.clone());
+    ted_markdown::settings_rows(
+        settings.markdown_view,
+        settings.markdown_sync_scroll,
+        palette,
+        move |view, window, cx| {
+            let _ = on_view.update(cx, |app, cx| {
+                app.change(window, cx, |settings| settings.markdown_view = view)
+            });
+        },
+        move |on, window, cx| {
+            let _ = on_sync.update(cx, |app, cx| {
+                app.change(window, cx, |settings| settings.markdown_sync_scroll = on)
+            });
+        },
+    )
 }
 
 /// The Updates section of About (#99): the automatic check and a check now, only in a copy that
@@ -1371,11 +1388,12 @@ fn format_size(value: f32) -> String {
 
 /// A switch in its halo.
 pub(crate) fn switch(
-    id: &'static str,
+    id: impl Into<SharedString>,
     checked: bool,
     palette: &Palette,
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let id = id.into();
     switch_halo(
         SharedString::from(format!("{id}-halo")),
         Switch::new(id)

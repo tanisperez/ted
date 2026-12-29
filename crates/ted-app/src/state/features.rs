@@ -20,7 +20,6 @@
 use gpui_kit::assets::IconName;
 use rust_i18n::t;
 
-use super::keymap;
 use serde::ser::{Serialize, SerializeMap, Serializer};
 use ted_definition::DefinitionSettings;
 use ted_format::FormatSettings;
@@ -45,9 +44,9 @@ pub enum Feature {
 impl Feature {
     /// In the order Settings lists them.
     pub const ALL: [Feature; 6] = [
+        Feature::Git,
         Feature::MarkdownPreview,
         Feature::Minimap,
-        Feature::Git,
         Feature::GoToDefinition,
         Feature::Format,
         Feature::Vim,
@@ -79,30 +78,7 @@ impl telaio_app::features::Feature for Feature {
     }
 
     fn description(self) -> String {
-        let key = format!("features.{}.description", self.key());
-        match self {
-            Feature::GoToDefinition => t!(
-                key,
-                definition = keymap::mention("go_to_definition"),
-                usages = keymap::mention("find_usages"),
-                symbols = keymap::mention("folder_symbols"),
-                back = keymap::mention("navigate_back"),
-                forward = keymap::mention("navigate_forward")
-            ),
-            Feature::Format => t!(key, format = keymap::mention("format_file")),
-            _ => t!(key),
-        }
-        .into_owned()
-    }
-
-    /// What having it on costs, for the pill of its card, when it is worth saying.
-    fn cost(self) -> Option<String> {
-        match self {
-            Feature::Git => Some(t!("features.git.cost").into_owned()),
-            Feature::GoToDefinition => Some(t!("features.go_to_definition.cost").into_owned()),
-            Feature::Format => Some(t!("features.format.cost").into_owned()),
-            _ => None,
-        }
+        t!(format!("features.{}.description", self.key())).into_owned()
     }
 
     fn icon(self) -> IconName {

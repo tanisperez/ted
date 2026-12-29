@@ -79,11 +79,14 @@ pub(crate) fn manifest_text(bytes: &[u8]) -> Result<String, ManifestError> {
         .map_err(|_| ManifestError::Unreadable("it is not UTF-8".into()))
 }
 
-/// Removes the plugin `id` from the folder `plugins`. Blocking.
+/// Removes the plugin `id` from the folder `plugins`, with what it kept. Blocking.
 pub fn remove(plugins: &Path, id: &PluginId) -> io::Result<()> {
     let trash = temporary(plugins)?;
     // Moved first, so a plugin is never left half removed.
     fs::rename(plugins.join(id.as_str()), trash.path().join(id.as_str()))?;
+    if let Err(error) = crate::data::remove(plugins, id) {
+        log::warn!("cannot remove what the plugin {id} kept: {error}");
+    }
     log::info!("plugin {id} removed");
     trash.close()
 }

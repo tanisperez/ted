@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::{Folder, Notice, OpenFile, Request};
@@ -11,8 +12,13 @@ use crate::{Folder, Notice, OpenFile, Request};
 pub struct Ted {
     folder: Rc<Folder>,
     file: Option<Rc<OpenFile>>,
+    settings: Values,
+    data: Values,
+    folder_data: Values,
     asked: Asked,
 }
+
+type Values = BTreeMap<String, String>;
 
 /// What the plugin asks of ted with a message.
 #[derive(Debug, Default)]
@@ -21,6 +27,8 @@ pub(crate) struct Asked {
     pub edits: Vec<(Range<usize>, String)>,
     pub notice: Option<Notice>,
     pub show: Option<String>,
+    pub store: BTreeMap<String, Option<String>>,
+    pub store_folder: BTreeMap<String, Option<String>>,
 }
 
 impl Ted {
@@ -53,6 +61,66 @@ impl Ted {
     /// What has been requested with this message.
     pub fn requests(&self) -> &[Request] {
         &self.asked.requests
+    }
+
+    /// One with the value of a setting. Also for the tests.
+    pub fn with_setting(mut self, id: impl Into<String>, value: impl Into<String>) -> Self {
+        self.settings.insert(id.into(), value.into());
+        self
+    }
+
+    /// The value of the setting with the id `id` of the manifest: a text, a number, `true` or
+    /// `false`, or the value of a choice. A secret is empty until the user writes it.
+    pub fn setting(&self, id: &str) -> &str {
+        self.settings.get(id).map_or("", String::as_str)
+    }
+
+    /// Whether the setting `id`, a switch, is on.
+    pub fn is_on(&self, id: &str) -> bool {
+        self.setting(id) == "true"
+    }
+
+    /// The setting `id`, a number.
+    pub fn number(&self, id: &str) -> i64 {
+        self.setting(id).parse().unwrap_or_default()
+    }
+
+    /// What the plugin stored with `key`, now or the last time ted was open.
+    pub fn stored(&self, key: &str) -> Option<&str> {
+        self.data.get(key).map(String::as_str)
+    }
+
+    /// Stores `value` in the disk of the user, as it is: a password goes in a secret setting. 1 MB
+    /// at most in all, or nothing of the message is stored. It goes when the user removes the
+    /// plugin.
+    pub fn store(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        let (key, value) = (key.into(), value.into());
+        self.data.insert(key.clone(), value.clone());
+        self.asked.store.insert(key, Some(value));
+    }
+
+    /// Forgets what was stored with `key`.
+    pub fn forget(&mut self, key: &str) {
+        self.data.remove(key);
+        self.asked.store.insert(key.to_string(), None);
+    }
+
+    /// As [`Ted::stored`], of the open folder.
+    pub fn stored_for_folder(&self, key: &str) -> Option<&str> {
+        self.folder_data.get(key).map(String::as_str)
+    }
+
+    /// As [`Ted::store`], for the open folder. Without a folder it is not stored.
+    pub fn store_for_folder(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        let (key, value) = (key.into(), value.into());
+        self.folder_data.insert(key.clone(), value.clone());
+        self.asked.store_folder.insert(key, Some(value));
+    }
+
+    /// Forgets what was stored with `key` for the open folder.
+    pub fn forget_for_folder(&mut self, key: &str) {
+        self.folder_data.remove(key);
+        self.asked.store_folder.insert(key.to_string(), None);
     }
 
     /// The file the user had open when the last command was used. It needs `permissions.editor`.
@@ -106,7 +174,16 @@ impl Ted {
         self.file = file.map(Rc::new);
     }
 
-    pub(crate) fn set_folder(&mut self, folder: Folder) {
+    pub(crate) fn set_settings(&mut self, settings: Values) {
+        self.settings = settings;
+    }
+
+    pub(crate) fn set_data(&mut self, data: Values) {
+        self.data = data;
+    }
+
+    pub(crate) fn set_folder(&mut self, folder: Folder, data: Values) {
         self.folder = Rc::new(folder);
+        self.folder_data = data;
     }
 }

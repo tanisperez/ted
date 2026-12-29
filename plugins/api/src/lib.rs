@@ -142,6 +142,11 @@ pub trait Plugin: Default {
         let _ = (id, value, ted);
     }
 
+    /// The user changed a setting of the plugin. [`Ted::setting`] already has them all.
+    fn settings_changed(&mut self, ted: &mut Ted) {
+        let _ = ted;
+    }
+
     /// The time that `panel` asked for with [`Panel::every`] has passed.
     fn tick(&mut self, panel: &str, ted: &mut Ted) {
         let _ = (panel, ted);

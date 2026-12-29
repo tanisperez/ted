@@ -15,3 +15,6 @@ comment = ["<%--", "--%>"]
 grammar = "html"
 icon = "web"
 analyze = true
+
+[translations.es]
+"Colors for the scriptlets, directives and EL of JSP pages, and go to definition on includes and classes." = "Colores para los scriptlets, las directivas y el EL de las páginas JSP, e ir a la definición en los include y las clases."
