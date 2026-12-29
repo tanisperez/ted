@@ -48,6 +48,12 @@ impl AppView {
         let palette = cx.palette();
         let bar = telaio_app::window::title_bar(window, cx)
             .h(px(TITLE_BAR_HEIGHT))
+            // Its own close button, on Linux: alone it closes the window without asking anything.
+            .on_close_window(cx.listener(|this, _, window, cx| {
+                if this.should_close(window, cx) {
+                    window.remove_window();
+                }
+            }))
             .child(
                 h_flex()
                     .size_full()
