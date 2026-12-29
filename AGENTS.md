@@ -197,8 +197,10 @@ ted-app ──> ted-workspace ──> telaio-text
   A package is untrusted input: it is checked whole in memory before anything is written. Their
   languages (#225) are telaio-syntax's added ones (`Language::add`), and the plugin reads the whole
   text in the background. The errors, the completion and the hover (#248) are answers of the same
-  `Analyzer`: telaio-editor asks for them (`views/language.rs`) and drops the ones that come late. wasmtime stays private to the crate, on the line tree-sitter builds. No
-  gpui. Their panels (#226) are rows the plugin describes and ted paints
+  `Analyzer`: telaio-editor asks for them (`views/language.rs`) and drops the ones that come late.
+  A grammar of a plugin (#238) goes inside its module, with the `Grammar` of `ted-plugin-api`: never
+  through tree-sitter's `wasm` feature, whose tables are read by C code that does not check them.
+  wasmtime stays private to the crate. No gpui. Their panels (#226) are rows the plugin describes and ted paints
   (`views/plugin_panel.rs`), from the files its permissions name. A row has an action (run, open,
   link, copy, event) and ted does it (#243). Every message has the same answer (`client.rs`), and
   `views/plugin_session.rs` sends them in order, one session for each plugin and folder. What a

@@ -80,6 +80,8 @@ mod canvas;
 mod context;
 mod control;
 mod editor;
+#[cfg(feature = "tree-sitter")]
+mod grammar;
 #[doc(hidden)]
 pub mod guest;
 mod http;
@@ -93,11 +95,16 @@ pub use canvas::{Align, Canvas, Circle, Line, Paint, Rect, Shape};
 pub use context::Ted;
 pub use control::{Button, Check, Choice, Control, Text};
 pub use editor::{Notice, NoticeKind, OpenFile};
+#[cfg(feature = "tree-sitter")]
+pub use grammar::{Grammar, GrammarError};
 pub use http::{Method, Request, RequestError, Response};
 pub use panel::{
     Action, Badge, Empty, Event, File, Folder, Icon, Item, Panel, Row, RowButton, Run, Tone,
 };
 pub use table::{Cell, Column, Order, Table, TableRow};
+/// The one of [`Grammar`], to look into its trees.
+#[cfg(feature = "tree-sitter")]
+pub use tree_sitter;
 
 use std::ops::Range;
 

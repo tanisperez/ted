@@ -141,6 +141,46 @@ ones of the grammar. The classes:
 A plugin that is stopped, or that answers something else, leaves the file with the colors of the
 grammar.
 
+### Grammars
+
+A language ted has no grammar for can bring a tree-sitter one. It goes inside the module of the
+plugin, as any other code of it, so ted loads nothing else and the grammar has the same limits as the
+plugin. The feature `tree-sitter` of `ted-plugin-api` has what it needs:
+
+```toml
+[dependencies]
+ted-plugin-api = { version = "0.1", features = ["tree-sitter"] }
+tree-sitter-go = "0.25"
+```
+
+```rust
+#[derive(Default)]
+struct Go(Option<Grammar>);
+
+impl Plugin for Go {
+    fn analyze(&mut self, document: &Document, _ted: &Ted) -> Analysis {
+        let grammar = self.0.get_or_insert_with(|| {
+            Grammar::new(tree_sitter_go::LANGUAGE, tree_sitter_go::HIGHLIGHTS_QUERY)
+                .expect("the grammar and its query go together")
+        });
+        grammar.highlight(document.text)
+    }
+}
+```
+
+`highlight` only parses what has changed since the last text, and `parse` gives the tree, to find links
+and problems in it. In the query, the pattern that says more about a node wins, and then the later one.
+
+A grammar is written in C, so building the plugin needs `clang`. The crates of some grammars do not
+find the C headers for WebAssembly. They are in the crate `tree-sitter-language`:
+
+```
+CFLAGS_wasm32_unknown_unknown="-I<tree-sitter-language>/wasm/include" cargo build ...
+```
+
+The plugin of the example takes 1.7 MB. On an Intel i5-1235U, a file of 200 KB takes 90 ms when it
+opens and 30 ms after each edit, in the background.
+
 ### Completion
 
 With `complete`, ted asks how to go on when the user starts a word, writes one of `triggers` or
@@ -568,7 +608,7 @@ Messages are handled in order, one at a time. For example:
 4. ted copies the 9 bytes. The plugin can use that memory again with the next message.
 
 A plugin runs on its own thread, never on the main one. It is stopped if it crashes, takes more
-than 2 seconds with a message or wants more than 256 MB. From then on every message gets the reason
+than 2 seconds with a message, and one more for each MB of it, or wants more than 256 MB. From then on every message gets the reason
 as its answer, until the plugin is started again.
 
 ## Installed plugins

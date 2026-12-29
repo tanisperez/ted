@@ -47,7 +47,7 @@ pub enum Stopped {
 /// What a plugin may take before it is stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// The longest it may take with one message.
+    /// The longest it may take with one message, and one second more for each MB of it.
     pub time: Duration,
     /// The most memory it may have, in bytes.
     pub memory: usize,
@@ -255,7 +255,9 @@ impl Guest {
             .map_err(|error| not_loaded(error.to_string()))?;
         // A module may run code as it is loaded.
         let instance = watchdog
-            .watch(&mut store, |store| Instance::new(store, &module, &[]))
+            .watch(&mut store, Duration::ZERO, |store| {
+                Instance::new(store, &module, &[])
+            })
             .map_err(|error| match stopped(&error) {
                 Stopped::Failed(reason) => not_loaded(reason),
                 other => other,
@@ -288,7 +290,7 @@ impl Guest {
         let len = u32::try_from(message.len())
             .map_err(|_| Stopped::Failed("the message is too big".into()))?;
         let answer = watchdog
-            .watch(store, |store| {
+            .watch(store, time_for(message.len()), |store| {
                 let at = alloc.call(&mut *store, len)?;
                 memory.write(&mut *store, at as usize, message)?;
                 handle.call(&mut *store, (at, len))
@@ -301,6 +303,11 @@ impl Guest {
             .map(<[u8]>::to_vec)
             .ok_or_else(|| Stopped::Failed("its answer is out of its memory".into()))
     }
+}
+
+/// How much longer a plugin may take with a message of `len` bytes: a big file is not its fault.
+fn time_for(len: usize) -> Duration {
+    Duration::from_secs_f64(len as f64 / f64::from(1024 * 1024))
 }
 
 fn stopped(error: &wasmtime::Error) -> Stopped {
@@ -386,15 +393,17 @@ impl Watchdog {
         }
     }
 
-    /// Runs `work`, which fails with [`Trap::Interrupt`] if it goes over the limit.
+    /// Runs `work`, which fails with [`Trap::Interrupt`] if it goes over the limit and `more`.
     fn watch<R>(
         &self,
         store: &mut Store<StoreLimits>,
+        more: Duration,
         work: impl FnOnce(&mut Store<StoreLimits>) -> R,
     ) -> R {
         debug_assert!(Engine::same(store.engine(), &self.engine));
         store.set_epoch_deadline(1);
-        self.shared.set(Watch::Until(Instant::now() + self.limit));
+        self.shared
+            .set(Watch::Until(Instant::now() + self.limit + more));
         let result = work(store);
         self.shared.set(Watch::Idle);
         result
