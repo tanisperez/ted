@@ -47,13 +47,18 @@ homepage = "https://ted.tanis.codes/plugins/npm"   # Optional
 [permissions]
 run = ["npm"]             # The programs it may run, by name
 read = ["package.json"]   # The files of the open folder it is given, by name
+http = ["https://example.com"]   # The servers its panels may ask
 ```
 
 A key ted does not know is an error: it could be a permission the user would not be told about.
 `api` and `ted` are checked first, so a plugin for a later ted says which one it needs.
 
-A plugin never runs a program nor reads a file by itself. It says which program a row of its panel
-runs, and ted runs it. ted gives it the files.
+A plugin never runs a program, reads a file nor opens a connection by itself. It says which program a
+row of its panel runs, and ted runs it. ted gives it the files, and makes its requests.
+
+A server is `http://` or `https://`, its name and its port if it is not the usual one, with nothing
+after it. There are no wildcards. A plugin that reads files and has servers can send them what it
+reads, so both are shown together before installing.
 
 ## Languages
 
@@ -142,7 +147,7 @@ ted asks for the content of a panel when it opens and when its files change. The
 of JSON, and then the texts of the files one after another, with nothing between them:
 
 ```
-{"type":"panel","panel":"scripts","name":"shop","language":"en","programs":["npm"],"files":[["package.json",42],["web/package.json",31]]}
+{"type":"panel","panel":"scripts","name":"shop","language":"en","programs":["npm"],"files":[["package.json",42],["web/package.json",31]],"refresh":true}
 ```
 
 | Field | |
@@ -151,6 +156,7 @@ of JSON, and then the texts of the files one after another, with nothing between
 | `language` | The language of ted, `en` or `es`. The plugin writes its texts in it |
 | `programs` | The programs of `permissions.run` that are installed |
 | `files` | The files with a name of `permissions.read`: the path from the folder, with `/`, and the bytes of its text. Without `node_modules` nor what the explorer hides. 500 at most, of 1 MB each and 16 MB together |
+| `refresh` | Whether what came from a server is old: the panel opens for the first time in the folder, or the user pressed the button to look again |
 
 The answer is what the panel shows, in JSON:
 
@@ -168,6 +174,67 @@ The answer is what the panel shows, in JSON:
 `empty` shows when there are no rows, and with `retry` it has a button that looks at the folder and
 the programs again. `dir` is from the open folder, with `/`. A program without permission, or a
 folder out of the open one, makes the whole answer invalid.
+
+## Requests
+
+A panel can ask the servers of `permissions.http` for something. For example, a panel with the orders
+of a server:
+
+1. The panel opens. The plugin has no orders yet, so its answer says that they are loading, with the
+   request:
+
+   ```json
+   {
+     "empty": {"icon": "server", "title": "Loading"},
+     "requests": [
+       {"id": "list", "method": "GET", "url": "https://example.com/orders",
+        "headers": [["accept", "application/json"]], "body": ""}
+     ]
+   }
+   ```
+
+2. ted shows it, makes the request in the background, and sends the plugin the response. It is one
+   line of JSON and then the body:
+
+   ```
+   {"type":"response","panel":"orders","id":"list","status":200,"headers":[["content-type","application/json"]]}
+   ["A-1","A-2"]
+   ```
+
+3. The plugin answers with the whole panel again, now with the orders, and more requests if it needs
+   them.
+
+`id` is any name. `method` is `GET` if it is left out, or `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`,
+and only `POST`, `PUT` and `PATCH` have a body. An address out of the permission makes the whole
+answer invalid.
+
+Any status is a response, also `404` or `500`. When there is none, the message has `error` instead of
+`status` and `headers`:
+
+| `error` | |
+| --- | --- |
+| `unreachable` | The server was not found or did not accept the connection, or it was cut |
+| `timeout` | More than 30 seconds |
+| `tls` | No safe connection, as with a certificate the system does not trust |
+| `redirect` | It sends to a server without permission, or through more than 5 addresses |
+| `too_large` | A response over 16 MB |
+| `failed` | Anything else |
+
+- The body is text. ted changes it to UTF-8 from the charset of the response.
+- The same request again is left out while it has no response, so a plugin may ask for it in every
+  answer until it has what it needs. Up to 6 are made at once, and the others wait.
+- They go on while the panel is hidden, and end with the folder.
+- After 200 requests with no change in the files nor the user looking again, the plugin is asking
+  forever and its panel shows an error.
+- The certificates are those of the system, so the ones of a company's own authority work. The proxy
+  is the one of `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
+- `GET` and `HEAD` follow the redirects to servers of the permission. The other methods get the
+  redirect as their response.
+- There are no cookies. The headers of the connection, as `Host`, are ted's.
+- ted's log has the method, the server, the status and the time of each one, never the path, the
+  headers nor a body.
+
+Only panels make requests: a plugin that reads a language has none.
 
 ## Programs
 

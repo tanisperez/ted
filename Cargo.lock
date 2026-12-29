@@ -7280,6 +7280,8 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml 1.2.1+spec-1.1.0",
+ "ureq",
+ "url",
  "wasmtime",
  "wat",
  "zip",
@@ -8215,6 +8217,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ac5cecf619ca81f66a96482db09687c9f7465af65f4300a8c30cca05bd5a59d"
 dependencies = [
  "base64 0.23.1",
+ "encoding_rs",
  "flate2",
  "log",
  "percent-encoding",

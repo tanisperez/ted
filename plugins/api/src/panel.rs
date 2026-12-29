@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use crate::Request;
+
 /// The open folder, with what the permissions of the manifest let the plugin see of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Folder {
@@ -13,6 +15,8 @@ pub struct Folder {
     /// The files with a name of `permissions.read`, without the ones of `node_modules` nor the
     /// ones git ignores. Those of the folder itself go first.
     pub files: Vec<File>,
+    /// What came from a server is old: the panel opens, or the user wants it again.
+    pub refresh: bool,
 }
 
 impl Folder {
@@ -59,6 +63,9 @@ pub enum Icon {
 pub struct Panel {
     pub rows: Vec<Row>,
     pub empty: Option<Empty>,
+    /// What it asks its servers. [`Plugin::response`](crate::Plugin::response) gets the responses.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<Request>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -103,8 +110,8 @@ pub struct Empty {
 impl Panel {
     pub fn empty(empty: Empty) -> Self {
         Self {
-            rows: Vec::new(),
             empty: Some(empty),
+            ..Self::default()
         }
     }
 
@@ -119,6 +126,12 @@ impl Panel {
 
     pub fn item(&mut self, item: Item) {
         self.rows.push(Row::Item(item));
+    }
+
+    /// Asks a server for something. The same request again does nothing while it has no response,
+    /// so a panel can ask for it until it has what it needs.
+    pub fn request(&mut self, request: Request) {
+        self.requests.push(request);
     }
 }
 

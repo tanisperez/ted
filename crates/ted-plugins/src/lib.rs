@@ -5,6 +5,7 @@
 //! [`Plugin::call`], which only queues. See `docs/plugins.md` for the format and the protocol.
 
 mod host;
+mod http;
 mod languages;
 mod manifest;
 mod package;
@@ -13,13 +14,16 @@ mod runtime;
 mod store;
 
 pub use host::Host;
+pub use http::{Method, Request, RequestError, Requests, Response};
 pub use languages::add_languages;
 pub use manifest::{
     API_VERSION, Icon, LanguageIcon, LanguageManifest, Manifest, ManifestError, PanelKeys,
     PanelManifest, Permissions, PluginId,
 };
 pub use package::{InstallError, Package, PackageError};
-pub use panels::{Empty, Folder, PanelContent, PanelError, PluginPanel, Row, Run, panels};
+pub use panels::{
+    Empty, Folder, PanelAnswer, PanelContent, PanelError, PluginPanel, Row, Run, panels,
+};
 pub use runtime::{Limits, ModuleError, Plugin, Runtime, Stopped};
 pub use semver::Version;
 pub use store::{Installed, installed, remove};

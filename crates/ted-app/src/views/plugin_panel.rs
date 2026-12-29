@@ -1,7 +1,12 @@
 //! A side panel of a plugin (#226). The plugin says which rows it has and ted paints them. It is
 //! asked, in the background, when the panel opens and when the files it reads change. A panel
 //! that is not shown watches nothing.
+//!
+//! A panel may ask its servers for something (#242). ted makes each request and gives the plugin
+//! the response, which makes the panel again. The requests go on while the panel is hidden, and
+//! end with the folder.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -12,7 +17,10 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use ted_plugins::{Empty, Folder, Icon as PluginIcon, PanelContent, PanelError, PluginPanel, Row};
+use ted_plugins::{
+    Empty, Folder, Icon as PluginIcon, PanelAnswer, PanelContent, PanelError, PluginPanel, Request,
+    Requests, Row,
+};
 use ted_tasks::{find_program, forget_search_path, search_path};
 use ted_workspace::{FolderWatcher, NamedFiles};
 use telaio_ui::components::{EmptyState, IconButton, SecondaryButton, SectionLabel};
@@ -60,7 +68,7 @@ pub(crate) fn plugin_icon(icon: PluginIcon) -> IconName {
 struct Loaded {
     files: NamedFiles,
     folder: Folder,
-    content: Result<PanelContent, PanelError>,
+    content: Rc<Result<PanelContent, PanelError>>,
 }
 
 pub(crate) struct PluginPanelView {
@@ -70,7 +78,14 @@ pub(crate) struct PluginPanelView {
     tasks: Entity<Tasks>,
     /// Who runs the programs.
     app: WeakEntity<AppView>,
-    loaded: Option<Rc<Loaded>>,
+    loaded: Option<Loaded>,
+    /// The turn of what it shows ([`PanelAnswer::turn`]).
+    turn: u64,
+    /// What came from the servers is old, until the plugin is told.
+    old: bool,
+    requests: Requests,
+    /// The ones being made, by their id.
+    fetching: HashMap<String, Task<()>>,
     /// The heights of the rows.
     sizes: Rc<Vec<gpui_kit::Size<Pixels>>>,
     /// Asking the plugin. A new one drops the one before.
@@ -97,6 +112,10 @@ impl PluginPanelView {
             tasks,
             app,
             loaded: None,
+            turn: 0,
+            old: true,
+            requests: Requests::default(),
+            fetching: HashMap::new(),
             sizes: Rc::default(),
             loading: None,
             watching: None,
@@ -123,12 +142,18 @@ impl PluginPanelView {
         {
             self.source.restart();
             self.loaded = None;
+            // Of the one that stopped.
+            self.requests = Requests::default();
+            self.fetching.clear();
         }
+        self.old = true;
         self.load(None, cx);
     }
 
     /// Reads the files, `known` or found again, and asks the plugin if anything has changed.
     fn load(&mut self, known: Option<NamedFiles>, cx: &mut Context<Self>) {
+        self.requests.restart();
+        let old = self.old;
         let source = self.source.clone();
         let (root, excludes) = (self.root.clone(), self.excludes.clone());
         let last = (self.loaded.as_ref())
@@ -160,26 +185,43 @@ impl PluginPanelView {
                     programs,
                     files: files.read(),
                 };
-                let content = (last.as_ref() != Some(&folder)).then(|| source.describe(&folder));
-                (files, folder, content)
+                let answer =
+                    (old || last.as_ref() != Some(&folder)).then(|| source.describe(&folder, old));
+                (files, folder, answer)
             });
-            let (files, folder, content) = load.await;
+            let (files, folder, answer) = load.await;
             let _ = this.update(cx, |view, cx| {
                 view.watch(&files, cx);
-                if let Some(content) = content {
-                    view.show_content(files, folder, content);
-                    cx.notify();
+                if let Some(answer) = answer {
+                    view.old = false;
+                    let content = match &view.loaded {
+                        Some(loaded) => loaded.content.clone(),
+                        None => Rc::new(Ok(PanelContent::default())),
+                    };
+                    view.loaded = Some(Loaded {
+                        files,
+                        folder,
+                        content,
+                    });
+                    view.show_answer(answer, cx);
                 }
             });
         }));
     }
 
-    fn show_content(
-        &mut self,
-        files: NamedFiles,
-        folder: Folder,
-        content: Result<PanelContent, PanelError>,
-    ) {
+    /// Shows what the plugin answered, unless it already shows something later, and makes the
+    /// requests it has.
+    fn show_answer(&mut self, answer: PanelAnswer, cx: &mut Context<Self>) {
+        let PanelAnswer { turn, mut content } = answer;
+        let Some(loaded) = self.loaded.as_mut().filter(|_| turn > self.turn) else {
+            return;
+        };
+        self.turn = turn;
+        if let Ok(shown) = &mut content
+            && !self.requests.add(std::mem::take(&mut shown.requests))
+        {
+            content = Err(PanelError::Answer("it never stops making requests".into()));
+        }
         let rows = content.as_ref().map_or(&[][..], |content| &content.rows);
         let height = |(index, row): (usize, &Row)| match row {
             Row::Heading { .. } if index == 0 => HEADING_HEIGHT,
@@ -188,11 +230,39 @@ impl PluginPanelView {
         };
         let sizes = (rows.iter().enumerate()).map(|row| size(px(0.0), px(height(row))));
         self.sizes = Rc::new(sizes.collect());
-        self.loaded = Some(Rc::new(Loaded {
-            files,
-            folder,
-            content,
-        }));
+        loaded.content = Rc::new(content);
+        self.fetch(cx);
+        cx.notify();
+    }
+
+    /// Makes the requests that can start now.
+    fn fetch(&mut self, cx: &mut Context<Self>) {
+        while let Some(request) = self.requests.start_next() {
+            let Request { id, .. } = request.clone();
+            let source = self.source.clone();
+            let response = source.send(request);
+            let name = id.clone();
+            let task = cx.spawn(async move |this, cx| {
+                let Ok(response) = response.recv().await else {
+                    return;
+                };
+                let answer = cx.background_spawn({
+                    let id = id.clone();
+                    async move { source.respond(&id, &response) }
+                });
+                let answer = answer.await;
+                let _ = this.update(cx, |view, cx| {
+                    // This task: it ends here by itself.
+                    if let Some(task) = view.fetching.remove(&id) {
+                        task.detach();
+                    }
+                    view.requests.finished(&id);
+                    view.show_answer(answer, cx);
+                    view.fetch(cx);
+                });
+            });
+            self.fetching.insert(name, task);
+        }
     }
 
     /// Watches the folders of `files`, instead of the ones before.
@@ -232,10 +302,10 @@ impl PluginPanelView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let palette = cx.palette();
-        let Some(loaded) = self.loaded.clone() else {
+        let Some(content) = self.loaded.as_ref().map(|loaded| loaded.content.clone()) else {
             return Vec::new();
         };
-        let Ok(content) = &loaded.content else {
+        let Ok(content) = content.as_ref() else {
             return Vec::new();
         };
         range
@@ -353,7 +423,7 @@ impl PluginPanelView {
 
     /// What there is instead of rows.
     fn render_empty(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let empty = match &self.loaded.as_ref()?.content {
+        let empty = match self.loaded.as_ref()?.content.as_ref() {
             Ok(content) if !content.rows.is_empty() => return None,
             Ok(content) => content.empty.clone()?,
             Err(error) => Empty {

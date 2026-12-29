@@ -19,13 +19,59 @@
 //!
 //! ted_plugin_api::export!(Shout);
 //! ```
+//!
+//! A panel with the orders of a server, which has to be in `permissions.http` of the manifest:
+//!
+//! ```
+//! use ted_plugin_api::{Empty, Folder, Icon, Item, Panel, Plugin, Request, RequestError, Response};
+//!
+//! #[derive(Default)]
+//! struct Orders {
+//!     /// What the server said, once it has.
+//!     list: Option<Result<Response, RequestError>>,
+//! }
+//!
+//! impl Plugin for Orders {
+//!     fn panel(&mut self, _panel: &str, folder: &Folder) -> Panel {
+//!         if folder.refresh {
+//!             self.list = None;
+//!         }
+//!         let message = |icon, title: &str| {
+//!             Panel::empty(Empty { icon, title: title.into(), text: String::new(), retry: false })
+//!         };
+//!         match &self.list {
+//!             None => {
+//!                 let mut panel = message(Icon::Server, "Loading");
+//!                 panel.request(Request::get("list", "https://orders.example.com/list.txt"));
+//!                 panel
+//!             }
+//!             Some(Ok(response)) if response.is_ok() => {
+//!                 let mut panel = Panel::default();
+//!                 for order in response.body.lines() {
+//!                     panel.item(Item::new(order));
+//!                 }
+//!                 panel
+//!             }
+//!             Some(_) => message(Icon::Warning, "The orders cannot be read"),
+//!         }
+//!     }
+//!
+//!     fn response(&mut self, _panel: &str, _id: &str, response: Result<Response, RequestError>) {
+//!         self.list = Some(response);
+//!     }
+//! }
+//!
+//! ted_plugin_api::export!(Orders);
+//! ```
 
 mod analysis;
 #[doc(hidden)]
 pub mod guest;
+mod http;
 mod panel;
 
 pub use analysis::{Analysis, Color, Link};
+pub use http::{Method, Request, RequestError, Response};
 pub use panel::{Empty, File, Folder, Icon, Item, Panel, Row, Run};
 
 /// A plugin. ted makes one when it first needs it and keeps it until it closes.
@@ -43,6 +89,12 @@ pub trait Plugin: Default {
     fn panel(&mut self, panel: &str, folder: &Folder) -> Panel {
         let _ = (panel, folder);
         Panel::default()
+    }
+
+    /// The response of a request of the panel with the id `panel`, or why there is none. The
+    /// plugin only has to keep what it needs: `panel` is called after it.
+    fn response(&mut self, panel: &str, id: &str, response: Result<Response, RequestError>) {
+        let _ = (panel, id, response);
     }
 }
 

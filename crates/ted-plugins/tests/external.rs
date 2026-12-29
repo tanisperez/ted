@@ -71,7 +71,7 @@ fn npm() {
         )],
     };
     assert_eq!(
-        panel.describe(&folder).unwrap().rows,
+        panel.describe(&folder, true).content.unwrap().rows,
         [
             Row::Heading {
                 icon: Some(Icon::Package),
@@ -90,7 +90,7 @@ fn npm() {
         ]
     );
     panel.restart();
-    let nothing = panel.describe(&Folder::default()).unwrap();
+    let nothing = panel.describe(&Folder::default(), false).content.unwrap();
     assert!(nothing.rows.is_empty() && nothing.empty.is_some());
 }
 

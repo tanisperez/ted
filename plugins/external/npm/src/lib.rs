@@ -138,6 +138,7 @@ mod tests {
             language: "en".into(),
             programs: programs.iter().map(|program| program.to_string()).collect(),
             files: files.collect(),
+            ..Folder::default()
         };
         Npm.panel("scripts", &folder)
     }

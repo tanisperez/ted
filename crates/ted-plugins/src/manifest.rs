@@ -7,6 +7,8 @@ use serde::Deserialize;
 use telaio_syntax::{CommentDefinition, Language};
 use thiserror::Error;
 
+use crate::http::is_server;
+
 /// The version of the plugin API this ted offers. Experimental in ted 2.0: it may change in any
 /// release, and a plugin made for another one is not loaded.
 pub const API_VERSION: u32 = 1;
@@ -81,12 +83,14 @@ pub struct Permissions {
     pub run: Vec<String>,
     /// The names of the files of the open folder it is given.
     pub read: Vec<String>,
+    /// The servers it may send requests to, as in `https://example.com`.
+    pub http: Vec<String>,
 }
 
 impl Permissions {
     /// Whether it asks for nothing.
     pub fn is_empty(&self) -> bool {
-        self.run.is_empty() && self.read.is_empty()
+        self.run.is_empty() && self.read.is_empty() && self.http.is_empty()
     }
 }
 
@@ -255,6 +259,12 @@ impl Manifest {
         }
         check_names("permissions.run", &file.permissions.run)?;
         check_names("permissions.read", &file.permissions.read)?;
+        if !file.permissions.http.iter().all(|text| is_server(text)) {
+            return Err(field(
+                "permissions.http",
+                "has something that is not a server, as in \"https://example.com\"",
+            ));
+        }
         Ok(Self {
             id: PluginId::new(&file.id).ok_or_else(|| {
                 field(
@@ -601,6 +611,33 @@ analyze = true
                     Err(ManifestError::Field { field: "name", .. })
                 ),
                 "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_servers() {
+        let with = |servers: &str| {
+            parse(&NPM.replace(
+                "[permissions]",
+                &format!("[permissions]\nhttp = [{servers}]"),
+            ))
+        };
+        let manifest = with(r#""https://a.example", "http://server:8080""#).unwrap();
+        assert_eq!(
+            manifest.permissions.http,
+            ["https://a.example", "http://server:8080"]
+        );
+        for server in ["*", "a.example", "https://a.example/x", "https://*.example"] {
+            assert!(
+                matches!(
+                    with(&format!("{server:?}")),
+                    Err(ManifestError::Field {
+                        field: "permissions.http",
+                        ..
+                    })
+                ),
+                "{server}"
             );
         }
     }

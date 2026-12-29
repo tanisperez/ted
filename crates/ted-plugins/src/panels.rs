@@ -1,16 +1,20 @@
 //! The side panels of the plugins (#226). ted gives a plugin the files of the folder it may read,
 //! and it answers with what the panel shows: rows of text, which ted paints. A row may have a
-//! program, and it is ted that runs it. The format is in `docs/plugins.md`.
+//! program, and it is ted that runs it. A panel may also ask a server for something: ted makes the
+//! request and asks for the panel again with the response (`http.rs`). The format is in
+//! `docs/plugins.md`.
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::host::LazyPlugin;
 use crate::manifest::is_invisible;
-use crate::{Host, Icon, Installed, PanelManifest, Permissions, Stopped};
+use crate::{
+    Host, Icon, Installed, PanelManifest, Permissions, Request, RequestError, Response, Stopped,
+};
 
 /// The most rows a panel shows.
 const MAX_ROWS: usize = 20_000;
@@ -25,6 +29,8 @@ pub struct PluginPanel {
     /// The name of the plugin.
     pub name: String,
     pub permissions: Permissions,
+    /// How many answers it has given. Held while it answers.
+    turns: Arc<Mutex<u64>>,
 }
 
 /// The panels of `installed`. The plugin does not start until one of them is shown.
@@ -38,6 +44,7 @@ pub fn panels(host: &Host, installed: &Installed) -> Vec<PluginPanel> {
         manifest: panel.clone(),
         name: manifest.name.clone(),
         permissions: manifest.permissions.clone(),
+        turns: Arc::default(),
     };
     manifest.panels.iter().map(panel).collect()
 }
@@ -62,6 +69,17 @@ pub struct PanelContent {
     pub rows: Vec<Row>,
     /// Shown when there are no rows.
     pub empty: Option<Empty>,
+    /// What it asks its servers. Each response makes the panel again.
+    pub requests: Vec<Request>,
+}
+
+/// What a panel shows, or why not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelAnswer {
+    /// It grows with each answer of the panel. Two of them may arrive in another order, as each
+    /// one is waited for in its own task.
+    pub turn: u64,
+    pub content: Result<PanelContent, PanelError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -140,7 +158,7 @@ pub enum PanelError {
 
 /// The first line of the message. The texts of the files follow it, one after another.
 #[derive(Serialize)]
-struct Request<'a> {
+struct PanelMessage<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
     panel: &'a str,
@@ -149,14 +167,56 @@ struct Request<'a> {
     programs: &'a [String],
     /// The path and the length of each one, in bytes.
     files: Vec<(&'a str, usize)>,
+    refresh: bool,
+}
+
+/// The first line of the message with a response. Its body follows it.
+#[derive(Serialize)]
+struct ResponseMessage<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    panel: &'a str,
+    id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<u16>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    headers: &'a [(String, String)],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<RequestError>,
 }
 
 impl PluginPanel {
-    /// Asks the plugin what to show for `folder`, and checks it. Blocking.
-    pub fn describe(&self, folder: &Folder) -> Result<PanelContent, PanelError> {
-        let answer = self.plugin.call_blocking(self.message(folder)?)?;
-        self.read_answer(&answer)
-            .inspect_err(|problem| log::warn!("plugin {}: {problem}", self.plugin.id))
+    /// Asks the plugin what to show for `folder`, and checks it. With `refresh`, what it got from
+    /// its servers is old. Blocking.
+    pub fn describe(&self, folder: &Folder, refresh: bool) -> PanelAnswer {
+        self.ask(self.message(folder, refresh))
+    }
+
+    /// Makes a request of the panel. The response comes through the channel, once, and it is for
+    /// [`PluginPanel::respond`].
+    pub fn send(
+        &self,
+        request: Request,
+    ) -> async_channel::Receiver<Result<Response, RequestError>> {
+        request.send(&self.plugin.id, &self.permissions.http)
+    }
+
+    /// Gives the plugin the response of the request `id`, and asks what to show now. Blocking.
+    pub fn respond(&self, id: &str, response: &Result<Response, RequestError>) -> PanelAnswer {
+        self.ask(self.response_message(id, response))
+    }
+
+    fn ask(&self, message: Result<Vec<u8>, PanelError>) -> PanelAnswer {
+        let mut turn = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        *turn += 1;
+        let content = message
+            .and_then(|message| Ok(self.plugin.call_blocking(message)?))
+            .and_then(|answer| self.read_answer(&answer))
+            .inspect_err(|problem| log::warn!("plugin {}: {problem}", self.plugin.id));
+        PanelAnswer {
+            turn: *turn,
+            content,
+        }
     }
 
     /// Starts the plugin again with its next message.
@@ -169,8 +229,8 @@ impl PluginPanel {
         format!("{}/{}", self.plugin.id, self.manifest.id)
     }
 
-    fn message(&self, folder: &Folder) -> Result<Vec<u8>, PanelError> {
-        let request = Request {
+    fn message(&self, folder: &Folder, refresh: bool) -> Result<Vec<u8>, PanelError> {
+        let header = PanelMessage {
             kind: "panel",
             panel: &self.manifest.id,
             name: &folder.name,
@@ -179,12 +239,31 @@ impl PluginPanel {
             files: (folder.files.iter())
                 .map(|(path, text)| (path.as_str(), text.len()))
                 .collect(),
+            refresh,
         };
-        let mut message =
-            serde_json::to_vec(&request).map_err(|error| PanelError::Answer(error.to_string()))?;
-        message.push(b'\n');
+        let mut message = first_line(&header)?;
         for (_, text) in &folder.files {
             message.extend_from_slice(text.as_bytes());
+        }
+        Ok(message)
+    }
+
+    fn response_message(
+        &self,
+        id: &str,
+        response: &Result<Response, RequestError>,
+    ) -> Result<Vec<u8>, PanelError> {
+        let answered = response.as_ref().ok();
+        let mut message = first_line(&ResponseMessage {
+            kind: "response",
+            panel: &self.manifest.id,
+            id,
+            status: answered.map(|response| response.status),
+            headers: answered.map_or(&[], |response| &response.headers),
+            error: response.as_ref().err().copied(),
+        })?;
+        if let Some(response) = answered {
+            message.extend_from_slice(response.body.as_bytes());
         }
         Ok(message)
     }
@@ -212,6 +291,9 @@ impl PluginPanel {
             clean(&mut empty.title);
             clean(&mut empty.text);
         }
+        for request in &content.requests {
+            (request.check(&self.permissions.http)).map_err(PanelError::Answer)?;
+        }
         Ok(content)
     }
 
@@ -230,6 +312,14 @@ impl PluginPanel {
             false => Err(PanelError::Answer("what it runs is not valid".into())),
         }
     }
+}
+
+/// The line of JSON that starts a message.
+fn first_line(header: &impl Serialize) -> Result<Vec<u8>, PanelError> {
+    let mut line =
+        serde_json::to_vec(header).map_err(|error| PanelError::Answer(error.to_string()))?;
+    line.push(b'\n');
+    Ok(line)
 }
 
 /// Leaves `text` in one line that can be shown.
@@ -269,7 +359,9 @@ mod tests {
             permissions: Permissions {
                 run: vec!["npm".into()],
                 read: Vec::new(),
+                http: vec!["https://a.example".into()],
             },
+            turns: Arc::default(),
         }
     }
 
@@ -283,10 +375,10 @@ mod tests {
         };
         let expected = concat!(
             r#"{"type":"panel","panel":"scripts","name":"shop","language":"es","#,
-            r#""programs":["npm"],"files":[["a/x",3],["b",2]]}"#,
+            r#""programs":["npm"],"files":[["a/x",3],["b",2]],"refresh":true}"#,
             "\nñ\n{}"
         );
-        assert_eq!(panel().message(&folder).unwrap(), expected.as_bytes());
+        assert_eq!(panel().message(&folder, true).unwrap(), expected.as_bytes());
     }
 
     #[test]
@@ -349,6 +441,41 @@ mod tests {
         ] {
             assert!(answer(program, arg, dir).is_err(), "{program} {arg} {dir}");
         }
+    }
+
+    #[test]
+    fn the_message_with_a_response() {
+        let mut response = Ok(Response {
+            status: 200,
+            headers: vec![("x-total".into(), "3".into())],
+            body: "[1]\n".into(),
+        });
+        assert_eq!(
+            panel().response_message("list", &response).unwrap(),
+            concat!(
+                r#"{"type":"response","panel":"scripts","id":"list","status":200,"#,
+                r#""headers":[["x-total","3"]]}"#,
+                "\n[1]\n"
+            )
+            .as_bytes()
+        );
+        response = Err(RequestError::TooLarge);
+        assert_eq!(
+            panel().response_message("list", &response).unwrap(),
+            b"{\"type\":\"response\",\"panel\":\"scripts\",\"id\":\"list\",\"error\":\"too_large\"}\n"
+        );
+    }
+
+    #[test]
+    fn it_asks_only_its_servers() {
+        let answer = |url: &str| {
+            let request = serde_json::json!({"id": "a", "url": url});
+            let answer = serde_json::json!({ "requests": [request] }).to_string();
+            panel().read_answer(answer.as_bytes())
+        };
+        let content = answer("https://a.example/x").unwrap();
+        assert_eq!(content.requests[0].method, crate::Method::Get);
+        assert!(answer("https://b.example/x").is_err());
     }
 
     #[test]
