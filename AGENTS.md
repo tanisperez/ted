@@ -94,7 +94,7 @@ Expo/React Native conventions here.
   ted-symbols' `languages.rs` (modules as each language writes them).
 - Go to implementations (decided on 2026-12-21, #216 to #218): telaio-syntax's `Supertype` says what
   each type extends or implements, `ted-symbols` (`implementations.rs`) resolves it both ways and
-  `views/implementations.rs` has the action and the gutter's arrows (telaio-editor's
+  ted-definition's `implementations.rs` has the action and the gutter's arrows (telaio-editor's
   `set_gutter_icons`). Java, TypeScript, JavaScript and Rust. No lambdas nor anonymous classes.
   Ctrl+click on a declaration opens the usages window, never a list of the same name.
 - Keymaps (decided on 2026-12-21, #219): ted's keys, VS Code's and Eclipse's, checked against each
@@ -168,7 +168,8 @@ ted-app ──> ted-workspace ──> telaio-text
    ├──────> ted-symbols ──> ted-workspace, telaio-syntax
    ├──────> ted-plugins ──> telaio-syntax
    ├──────> ted-tasks (standalone)
-   ├──────> plugins/internal/*: ted-format, ted-markdown ──> telaio-editor, telaio-syntax
+   ├──────> plugins/internal/*: ted-definition, ted-format, ted-markdown ──> telaio-editor, telaio-syntax
+   ├──────> ted-ui ──> telaio-editor, telaio-syntax
    ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff, telaio-git-ui (from telaio)
    └──────> ted-cli (standalone, depends on no other ted crate)
 ```
@@ -206,7 +207,11 @@ ted-app ──> ted-workspace ──> telaio-text
   view and its own `locales`. Each one is an entity: `AppView` gives it the folder and the settings,
   and follows its events, as with `GitModel`. No common trait for them, and none depends on
   `ted-app`. Their switch, their shortcut and their action stay in ted. `ted-format` is Format the file, and
-  `ted-markdown` the Markdown preview with its Mermaid diagrams.
+  `ted-markdown` the Markdown preview with its Mermaid diagrams. `ted-definition` is go to
+  definition, go to implementations and Find usages, over ted-symbols: it says which file to show
+  and which menu or tab to open, and `views/definition.rs` does it.
+- `ted-ui`: what ted's views and the internal plugins paint alike: the line of a match and the icons
+  of the files.
 - `ted-locales`: the checks of the translations, for the tests of ted and of each internal plugin.
 - `ted-cli`: `-h/--help`, `-V/--version` and the path argument, `IDENTITY` (the
   `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`.

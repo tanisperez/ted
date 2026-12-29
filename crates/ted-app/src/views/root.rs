@@ -16,6 +16,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
+use ted_definition::Definitions;
 use ted_format::Formatter;
 use ted_workspace::{FileContent, LoadedFile, load_file, load_head};
 use telaio_app::window::WindowCorners as _;
@@ -93,9 +94,9 @@ pub(crate) enum DocumentView {
     History(Entity<super::git::HistoryView>),
     /// Results of Find in files left in a tab (`views/find_results.rs`).
     FindResults(Entity<super::find_results::FindResultsView>),
-    /// The uses of a definition (`views/usages.rs`, #175).
-    Usages(Entity<super::usages::UsagesView>),
-    /// The Markdown preview of an editor in a tab of its own (`views/markdown_preview.rs`).
+    /// The uses of a definition (ted-definition, #175).
+    Usages(Entity<ted_definition::UsagesView>),
+    /// The Markdown preview of an editor in a tab of its own (ted-markdown).
     Preview(Entity<ted_markdown::MarkdownPreview>),
     /// The release notes of this version (`views/whats_new.rs`). There is one.
     WhatsNew(Entity<telaio_app::whats_new::WhatsNewView>),
@@ -243,9 +244,6 @@ pub struct AppView {
     pub(crate) updater: Entity<telaio_app::update::Updater>,
     /// The context menu `Shift+F10` opened, while it is open.
     pub(crate) keyboard_menu: Option<super::keyboard_menu::KeyboardMenu>,
-    /// Alt+F7's floating window (#184): the uses, where it opened, and the editor it was asked
-    /// from.
-    pub(crate) usages_popup: Option<super::usages::UsagesPopup>,
     /// The language menu of the status bar.
     pub(crate) language_menu: Entity<super::language_menu::LanguageMenu>,
     /// ted's icon on the files it opens by default (Linux).
@@ -257,7 +255,7 @@ pub struct AppView {
     /// The results of the open global search.
     pub(crate) search: Option<WeakEntity<super::search::SearchResults>>,
     /// Go to definition: the index of the open folder and the Back and Forward history (#168).
-    pub(crate) definitions: super::definition::Definitions,
+    pub(crate) definitions: Entity<Definitions>,
     /// Format the file (#120).
     pub(crate) formatter: Entity<Formatter>,
     /// The tabs of the open folder, by branch (#214).
@@ -312,6 +310,20 @@ impl AppView {
         .detach();
         let markdown_split = cx.new(|_| ted_markdown::MarkdownSplit::default());
         cx.observe(&markdown_split, |_, _, cx| cx.notify()).detach();
+        let definitions = {
+            let on = settings
+                .features
+                .enabled(crate::state::features::Feature::GoToDefinition);
+            let definition = settings.features.definition.clone();
+            cx.new(|_| {
+                Definitions::new(on, definition, || crate::state::keymap::hint("find_usages"))
+            })
+        };
+        cx.observe(&definitions, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&definitions, window, |view, _, event, window, cx| {
+            view.definition_event(event, window, cx)
+        })
+        .detach();
         let formatter = cx.new(|_| Formatter::new(settings.features.format.clone()));
         cx.observe(&formatter, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&formatter, window, |view, _, event, window, cx| {
@@ -359,14 +371,13 @@ impl AppView {
             pending_line: None,
             tab_bounds: Rc::default(),
             keyboard_menu: None,
-            usages_popup: None,
             external_drag: None,
             updater: Self::new_updater(check_updates, cx),
             document_icons: DocumentIcons::default(),
             file_index: None,
             indexing: None,
             search: None,
-            definitions: Default::default(),
+            definitions,
             formatter,
             session: Default::default(),
             plugin_panels: Vec::new(),
@@ -823,12 +834,9 @@ impl AppView {
         }
         let mut state = EditorState::new(Buffer::default());
         state.syntax = Syntax::new(Language::PlainText, self.settings.highlight_max_bytes());
-        let links = Self::link_provider(&self.definitions.index, &self.definitions.resolutions);
-        let editor = cx.new(|cx| {
-            let mut editor = new_editor(state, cx);
-            editor.set_links(links);
-            editor
-        });
+        let editor = cx.new(|cx| new_editor(state, cx));
+        self.definitions
+            .update(cx, |definitions, cx| definitions.connect(&editor, cx));
         let observe = cx.observe_in(&editor, window, |this, _, window, cx| {
             this.update_title(window, cx)
         });
@@ -976,13 +984,18 @@ impl AppView {
                 EditorEvent::Changed => {
                     this.formatter
                         .update(cx, |formatter, cx| formatter.edited(editor, cx));
-                    this.arrows_edited(editor, cx);
+                    this.definitions
+                        .update(cx, |definitions, cx| definitions.edited(editor, cx));
                 }
                 EditorEvent::GutterIcon { id, position } => {
-                    this.on_gutter_arrow(editor, *id, *position, window, cx)
+                    this.definitions.update(cx, |definitions, cx| {
+                        definitions.on_gutter_arrow(editor, *id, *position, window, cx)
+                    })
                 }
                 EditorEvent::FollowLink { offset } => {
-                    this.go_to_definition(editor, *offset, window, cx)
+                    this.definitions.update(cx, |definitions, cx| {
+                        definitions.go_to_definition(editor, *offset, window, cx)
+                    })
                 }
             },
         )
@@ -1299,7 +1312,8 @@ impl AppView {
                     cx.notify();
                 });
                 self.update_gutter(&editor, cx);
-                self.update_arrows(&editor, None, cx);
+                self.definitions
+                    .update(cx, |definitions, cx| definitions.refresh(&editor, cx));
             }
             _ => {
                 // Only the start of the file: make room in the gutter for all its lines.
@@ -1321,13 +1335,9 @@ impl AppView {
                 state.path = Some(path);
                 state.disk_modified = modified;
                 super::languages::apply_editorconfig(&mut state, config);
-                let links =
-                    Self::link_provider(&self.definitions.index, &self.definitions.resolutions);
-                let editor = cx.new(|cx| {
-                    let mut editor = new_editor(state, cx);
-                    editor.set_links(links);
-                    editor
-                });
+                let editor = cx.new(|cx| new_editor(state, cx));
+                self.definitions
+                    .update(cx, |definitions, cx| definitions.connect(&editor, cx));
                 let observe = cx.observe_in(&editor, window, |this, _, window, cx| {
                     this.update_title(window, cx)
                 });
@@ -1339,7 +1349,8 @@ impl AppView {
                 }
                 document.view = DocumentView::Editor(editor.clone());
                 self.update_gutter(&editor, cx);
-                self.update_arrows(&editor, None, cx);
+                self.definitions
+                    .update(cx, |definitions, cx| definitions.refresh(&editor, cx));
                 if let Some(path) = editor.read(cx).state.path.clone() {
                     self.reveal_pending(&path, &editor, window, cx);
                 }
@@ -1777,7 +1788,7 @@ impl Render for AppView {
             .child(content)
             .child(self.render_status_bar(window, cx))
             .children(self.render_keyboard_menu())
-            .children(self.render_usages_popup())
+            .children(self.definitions.read(cx).render_usages_popup())
             .children(self.render_drop_overlay(cx))
             .when_some(
                 self.find_files
@@ -1820,20 +1831,18 @@ pub(crate) fn new_editor(mut state: EditorState, cx: &mut Context<EditorView>) -
         // Go to definition and Find usages first, while go to definition is on (#175), then
         // Format the file while it is on (#120).
         let (code, format) = cx
-            .try_global::<super::usages::CodeMenu>()
+            .try_global::<CodeMenu>()
             .map_or((false, false), |menu| (menu.definitions, menu.format));
         let mut top = telaio_ui::components::MenuEntries::new();
         if code {
+            let [definition, implementations, usages] = ted_definition::action_names();
             top = top
+                .action(definition, Box::new(crate::actions::GoToDefinition))
                 .action(
-                    t!("definition.menu"),
-                    Box::new(crate::actions::GoToDefinition),
-                )
-                .action(
-                    t!("implementations.menu"),
+                    implementations,
                     Box::new(crate::actions::GoToImplementations),
                 )
-                .action(t!("usages.menu"), Box::new(crate::actions::FindUsages));
+                .action(usages, Box::new(crate::actions::FindUsages));
         }
         if format {
             top = top.action(
@@ -1847,3 +1856,13 @@ pub(crate) fn new_editor(mut state: EditorState, cx: &mut Context<EditorView>) -
     });
     editor
 }
+
+/// Whether the editor's menu has Go to definition and Find usages: go to definition is on. Set
+/// with the editor settings.
+pub(crate) struct CodeMenu {
+    pub(crate) definitions: bool,
+    /// Format the file is on (#120).
+    pub(crate) format: bool,
+}
+
+impl Global for CodeMenu {}

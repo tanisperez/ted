@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 use ted_symbols::{SymbolIndex, Target};
-use telaio_syntax::SymbolKind;
 
 /// How many files the search shows at most: the best ones. Rendering more is wasted work, no one
 /// scrolls through thousands of results.
@@ -230,25 +229,6 @@ pub fn mode(query: &str) -> (Mode, &str) {
     }
 }
 
-/// The letter of a symbol's kind in the search: `C` a type, `M` a method or a function, `F` a
-/// field or a constant (design `ted 1.5.0`).
-pub fn kind_letter(kind: SymbolKind) -> char {
-    match kind {
-        SymbolKind::Method | SymbolKind::Constructor | SymbolKind::Function | SymbolKind::Macro => {
-            'M'
-        }
-        SymbolKind::Field | SymbolKind::Constant => 'F',
-        // Maven and GitLab CI (#177, #178).
-        SymbolKind::Dependency => 'D',
-        SymbolKind::Plugin => 'P',
-        SymbolKind::Variable => 'V',
-        SymbolKind::Stage => 'S',
-        SymbolKind::Job => 'J',
-        SymbolKind::Template => '&',
-        _ => 'C',
-    }
-}
-
 /// How many symbols of the folder the search shows at most.
 pub const MAX_SYMBOL_RESULTS: usize = 50;
 
@@ -379,9 +359,6 @@ mod tests {
         assert_eq!(mode("#save"), (Mode::FolderSymbols, "save"));
         assert_eq!(mode("main"), (Mode::Everything, "main"));
         assert_eq!(mode(" @x"), (Mode::Everything, " @x"));
-        assert_eq!(kind_letter(SymbolKind::Interface), 'C');
-        assert_eq!(kind_letter(SymbolKind::Function), 'M');
-        assert_eq!(kind_letter(SymbolKind::Constant), 'F');
     }
 
     #[test]

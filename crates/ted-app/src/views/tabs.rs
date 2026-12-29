@@ -16,13 +16,12 @@ use gpui_kit::component::menu::PopupMenu;
 use telaio_ui::components::{PathItems, TabMenuTarget, path_items, tab_close_items};
 
 use crate::actions::{CloseTab, CopyPath, NewFile, RevealInExplorer, RevealInFileManager};
-use crate::state::file_icon::file_kind;
 use crate::state::launch::relative_path;
 use crate::state::launch::shorten_path;
 use crate::theme::PaletteExt;
 use crate::theme::metrics::{ICON_BUTTON_LG, RADIUS_SM};
+use ted_ui::{file_icon, file_kind};
 
-use super::explorer::file_icon;
 use super::root::{AppView, DocumentView};
 
 impl AppView {

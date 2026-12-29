@@ -2,11 +2,9 @@
 //! or a GPU.
 
 pub mod config;
-pub mod definitions;
 pub mod editorconfig;
 pub mod explorer;
 pub mod features;
-pub mod file_icon;
 pub mod find_files;
 pub mod keymap;
 pub mod language_picker;
@@ -23,6 +21,5 @@ pub mod status;
 pub mod tabs;
 pub mod trust;
 pub mod update;
-pub mod usage_kind;
 pub mod whats_new;
 pub mod window;

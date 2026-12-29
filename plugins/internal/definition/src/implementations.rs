@@ -2,7 +2,7 @@
 //! it (#218), over go to definition's index (`ted_symbols::SymbolIndex::implementations`).
 //!
 //! Ctrl+Alt+B on a type, a method or a call goes to what implements it: at once when there is one,
-//! else through the floating window of Find usages (`views/usages.rs`) with only that list. The
+//! else through the floating window of Find usages (`usages.rs`) with only that list. The
 //! arrows are worked out in the background when a file opens, when it is saved, shortly after it
 //! is edited and when the index changes; between two of those they follow the edits.
 
@@ -16,11 +16,10 @@ use ted_symbols::{Inheritance, SymbolIndex, Target, has_supertypes};
 use telaio_editor::gutter::{GutterIcon, GutterIconKind};
 use telaio_editor::views::editor::EditorView;
 
-use super::root::AppView;
-use super::usages::ListKind;
-use crate::actions::GoToImplementations;
-use crate::state::definitions::Location;
-use crate::state::locale::plural;
+use crate::navigation::Location;
+use crate::resolve::usage_target;
+use crate::usages::{ListKind, plural};
+use crate::{Definitions, cursor_location};
 
 /// The arrows are worked out again this long after the last edit.
 const REFRESH_AFTER: Duration = Duration::from_millis(400);
@@ -36,45 +35,31 @@ pub(crate) struct Arrows {
     task: Option<Task<()>>,
 }
 
-impl AppView {
-    /// Ctrl+Alt+B: what implements the type or the method at the cursor.
-    pub(crate) fn on_go_to_implementations(
+impl Definitions {
+    /// Ctrl+Alt+B: what implements the type or the method at the cursor of `editor`.
+    pub fn go_to_implementations(
         &mut self,
-        _: &GoToImplementations,
+        editor: &Entity<EditorView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(editor) = self.editor().cloned() else {
-            return;
-        };
-        let (text, language, path, offset) = {
+        let editor = editor.clone();
+        let (text, language) = {
             let editor = editor.read(cx);
-            let state = &editor.state;
-            (
-                editor.text(),
-                state.syntax.language,
-                state.path.clone(),
-                state.buffer.position_to_offset(state.cursor),
-            )
+            (editor.text(), editor.state.syntax.language)
         };
         let resolution = self
-            .settings
-            .features
-            .definition_resolution(language)
+            .resolution(language)
             .filter(|resolution| resolution.full && has_supertypes(language));
-        let (Some(resolution), Some(path)) = (resolution, path) else {
-            self.show_definition_notice(t!("implementations.unavailable").into_owned().into(), cx);
+        let (Some(resolution), Some(from)) = (resolution, cursor_location(&editor, cx)) else {
+            self.show_notice(t!("implementations.unavailable").into_owned().into(), cx);
             return;
         };
-        let shared = Arc::clone(&self.definitions.index);
-        let from = Location {
-            path: path.clone(),
-            offset,
-        };
+        let shared = Arc::clone(&self.index);
+        let Location { path, offset } = from.clone();
         let find = cx.background_spawn(async move {
-            let (name, targets) = super::definition::usage_target(
-                &shared, resolution, language, &text, offset, None, path,
-            )?;
+            let (name, targets) =
+                usage_target(&shared, resolution, language, &text, offset, None, path)?;
             let found = shared
                 .read()
                 .ok()
@@ -105,7 +90,7 @@ impl AppView {
                         cx,
                     )
                 }
-                Err(name) => view.show_definition_notice(
+                Err(name) => view.show_notice(
                     t!("implementations.none", name = name).into_owned().into(),
                     cx,
                 ),
@@ -129,21 +114,14 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         if let [only] = found.as_slice() {
-            self.go_to_symbol(
-                Some(from),
-                Some(only.path.clone()),
-                None,
-                only.name_range.clone(),
-                window,
-                cx,
-            );
+            self.reveal(Some(from), only, cx);
             return;
         }
         self.open_targets_popup(kind, name, target, found, editor, position, window, cx);
     }
 
     /// A click on an arrow of `editor`'s gutter.
-    pub(crate) fn on_gutter_arrow(
+    pub fn on_gutter_arrow(
         &mut self,
         editor: &Entity<EditorView>,
         id: usize,
@@ -152,7 +130,6 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         let Some(mark) = self
-            .definitions
             .arrows
             .get(&editor.entity_id())
             .and_then(|arrows| arrows.marks.get(id))
@@ -209,15 +186,9 @@ impl AppView {
 
     /// Works out the arrows of every open editor again: the index was built or changed.
     pub(crate) fn update_all_arrows(&mut self, cx: &mut Context<Self>) {
-        let editors: Vec<Entity<EditorView>> = self
-            .documents
-            .items()
-            .iter()
-            .filter_map(|document| document.editor().cloned())
-            .collect();
+        let editors = self.open_editors();
         // Those of the closed ones go.
-        self.definitions
-            .arrows
+        self.arrows
             .retain(|id, _| editors.iter().any(|editor| editor.entity_id() == *id));
         for editor in editors {
             self.update_arrows(&editor, None, cx);
@@ -225,12 +196,17 @@ impl AppView {
     }
 
     /// The text of `editor` changed: its arrows are worked out again in a moment.
-    pub(crate) fn arrows_edited(&mut self, editor: &Entity<EditorView>, cx: &mut Context<Self>) {
+    pub fn edited(&mut self, editor: &Entity<EditorView>, cx: &mut Context<Self>) {
         self.update_arrows(editor, Some(REFRESH_AFTER), cx);
     }
 
+    /// `editor` has another text, path or language: its arrows are worked out again.
+    pub fn refresh(&mut self, editor: &Entity<EditorView>, cx: &mut Context<Self>) {
+        self.update_arrows(editor, None, cx);
+    }
+
     /// Works out the arrows of `editor` in the background, after `delay`.
-    pub(crate) fn update_arrows(
+    fn update_arrows(
         &mut self,
         editor: &Entity<EditorView>,
         delay: Option<Duration>,
@@ -246,15 +222,13 @@ impl AppView {
         };
         let shown = has_supertypes(language)
             && bytes <= MAX_BYTES
-            && self.definitions_on()
+            && self.folder_open
             && self
-                .settings
-                .features
-                .definition_resolution(language)
+                .resolution(language)
                 .is_some_and(|resolution| resolution.full);
         let id = editor.entity_id();
         let Some(path) = path.filter(|_| shown) else {
-            if self.definitions.arrows.remove(&id).is_some() {
+            if self.arrows.remove(&id).is_some() {
                 editor.update(cx, |editor, cx| {
                     editor.set_gutter_icons(Vec::new(), cx);
                     editor.set_gutter_icons_column(false, cx);
@@ -264,7 +238,7 @@ impl AppView {
         };
         // The column stays from the start, so the text never moves when the arrows arrive.
         editor.update(cx, |editor, cx| editor.set_gutter_icons_column(true, cx));
-        let shared = Arc::clone(&self.definitions.index);
+        let shared = Arc::clone(&self.index);
         let weak = editor.downgrade();
         let task = cx.spawn(async move |this, cx| {
             if let Some(delay) = delay {
@@ -297,13 +271,13 @@ impl AppView {
                     return;
                 }
                 let icons = icons_of(&marks);
-                if let Some(arrows) = view.definitions.arrows.get_mut(&id) {
+                if let Some(arrows) = view.arrows.get_mut(&id) {
                     arrows.marks = marks;
                 }
                 editor.update(cx, |editor, cx| editor.set_gutter_icons(icons, cx));
             });
         });
-        self.definitions.arrows.entry(id).or_default().task = Some(task);
+        self.arrows.entry(id).or_default().task = Some(task);
     }
 }
 

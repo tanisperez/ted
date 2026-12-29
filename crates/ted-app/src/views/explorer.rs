@@ -32,14 +32,13 @@ use super::folder_icon::folder_icon;
 use telaio_ui::components::{IconButton, TreeRow};
 
 use crate::state::explorer::{ExplorerTree, Listing};
-use crate::state::file_icon::{FileKind, file_kind};
 use crate::state::launch::display_name;
-use crate::theme::Palette;
 use crate::theme::PaletteExt;
 use crate::theme::metrics::{EXPLORER_HEADER_HEIGHT, EXPLORER_LIST_PADDING};
 use crate::views::git::letter_color;
 use crate::views::location;
 use crate::views::scrollbars::{SCROLLBAR_GUTTER, scrollbar_overlay};
+use ted_ui::{file_icon, file_kind};
 
 actions!(
     explorer,
@@ -943,29 +942,6 @@ fn entry_items(
             ));
     }
     menu.separator()
-}
-
-/// The icon of a file of `kind` and its color, as in the design (#108): code in `warning`, text
-/// in `info`, data and configuration in `accent_text`, scripts in `success`, images in `danger`,
-/// the rest in `fg_subtle`.
-pub(crate) fn file_icon(kind: FileKind, palette: &Palette) -> (IconName, Hsla) {
-    match kind {
-        FileKind::Code => (IconName::FileCode, palette.warning),
-        FileKind::Web => (IconName::FileCode, palette.warning),
-        // As the 1.6.0 design: Lucide's coffee cup for Java and braces for Avro, no brand logos.
-        FileKind::Java => (IconName::Coffee, palette.warning),
-        FileKind::Avro => (IconName::FileBraces, palette.accent_text),
-        // As the design: Lucide's package and workflow, no brand logos.
-        FileKind::Maven => (IconName::Package, palette.danger),
-        FileKind::GitLabCi => (IconName::Workflow, palette.success),
-        FileKind::Text => (IconName::FileText, palette.info),
-        FileKind::Data => (IconName::FileCog, palette.accent_text),
-        FileKind::Script => (IconName::FileTerminal, palette.success),
-        FileKind::Image => (IconName::FileImage, palette.danger),
-        FileKind::Archive => (IconName::FileArchive, palette.fg_muted),
-        FileKind::Lock => (IconName::FileLock, palette.fg_subtle),
-        FileKind::Other => (IconName::File, palette.fg_subtle),
-    }
 }
 
 /// The size of the icons of the explorer's rows (1.0.0 design: 18 px, 16 before). The Git

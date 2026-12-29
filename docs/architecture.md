@@ -26,7 +26,8 @@ ted-app ──> ted-workspace ──> telaio-text
    ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff (from telaio)
    ├──────> ted-plugins ──> telaio-syntax
    ├──────> ted-tasks (standalone)
-   ├──────> plugins/internal/*: ted-format, ted-markdown ──> telaio-editor, telaio-syntax
+   ├──────> plugins/internal/*: ted-definition, ted-format, ted-markdown ──> telaio-editor, telaio-syntax
+   ├──────> ted-ui ──> telaio-editor, telaio-syntax
    └──────> ted-cli (standalone, depends on no other ted crate)
 ```
 
@@ -37,8 +38,10 @@ ted-app ──> ted-workspace ──> telaio-text
 | `ted-workspace` | Filesystem access. Reads files in the background, lists one folder at a time (lazily, honoring `.gitignore` and the exclude patterns), watches for changes, saves atomically (write a temporary file, then rename). | no |
 | `ted-plugins` | External plugins: the `.tedplugin` package and its manifest, the installed ones and the WebAssembly runtime. See [plugins.md](plugins.md). | no |
 | `ted-tasks` | The programs ted runs for the plugins: starting and stopping them with everything they started, their output as lines with colors, and the links in it. | no |
+| `ted-definition` | Internal plugin, in `plugins/internal/definition`: go to definition, go to implementations and Find usages over `ted-symbols`, their windows, settings and texts. | yes |
 | `ted-format` | Internal plugin, in `plugins/internal/format`: Format the file, its settings and its texts. | yes |
 | `ted-markdown` | Internal plugin, in `plugins/internal/markdown`: the Markdown preview, its views, its Mermaid diagrams and its settings. | yes |
+| `ted-ui` | What ted's views and the internal plugins paint alike: the line of a match and the icons of the files. | yes |
 | `ted-locales` | The checks of the translations, shared by the tests of ted and of the internal plugins. | no |
 | `ted-cli` | `-h/--help`, `-V/--version` and the path argument, `IDENTITY` (the `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`. | no |
 | `ted-app` | The gpui binary (`ted`). Views and glue. | yes |

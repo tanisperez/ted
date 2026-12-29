@@ -169,7 +169,7 @@ impl AppView {
                     .child(Icon::new(IconName::LoaderCircle).with_size(px(13.0)))
                     .child(op.progress_label())
             }))
-            .children(self.render_definition_status(&palette))
+            .children(self.definitions.read(cx).render_status(&palette))
             .children(ted_format::status(&self.formatter, &palette, cx))
             .child(div().flex_1())
             .children(status.map(|status| {

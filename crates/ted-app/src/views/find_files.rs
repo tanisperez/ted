@@ -38,17 +38,16 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
+use ted_ui::{file_icon, file_kind, match_text};
 use ted_workspace::{
     CONTEXT_LINES, ExplorerFilter, FileMask, find_lines, index_files, lines_around, read_text,
 };
 use telaio_text::{Buffer, SearchQuery};
 use telaio_ui::components::{CheckState, PrimaryButton, SecondaryButton, Splitter, TriCheckbox};
 
-use super::explorer::file_icon;
-use crate::state::file_icon::file_kind;
 use crate::state::find_files::{
-    Edges, FileResult, FindFiles, LineSpans, MAX_MATCHES, Part, Rect, Row, Scope, context_syntax,
-    list_height, pieces, place, resize, split, window_width,
+    Edges, FileResult, FindFiles, LineSpans, MAX_MATCHES, Rect, Row, Scope, context_syntax,
+    list_height, place, resize, split, window_width,
 };
 use crate::state::window::FindFilesGeometry;
 use crate::theme::PaletteExt;
@@ -1885,60 +1884,6 @@ impl FindFilesView {
             )
             .into_any_element()
     }
-}
-
-/// The text of a match's line, in its syntax colors: the match tinted (strong when `strong`),
-/// or, with a `replacement`, the old text struck through and the new one in green. `trim` leaves
-/// the indentation out, for the rows of the list. `syntax` is the line's spans.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn match_text(
-    text: &str,
-    range: &std::ops::Range<usize>,
-    trim: bool,
-    syntax: &[(std::ops::Range<usize>, Highlight)],
-    replacement: Option<&str>,
-    strong: bool,
-    colors: &SyntaxColors,
-    palette: &crate::theme::Palette,
-) -> AnyElement {
-    let (shown, pieces) = pieces(text, range, trim, syntax, replacement);
-    let highlights: Vec<_> = pieces
-        .into_iter()
-        .filter_map(|piece| {
-            let color = piece.highlight.and_then(|highlight| colors.get(highlight));
-            let style = match piece.part {
-                Part::Plain => HighlightStyle {
-                    color: Some(color?),
-                    ..Default::default()
-                },
-                Part::Match => HighlightStyle {
-                    color,
-                    background_color: Some(if strong {
-                        palette.accent.opacity(0.45)
-                    } else {
-                        palette.warning.opacity(0.24)
-                    }),
-                    ..Default::default()
-                },
-                Part::Old => HighlightStyle {
-                    color: Some(palette.fg_subtle),
-                    strikethrough: Some(StrikethroughStyle {
-                        thickness: px(1.0),
-                        color: Some(palette.fg_subtle),
-                    }),
-                    ..Default::default()
-                },
-                Part::New => HighlightStyle {
-                    background_color: Some(palette.success.opacity(0.2)),
-                    ..Default::default()
-                },
-            };
-            Some((piece.range, style))
-        })
-        .collect();
-    StyledText::new(shown)
-        .with_highlights(highlights)
-        .into_any_element()
 }
 
 /// A line of the preview in its syntax colors.

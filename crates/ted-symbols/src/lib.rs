@@ -20,6 +20,7 @@
 
 mod config;
 mod implementations;
+mod kind;
 mod languages;
 mod resolve;
 mod scripts;
@@ -37,6 +38,7 @@ use telaio_syntax::{
 
 pub use config::{config_definition, is_config, link_definition};
 pub use implementations::{Inheritance, has_supertypes};
+pub use kind::kind_letter;
 pub use resolve::{FileContext, Target};
 pub use usages::{Usage, UsageRules};
 

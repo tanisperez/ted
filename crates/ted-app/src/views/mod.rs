@@ -13,7 +13,6 @@ mod find_files_app;
 mod find_results;
 mod folder_icon;
 mod git;
-mod implementations;
 mod keyboard_menu;
 mod keymap;
 mod language_menu;
@@ -35,7 +34,6 @@ mod tabs;
 mod tasks;
 mod title_bar;
 mod update;
-mod usages;
 mod welcome;
 mod whats_new;
 

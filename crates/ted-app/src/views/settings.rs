@@ -266,7 +266,7 @@ impl AppView {
 pub fn apply_editor_settings(settings: &Settings, cx: &mut App) {
     set_indentation(settings.tab_size, settings.insert_spaces);
     super::languages::set_language_defaults(settings, cx);
-    cx.set_global(super::usages::CodeMenu {
+    cx.set_global(super::root::CodeMenu {
         definitions: settings.features.enabled(Feature::GoToDefinition),
         format: settings.features.enabled(Feature::Format),
     });
@@ -404,7 +404,15 @@ fn render_settings(weak: WeakEntity<AppView>, cx: &mut App) -> AnyElement {
                     });
                 },
             );
-            features_sections(weak.clone(), &palette, &settings, markdown, Some(format))
+            let definition = ted_definition::settings_rows(&view.definitions, &palette, cx);
+            features_sections(
+                weak.clone(),
+                &palette,
+                &settings,
+                markdown,
+                definition,
+                format,
+            )
         }
         SettingsCategory::Files => {
             let mut sections = vec![

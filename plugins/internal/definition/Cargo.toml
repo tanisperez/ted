@@ -1,0 +1,28 @@
+[package]
+name = "ted-definition"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+gpui-kit = { workspace = true }
+rust-i18n = { workspace = true }
+log = { workspace = true }
+ted-symbols = { path = "../../../crates/ted-symbols" }
+ted-ui = { path = "../../../crates/ted-ui" }
+ted-workspace = { path = "../../../crates/ted-workspace" }
+telaio-app = { workspace = true }
+telaio-editor = { workspace = true }
+telaio-syntax = { workspace = true }
+telaio-text = { workspace = true }
+telaio-ui = { workspace = true }
+toml = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+ted-locales = { path = "../../../crates/ted-locales" }
+
+[lints]
+workspace = true

@@ -25,12 +25,12 @@ use telaio_text::Selection;
 use telaio_ui::components::command_palette::highlighted_with;
 use telaio_ui::components::{PaletteHandles, PaletteHints, palette_list};
 
-use super::definition::SharedIndex;
 use super::root::AppView;
 use super::search::SearchResults;
-use crate::state::definitions::Location;
-use crate::state::palette::{self, Mode, SymbolHit, kind_letter};
+use crate::state::palette::{self, Mode, SymbolHit};
 use crate::theme::{Palette, PaletteExt};
+use ted_definition::{Location, SharedIndex};
+use ted_symbols::kind_letter;
 
 /// Side of a symbol's kind letter.
 const BADGE_SIZE: f32 = 18.0;
@@ -396,7 +396,7 @@ impl AppView {
         });
         SymbolSource {
             file,
-            index: Arc::clone(&self.definitions.index),
+            index: self.definitions.read(cx).index(),
             folder_on: folder_open
                 && self.feature_on(crate::state::features::Feature::GoToDefinition),
             folder_open,

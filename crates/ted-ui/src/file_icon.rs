@@ -4,6 +4,10 @@
 
 use std::sync::{PoisonError, RwLock};
 
+use gpui_kit::Hsla;
+use gpui_kit::assets::IconName;
+use telaio_ui::Palette;
+
 /// What a file holds, as far as its icon goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
@@ -122,6 +126,29 @@ fn built_in_kind(name: &str) -> FileKind {
         "zip" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "zst" | "7z" | "rar" | "jar" | "war"
         | "deb" | "rpm" | "dmg" | "iso" | "apk" | "appimage" => FileKind::Archive,
         _ => FileKind::Other,
+    }
+}
+
+/// The icon of a file of `kind` and its color, as in the design (#108): code in `warning`, text
+/// in `info`, data and configuration in `accent_text`, scripts in `success`, images in `danger`,
+/// the rest in `fg_subtle`.
+pub fn file_icon(kind: FileKind, palette: &Palette) -> (IconName, Hsla) {
+    match kind {
+        FileKind::Code => (IconName::FileCode, palette.warning),
+        FileKind::Web => (IconName::FileCode, palette.warning),
+        // As the 1.6.0 design: Lucide's coffee cup for Java and braces for Avro, no brand logos.
+        FileKind::Java => (IconName::Coffee, palette.warning),
+        FileKind::Avro => (IconName::FileBraces, palette.accent_text),
+        // As the design: Lucide's package and workflow, no brand logos.
+        FileKind::Maven => (IconName::Package, palette.danger),
+        FileKind::GitLabCi => (IconName::Workflow, palette.success),
+        FileKind::Text => (IconName::FileText, palette.info),
+        FileKind::Data => (IconName::FileCog, palette.accent_text),
+        FileKind::Script => (IconName::FileTerminal, palette.success),
+        FileKind::Image => (IconName::FileImage, palette.danger),
+        FileKind::Archive => (IconName::FileArchive, palette.fg_muted),
+        FileKind::Lock => (IconName::FileLock, palette.fg_subtle),
+        FileKind::Other => (IconName::File, palette.fg_subtle),
     }
 }
 

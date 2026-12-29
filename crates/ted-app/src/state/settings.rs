@@ -817,8 +817,9 @@ fn as_f32(value: &toml::Value) -> Option<f32> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
-    use crate::state::features::{DefinitionLanguage, Feature};
+    use crate::state::features::Feature;
     use pretty_assertions::assert_eq;
+    use ted_definition::DefinitionLanguage;
 
     #[test]
     fn the_color_theme_is_read_and_falls_back_to_blue_moon() {
@@ -1003,7 +1004,7 @@ mod tests {
                 let mut features = Features::default();
                 features.set(Feature::Minimap, false);
                 features.set(Feature::Vim, true);
-                features.add_definition_language(DefinitionLanguage::Rust);
+                features.definition.add(DefinitionLanguage::Rust);
                 features
             },
             tab_size: 2,

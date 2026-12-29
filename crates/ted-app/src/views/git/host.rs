@@ -16,12 +16,12 @@ use crate::state::features::Feature;
 use crate::state::launch::Target;
 use crate::state::settings::{GitCommitAction, GitPull, Settings, SettingsCategory};
 
-use super::super::explorer::{ICON_SIZE, file_icon};
+use super::super::explorer::ICON_SIZE;
 use super::super::folder_icon::folder_icon;
 use super::super::root::{AppView, DocumentView, SidePanel};
 use super::{GitConfig, GitEvent, GitHost, GitModel, GitPanel};
-use crate::state::file_icon::file_kind;
 use crate::theme::PaletteExt;
+use ted_ui::{file_icon, file_kind};
 
 /// The start of the message of the stashes ted makes itself on "Stash and check out".
 const AUTO_STASH_PREFIX: &str = "ted-auto:";

@@ -7,9 +7,9 @@ use ted_plugins::{Host, Installed, LanguageIcon, PluginPanel, add_languages, ins
 use super::plugin_panel::PanelSlot;
 use super::root::AppView;
 use crate::state::config::config_dir;
-use crate::state::file_icon::{FileKind, set_added_kinds};
 use crate::state::keymap::{PanelCommand, set_plugin_commands};
 use crate::state::whats_new::VERSION;
+use ted_ui::{FileKind, set_added_kinds};
 
 /// The folder of the plugins, in the config directory.
 const PLUGINS_DIR: &str = "plugins";
@@ -76,7 +76,8 @@ impl AppView {
     fn plugin_languages_changed(&mut self, cx: &mut Context<Self>) {
         self.settings.languages.languages_changed();
         super::languages::set_language_defaults(&self.settings, cx);
-        self.update_resolutions();
+        self.definitions
+            .update(cx, |definitions, _| definitions.update_resolutions());
         self.detect_languages_again(cx);
         // The icons of the explorer and the tabs.
         cx.notify();

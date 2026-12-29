@@ -32,6 +32,8 @@ ted-workspace = { path = "../ted-workspace" }
 ted-symbols = { path = "../ted-symbols" }
 ted-plugins = { path = "../ted-plugins" }
 ted-tasks = { path = "../ted-tasks" }
+ted-ui = { path = "../ted-ui" }
+ted-definition = { path = "../../plugins/internal/definition" }
 ted-format = { path = "../../plugins/internal/format" }
 ted-markdown = { path = "../../plugins/internal/markdown" }
 chrono = { workspace = true }

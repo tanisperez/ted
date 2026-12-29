@@ -16,7 +16,7 @@ use crate::state::locale::plural;
 use crate::theme::PaletteExt;
 use crate::theme::metrics::FIND_FILES_ROW_HEIGHT;
 
-use super::find_files::match_text;
+use ted_ui::match_text;
 use telaio_editor::SyntaxColors;
 
 /// A row of the list: a file, or one of its matches.

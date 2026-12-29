@@ -25,26 +25,29 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
-use ted_symbols::{Target, Usage, UsageRules};
+use ted_symbols::{Target, Usage, UsageRules, kind_letter};
+use ted_ui::{file_icon, file_kind, match_text};
 use telaio_editor::Highlight;
 use telaio_editor::SyntaxColors;
 use telaio_editor::views::editor::EditorView;
 use telaio_syntax::Language;
 
-use super::definition::SharedIndex;
-use super::find_files::match_text;
-use super::implementations::implementations_of;
-use super::root::{AppView, DocumentView};
-use crate::actions::FindUsages;
-use crate::state::features::Resolution;
-use crate::state::keymap;
-use crate::state::locale::plural;
-use crate::state::palette::kind_letter;
-use crate::state::usage_kind::is_write;
-use crate::theme::PaletteExt;
-use crate::theme::metrics::FIND_FILES_ROW_HEIGHT;
+use telaio_ui::PaletteExt;
 use telaio_ui::components::EmptyState;
 
+use crate::implementations::implementations_of;
+use crate::resolve::{SharedIndex, usage_target};
+use crate::settings::Resolution;
+use crate::usage_kind::is_write;
+use crate::{DefinitionEvent, Definitions, cursor_location};
+
+/// The translation of `<key>.one` or `<key>.other` for `count`.
+pub(crate) fn plural(key: &str, count: usize) -> String {
+    telaio_app::plural!(key, count)
+}
+
+/// Height of a row of the tab, as the results of Find in files.
+const ROW_HEIGHT: f32 = 26.0;
 /// Files read per batch: results show after each one.
 const BATCH: usize = 64;
 /// Files over this size are not searched, as the index.
@@ -101,7 +104,7 @@ struct TargetList {
 }
 
 /// What the tab asks of the app.
-pub(crate) enum UsagesEvent {
+pub enum UsagesEvent {
     Open {
         path: PathBuf,
         offset: Range<usize>,
@@ -123,7 +126,9 @@ const POPUP_FILE_WIDTH: f32 = 190.0;
 impl EventEmitter<UsagesEvent> for UsagesView {}
 
 /// The tab.
-pub(crate) struct UsagesView {
+pub struct UsagesView {
+    /// The keys of Find usages.
+    keys: fn() -> String,
     name: String,
     /// The definition looked for: its kind, signature, type and place.
     target: Target,
@@ -153,10 +158,12 @@ impl UsagesView {
         target: Target,
         root: Option<&Path>,
         resolved: bool,
+        keys: fn() -> String,
         cx: &mut Context<Self>,
     ) -> Self {
         let relative = relative(&target.path, root);
         Self {
+            keys,
             name,
             target_place: format!("{relative}:{}", target.line + 1),
             target,
@@ -185,7 +192,7 @@ impl UsagesView {
     }
 
     /// The tab's title: `Usages: save`.
-    pub(crate) fn title(&self) -> String {
+    pub fn title(&self) -> String {
         match self.only() {
             Some(ListKind::Implementations) => {
                 t!("implementations.tab_title", name = self.name.as_str()).into_owned()
@@ -481,14 +488,12 @@ impl UsagesView {
         let base = h_flex()
             .id(("usage-row", index))
             .w_full()
-            .h(px(FIND_FILES_ROW_HEIGHT))
+            .h(px(ROW_HEIGHT))
             .items_center()
             .text_size(px(12.5))
             .on_click(cx.listener(move |view, _, _, cx| view.open_row(index, cx)));
         match row {
-            Row::Section(_) | Row::Target(_) => {
-                self.render_target_row(index, FIND_FILES_ROW_HEIGHT, cx)
-            }
+            Row::Section(_) | Row::Target(_) => self.render_target_row(index, ROW_HEIGHT, cx),
             Row::Doubtful => {
                 let count: usize = self.doubtful.iter().map(|file| file.uses.len()).sum();
                 let icon = match self.doubtful_open {
@@ -585,8 +590,7 @@ impl UsagesView {
         };
         let selected = self.selected == Some(index);
         let hover = palette.hover;
-        let (icon, color) =
-            super::explorer::file_icon(crate::state::file_icon::file_kind(file.name()), &palette);
+        let (icon, color) = file_icon(file_kind(file.name()), &palette);
         h_flex()
             .id(("usage-popup-row", index))
             .w_full()
@@ -772,7 +776,10 @@ impl UsagesView {
                     telaio_ui::components::IconButton::new("usages-pin", IconName::Pin)
                         .box_size(24.0)
                         .icon_size(14.0)
-                        .tooltip(keymap::with_keys(t!("usages.pin"), "find_usages"))
+                        .tooltip(match (self.keys)() {
+                            keys if keys.is_empty() => t!("usages.pin").into_owned(),
+                            keys => format!("{} ({keys})", t!("usages.pin")),
+                        })
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(UsagesEvent::Pin))),
                 );
         let shown = self.rows.len().clamp(1, POPUP_ROWS) as f32;
@@ -815,7 +822,7 @@ impl UsagesView {
                 )
                 .child(label)
         };
-        let again = keymap::hint("find_usages");
+        let again = (self.keys)();
         let hints = h_flex()
             .flex_none()
             .h(px(28.0))
@@ -914,28 +921,28 @@ pub(crate) struct UsagesPopup {
     _subscription: Subscription,
 }
 
-impl AppView {
-    /// `Alt+F7` and `Shift+F12`: the uses of the definition of the name at the cursor, in the
-    /// floating window, highlighted in the file. Pressed again with the window open: the list
+impl Definitions {
+    /// `Alt+F7` and `Shift+F12`: the uses of the definition of the name at the cursor of `editor`,
+    /// in the floating window, highlighted in the file. Pressed again with the window open: the list
     /// goes to a tab.
-    pub(crate) fn on_find_usages(
+    pub fn find_usages(
         &mut self,
-        _: &FindUsages,
+        editor: Option<&Entity<EditorView>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.usages_popup.is_some() {
-            self.pin_usages(window, cx);
+            self.pin_usages(cx);
             return;
         }
-        let Some(editor) = self.editor().cloned() else {
+        let Some(editor) = editor else {
             return;
         };
         let offset = {
             let state = &editor.read(cx).state;
             state.buffer.position_to_offset(state.cursor)
         };
-        self.find_usages_at(&editor, offset, window, cx);
+        self.find_usages_at(editor, offset, window, cx);
     }
 
     /// The floating window for the name at `offset` of `editor`: what implements it (#217) and
@@ -958,16 +965,14 @@ impl AppView {
                 syntax.link_at(offset).map(|(_, target)| target),
             )
         };
-        let (Some(resolution), Some(path)) =
-            (self.settings.features.definition_resolution(language), path)
-        else {
-            self.show_definition_notice(t!("usages.unavailable").into_owned().into(), cx);
+        let (Some(resolution), Some(path)) = (self.resolution(language), path) else {
+            self.show_notice(t!("usages.unavailable").into_owned().into(), cx);
             return;
         };
-        let shared = Arc::clone(&self.definitions.index);
+        let shared = Arc::clone(&self.index);
         let find =
             cx.background_spawn(async move {
-                let (name, targets) = super::definition::usage_target(
+                let (name, targets) = usage_target(
                     &shared,
                     resolution,
                     language,
@@ -1035,10 +1040,9 @@ impl AppView {
                         cx,
                     )
                 }
-                Err(name) => view.show_definition_notice(
-                    t!("definition.none", name = name).into_owned().into(),
-                    cx,
-                ),
+                Err(name) => {
+                    view.show_notice(t!("definition.none", name = name).into_owned().into(), cx)
+                }
             });
         })
         .detach();
@@ -1061,10 +1065,16 @@ impl AppView {
         let Some(first) = targets.first().cloned() else {
             return;
         };
-        let root = self.definitions_root();
+        let (root, keys) = (self.root(), self.usages_keys);
         let view = cx.new(|cx| {
-            let mut view =
-                UsagesView::new(name.clone(), first, root.as_deref(), resolution.full, cx);
+            let mut view = UsagesView::new(
+                name.clone(),
+                first,
+                root.as_deref(),
+                resolution.full,
+                keys,
+                cx,
+            );
             view.popup = true;
             view.current = Some(current);
             view.list = (!implementations.is_empty()).then(|| TargetList {
@@ -1099,9 +1109,9 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let root = self.definitions_root();
+        let (root, keys) = (self.root(), self.usages_keys);
         let view = cx.new(|cx| {
-            let mut view = UsagesView::new(name, target, root.as_deref(), true, cx);
+            let mut view = UsagesView::new(name, target, root.as_deref(), true, keys, cx);
             view.popup = true;
             view.searching = false;
             view.list = Some(TargetList {
@@ -1132,13 +1142,14 @@ impl AppView {
             |this, _, event: &UsagesEvent, window, cx| match event {
                 UsagesEvent::Open { path, offset } => {
                     let (path, offset) = (path.clone(), offset.clone());
-                    this.close_usages_popup(false, window, cx);
                     // Back (Alt+Left) returns to where it was asked from.
-                    let from = this.cursor_location(cx);
-                    this.go_to_symbol(from, Some(path), None, offset, window, cx);
+                    let from = (this.usages_popup.as_ref())
+                        .and_then(|popup| cursor_location(&popup.editor, cx));
+                    this.close_usages_popup(false, window, cx);
+                    this.jump(from, path, offset, cx);
                 }
                 UsagesEvent::Close => this.close_usages_popup(true, window, cx),
-                UsagesEvent::Pin => this.pin_usages(window, cx),
+                UsagesEvent::Pin => this.pin_usages(cx),
             },
         );
         let focus = view.read(cx).focus_handle.clone();
@@ -1166,18 +1177,18 @@ impl AppView {
 
     /// The pin, or Alt+F7 again: the floating window's list goes to a usages tab, with its
     /// search going on.
-    fn pin_usages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn pin_usages(&mut self, cx: &mut Context<Self>) {
         let Some(popup) = self.usages_popup.take() else {
             return;
         };
         let view = popup.view;
         view.update(cx, |view, cx| view.move_to_tab(cx));
-        self.show_usages_tab(view, window, cx);
+        cx.emit(DefinitionEvent::OpenUsages(view));
         cx.notify();
     }
 
     /// The floating window, under the cursor it was asked from, over everything.
-    pub(crate) fn render_usages_popup(&self) -> Option<AnyElement> {
+    pub fn render_usages_popup(&self) -> Option<AnyElement> {
         let popup = self.usages_popup.as_ref()?;
         Some(
             deferred(
@@ -1191,43 +1202,6 @@ impl AppView {
         )
     }
 
-    /// Shows `view` in a usages tab, focused.
-    fn show_usages_tab(
-        &mut self,
-        view: Entity<UsagesView>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let subscription = cx.subscribe_in(
-            &view,
-            window,
-            |this, view, event: &UsagesEvent, window, cx| match event {
-                UsagesEvent::Open { path, offset } => {
-                    this.reveal(path.clone(), offset.clone(), window, cx)
-                }
-                UsagesEvent::Close => {
-                    let id = this.documents.items().iter().find_map(|document| {
-                        matches!(&document.view, DocumentView::Usages(open) if open == view)
-                            .then_some(document.id)
-                    });
-                    if let Some(id) = id {
-                        this.close_unchecked(id, window, cx);
-                    }
-                }
-                UsagesEvent::Pin => {}
-            },
-        );
-        let title = view.read(cx).title();
-        self.open_document_view(DocumentView::Usages(view.clone()), Some(title), window, cx);
-        if let Some(index) = self.documents.active_index()
-            && let Some(document) = self.documents.get_mut(index)
-        {
-            document._subscription = Some(subscription);
-        }
-        let focus = view.read(cx).focus_handle.clone();
-        focus.focus(window, cx);
-    }
-
     /// Reads the indexed files of the languages go to definition resolves, a batch at a time in
     /// the background, and gives their uses to `view` as they are found.
     fn search_usages(
@@ -1238,7 +1212,7 @@ impl AppView {
         root: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let shared: SharedIndex = Arc::clone(&self.definitions.index);
+        let shared: SharedIndex = Arc::clone(&self.index);
         let paths = shared
             .read()
             .ok()
@@ -1250,7 +1224,7 @@ impl AppView {
             .collect::<std::collections::HashSet<_>>()
             .into_iter()
             .filter_map(|language| {
-                let resolution = self.settings.features.definition_resolution(language)?;
+                let resolution = self.resolution(language)?;
                 Some((
                     language,
                     UsageRules {
@@ -1267,11 +1241,9 @@ impl AppView {
         paths.sort();
         // The open files from their editors, unsaved changes included.
         let open: HashMap<PathBuf, String> = self
-            .documents
-            .items()
+            .open_editors()
             .iter()
-            .filter_map(|document| {
-                let editor = document.editor()?;
+            .filter_map(|editor| {
                 let editor = editor.read(cx);
                 Some((editor.state.path.clone()?, editor.text().to_string()))
             })
@@ -1353,13 +1325,3 @@ fn read_text<'a>(
         .ok()
         .map(std::borrow::Cow::Owned)
 }
-
-/// Whether the editor's menu has Go to definition and Find usages: go to definition is on. Set
-/// with the editor settings.
-pub(crate) struct CodeMenu {
-    pub(crate) definitions: bool,
-    /// Format the file is on (#120).
-    pub(crate) format: bool,
-}
-
-impl Global for CodeMenu {}

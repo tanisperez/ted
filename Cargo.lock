@@ -7179,12 +7179,14 @@ dependencies = [
  "serde",
  "serde_json",
  "ted-cli",
+ "ted-definition",
  "ted-format",
  "ted-locales",
  "ted-markdown",
  "ted-plugins",
  "ted-symbols",
  "ted-tasks",
+ "ted-ui",
  "ted-workspace",
  "telaio-app",
  "telaio-diff",
@@ -7204,6 +7206,26 @@ name = "ted-cli"
 version = "2.0.0-dev"
 dependencies = [
  "telaio-app",
+]
+
+[[package]]
+name = "ted-definition"
+version = "2.0.0-dev"
+dependencies = [
+ "gpui-kit",
+ "log",
+ "pretty_assertions",
+ "rust-i18n",
+ "ted-locales",
+ "ted-symbols",
+ "ted-ui",
+ "ted-workspace",
+ "telaio-app",
+ "telaio-editor",
+ "telaio-syntax",
+ "telaio-text",
+ "telaio-ui",
+ "toml 1.2.1+spec-1.1.0",
 ]
 
 [[package]]
@@ -7285,6 +7307,17 @@ dependencies = [
  "process-wrap",
  "signal-hook",
  "tempfile",
+]
+
+[[package]]
+name = "ted-ui"
+version = "2.0.0-dev"
+dependencies = [
+ "gpui-kit",
+ "pretty_assertions",
+ "telaio-editor",
+ "telaio-syntax",
+ "telaio-ui",
 ]
 
 [[package]]

@@ -34,10 +34,9 @@ use crate::state::launch::{Target, shorten_path};
 use crate::state::palette::{self, ActionId, MAX_FILE_RESULTS, Match, Mode, SymbolHit};
 use crate::theme::{Palette, PaletteExt};
 
-use super::explorer::file_icon;
 use super::root::AppView;
 use super::search_symbols::{Preview, SharedPreview, SymbolSource, render_symbols};
-use crate::state::file_icon::file_kind;
+use ted_ui::{file_icon, file_kind};
 use telaio_editor::views::editor::KEY_CONTEXT as EDITOR_CONTEXT;
 
 /// The most files listed for a folder. Past it the search says only the first ones are searched.
