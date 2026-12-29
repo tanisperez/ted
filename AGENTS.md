@@ -20,8 +20,8 @@ instant, with big files too. Every decision trades features for speed when the t
 Two modes, from the design:
 
 - **File mode**: `ted some/file.txt` opens that file alone, with no explorer and no tabs.
-- **Folder mode**: `ted some/folder` (or Open folder) shows the explorer, the document tabs and,
-  later, the Git panel.
+- **Folder mode**: `ted some/folder` (or Open folder) shows the explorer, the document tabs and
+  the Git panel.
 - With no argument, the empty state lists recent folders and recent files.
 
 It is a desktop project, unrelated to the Expo mobile apps in `~/dev`. Do not reuse the
@@ -33,7 +33,8 @@ Expo/React Native conventions here.
   repository `tanisperez/ted`.
 - License: Apache-2.0, as Postino.
 - Stack: Rust (edition 2024, stable toolchain) + `gpui-kit` 1.0.0 + telaio (`telaio-ui`,
-  `telaio-app`) pinned to one tag in `[workspace.dependencies]`, (`v0.56.0` today), plus `telaio-git`, the git client shared with Postino.
+  `telaio-app` and the editor and Git crates, see "Architecture") pinned to one tag in
+  `[workspace.dependencies]`.
   `cargo tree -d --depth 0 | grep gpui` must stay empty.
 - **Text engine: our own.** No `gpui-kit` `InputState` for the document editor: it costs about
   460 MB of RSS for a 15 MB file in Postino and we do not control its render cost. ted has its
@@ -71,16 +72,16 @@ Expo/React Native conventions here.
 - Diff side by side (decided on 2026-12-13, #144): an IntelliJ style comparer, two telaio editors
   (the left read only, the file on disk editable and saved with Ctrl+S from the diff tab) and a
   strip with `»` (revert) per block. A `«` to stage was tried and dropped. Since 1.2.0 (#151) the
-  left side is `HEAD`, the strip holds the line numbers of both sides and a check per block.
+  left side is `HEAD`, the strip holds the line numbers of both sides and a check per block. Its
+  blocks are computed in memory with `similar` (the version gpui-component builds), not with git, so
+  they follow every keystroke. The comparer and the one column diff (`UnifiedView`, #167) are telaio's
+  `telaio-diff`, and the workspace switcher (#139) its `WorkspaceSwitcher`: ted keeps only the glue
+  (`views/git/diff_view.rs`, `views/title_bar.rs`).
 - Commits follow IntelliJ's model (decided on 2026-12-14, #151): the panel's checks and the
   comparer's per block checks are the selection of the next commit (`telaio_git_ui::selection`),
   never the git index. Committing builds a temporary index from `HEAD` with what is checked
   (`telaio_git::Repo::commit_selection`, `GIT_INDEX_FILE`), then resets the committed paths in
-  the real index. Stage and Unstage left the panel. Its blocks are computed in memory with `similar` (the version
-  gpui-component builds), not with git, so they follow every keystroke. The comparer moved to
-  telaio's `telaio-diff` in telaio 0.38.0, and the workspace switcher (#139) to its
-  `WorkspaceSwitcher`, for Postino to share them: ted keeps only the glue (`views/git/diff_view.rs`,
-  `views/title_bar.rs`). The one column diff moved to `telaio-diff` too (`UnifiedView`, #167).
+  the real index. The panel has no Stage or Unstage.
 - Go to definition (decided on 2026-12-15, #168): tree-sitter only, no language server and no
   Eclipse. telaio-syntax extracts declarations and references, `ted-symbols` indexes the open
   folder in memory and resolves by name with the imports and the package, nothing outside the
@@ -131,27 +132,26 @@ Expo/React Native conventions here.
   had (`last-open.toml`, #215).
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
   `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`, `ted colores`, `ted temas`, `ted 1.8.0`, `ted 1.9.0`, `ted 1.9.0 implementaciones`, `ted 1.9.0 teclado`). UI changes are designed there first; read its pages with
-  the Artifact tool, never a local copy. There is no local `design_system/` folder any more
-  (removed on 2026-11-07).
+  the Artifact tool, never a local copy.
+- Soft wrap (#43): Alt+Z, the status bar toggle and the `word_wrap` setting for code. Markdown and
+  plain text always wrap.
+- Multiple cursors (#20) work as in IntelliJ: Alt+click, and column selection with the middle button,
+  which never pastes the primary selection.
 
 ## Pending decisions (ask before choosing)
 
 - Other channels (Flathub, Homebrew, winget) and publishing to the AUR: not before the user asks.
 - Language of the user docs (English for now, as everything in the repository).
-- Split views: not planned; ask before designing them. Soft wrap was decided on 2026-11-01 and
-  is in 0.3.0 (#43): Alt+Z, the status bar toggle, the `word_wrap` setting for code, Markdown
-  and plain text always wrapping. The per-language table of Settings in design v3 is not built. The minimap was decided on
-  2026-10-30: it is in 0.1.0 (#16), built directly in the style of VS Code and Zed from the design
-  tokens. Multiple cursors were decided on 2026-10-30: they are in 0.2.0 (#20), as in IntelliJ
-  (Alt+click, column selection with the middle button, which never pastes the primary selection).
+- Split views: not planned; ask before designing them.
+- The per-language table of Settings in design v3: not built.
 - Files bigger than the 100 MB target (memory mapping, lazy loading): only if the user asks.
 - Encodings other than UTF-8 (UTF-16, Latin-1): 0.1.0 opens UTF-8 and shows anything else as
   lossy or read only; ask before adding real support.
 
 ## Architecture
 
-A Cargo workspace of small crates, UI kept thin. Planned layout (update this diagram when a
-crate is added). Dependency direction, no cycles, no crate depends on `ted-app`:
+A Cargo workspace of small crates, UI kept thin (update this diagram when a crate is added).
+Dependency direction, no cycles, no crate depends on `ted-app`:
 
 ```
 ted-app ──> ted-workspace ──> telaio-text
@@ -243,8 +243,8 @@ load time.
 
 - Unit tests in every library crate, with fixtures under `tests/fixtures/`. Buffer edits and undo
   get property style tests against a plain `String` model.
-- Visual checks in the real app as in the shared rules (section 17): XWayland, `xdotool`,
-  `spectacle`, isolated `XDG_CONFIG_HOME` and `XDG_STATE_HOME`, killing only our own PID.
+- Visual checks in the headless sway of the shared rules (section 17), with isolated
+  `XDG_CONFIG_HOME` and `XDG_STATE_HOME`, killing only our own PID.
 - Debug hooks, read once at startup: `TED_LOG=<level>`, `TED_OPEN=<state>` (`settings`,
   `settings-about`, `components`).
 
@@ -252,7 +252,7 @@ load time.
 
 - Git remote `origin` is `tanisperez/ted`. Commits are fine; never `git push` unless the user says
   so explicitly. Commit messages, issues and pull requests in English.
-- Work is tracked in the GitHub milestone of each version (`gh issue list --milestone 0.1.0`).
+- Work is tracked in the GitHub milestone of each version (`gh issue list --milestone X.Y.Z`).
   Complex issues go on a branch.
 - Keep changes small and traceable to the request. Do not refactor unrelated code.
 - Run `make format`, `make lint` and `make test` before considering a task done.
@@ -262,5 +262,5 @@ load time.
 
 ## Commands
 
-See `make help`. Main targets: `run`, `build`, `release`, `check`, `lint`, `format`, `test`, and
-`bench-files` once #4 adds it.
+See `make help`. Main targets: `run`, `build`, `release`, `check`, `lint`, `format`, `test`,
+`bench-files`, `docs`.

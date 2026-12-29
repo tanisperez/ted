@@ -30,7 +30,7 @@ See and commit what changed, a block at a time:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/img/git-dark.webp">
-  <img src="site/img/git-light.webp" alt="The Git panel next to the diff of a file, with Stage and Revert on each block of changes.">
+  <img src="site/img/git-light.webp" alt="The Git panel with its changes and commit box next to the side by side diff of a file, with a revert arrow and a check on each block.">
 </picture>
 
 ## Install
