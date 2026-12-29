@@ -1,6 +1,7 @@
-//! Go to definition in a Maven POM, a GitLab CI pipeline and a JSP (#177, #178, #180): what
-//! telaio-syntax's [`config_reference_at`] finds under the cursor, resolved to a file of the
-//! folder or to the definitions of that name, those of the same file first.
+//! Go to definition in a Maven POM and a GitLab CI pipeline (#177, #178), and the links of the
+//! languages of the plugins (#225): what telaio-syntax's [`config_reference_at`] or the plugin finds
+//! under the cursor, resolved to a file of the folder or to the definitions of that name, those of
+//! the same file first.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -11,10 +12,7 @@ use crate::{SymbolIndex, Target};
 
 /// Whether go to definition reads `language` with [`config_definition`].
 pub fn is_config(language: Language) -> bool {
-    matches!(
-        language,
-        Language::Maven | Language::GitLabCi | Language::Jsp
-    )
+    matches!(language, Language::Maven | Language::GitLabCi)
 }
 
 /// The definitions of what is under `offset` of `text`, the file at `path`: `None` when there is
@@ -65,7 +63,6 @@ pub fn config_definition(
                     !(target.path == path && target.name_range == range)
                         && fits(target.kind, &target.signature)
                 })
-                .filter(|target| language != Language::Jsp || target.kind.is_type())
                 .collect();
             match found.is_empty() {
                 true => Err(name),
@@ -239,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn a_jsp_include_is_found_from_the_web_root() {
+    fn a_link_to_a_file_is_found_from_the_web_root() {
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path();
         write(
@@ -247,15 +244,37 @@ mod tests {
             &[("web/WEB-INF/footer.jsp", ""), ("web/shop/header.jspf", "")],
         );
         let path = root.join("web/shop/index.jsp");
-        let page =
-            "<%@ include file=\"header.jspf\" %>\n<jsp:include page=\"/WEB-INF/footer.jsp\"/>\n";
-        let go = |needle: &str| {
-            let offset = page.find(needle).unwrap() + 1;
-            config_definition(None, Some(root), Language::Jsp, page, offset, &path)
-                .unwrap()
-                .map(|targets| targets[0].path.clone())
+        let go = |written: &str| {
+            let target = ConfigTarget::File(written.into());
+            link_definition(None, Some(root), &target, &path).map(|targets| targets[0].path.clone())
         };
-        assert_eq!(go("header"), Ok(root.join("web/shop/header.jspf")));
-        assert_eq!(go("WEB-INF"), Ok(root.join("web/WEB-INF/footer.jsp")));
+        assert_eq!(go("header.jspf"), Ok(root.join("web/shop/header.jspf")));
+        assert_eq!(
+            go("/WEB-INF/footer.jsp"),
+            Ok(root.join("web/WEB-INF/footer.jsp"))
+        );
+        assert_eq!(go("other.jsp"), Err("other.jsp".into()));
+    }
+
+    #[test]
+    fn a_link_to_a_type_leaves_the_rest_out() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        write(
+            root,
+            &[
+                ("a/Order.java", "package a; class Order {}"),
+                ("b/Shop.java", "package b; class Shop { void Order() {} }"),
+            ],
+        );
+        let filter = ted_workspace::ExplorerFilter::new(root, &[]);
+        let index = SymbolIndex::build(&filter, root, [Language::Java].into());
+        let count = |target: ConfigTarget| {
+            link_definition(Some(&index), Some(root), &target, &root.join("x.jsp"))
+                .map(|targets| targets.len())
+        };
+        assert_eq!(count(ConfigTarget::Type("Order".into())), Ok(1));
+        assert_eq!(count(ConfigTarget::Name("Order".into())), Ok(2));
+        assert_eq!(count(ConfigTarget::Type("Nope".into())), Err("Nope".into()));
     }
 }

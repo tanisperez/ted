@@ -130,13 +130,16 @@ Expo/React Native conventions here.
 - Tabs come back per folder and Git branch (#214): `state/session.rs` holds the lists, one file per
   folder under `sessions/`, and `views/session.rs` the glue. After an update ted opens again what it
   had (`last-open.toml`, #215).
-- Plugins (decided on 2026-12-29, milestone 2.0.0, not built yet): external plugins are WebAssembly
+- Plugins (decided on 2026-12-29, milestone 2.0.0, in progress): external plugins are WebAssembly
   (`wasmtime`), one `.tedplugin` file for every platform, with declared permissions. They never use
   gpui: they describe panels and ted paints them. Git, Vim, the minimap, the Markdown preview, go to
-  definition and format stay inside ted, the last two and Vim off in new installs. JSP moves out and
-  npm is new, both external. Official plugins live in `plugins/internal/` and `plugins/external/`,
+  definition and format stay inside ted, the last two and Vim off in new installs. JSP (moved out
+  in #230) and npm are external. Official plugins live in `plugins/internal/` and `plugins/external/`,
   the catalog in `ted.tanis.codes/plugins`. Startup must not pay for them: only manifests are read,
-  in the background. No Maven nor Java language server for now.
+  in the background. No Maven nor Java language server for now. `plugins/external` is a workspace of
+  its own, with its lock file, and `plugins/api` (`ted-plugin-api`) is the crate the plugins are
+  written with. `make plugins` builds their packages and `make plugins-check` tests them, also
+  loaded by ted-plugins. Both need the `wasm32-unknown-unknown` target.
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
   `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`, `ted colores`, `ted temas`, `ted 1.8.0`, `ted 1.9.0`, `ted 1.9.0 implementaciones`, `ted 1.9.0 teclado`, `ted 2.0.0 plugins`, `ted 2.0.0 npm`, `ted 2.0.0 catalogo`). UI changes are designed there first; read its pages with
   the Artifact tool, never a local copy.
@@ -277,4 +280,4 @@ load time.
 ## Commands
 
 See `make help`. Main targets: `run`, `build`, `release`, `check`, `lint`, `format`, `test`,
-`bench-files`, `docs`.
+`bench-files`, `docs`, `plugins`, `plugins-check`.

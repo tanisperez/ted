@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help run build release check lint lint-fix format format-check test clean bench-files docs
+.PHONY: help run build release check lint lint-fix format format-check test clean bench-files docs plugins plugins-check
 
 help:
 	@echo "Usage: make [target]"
@@ -17,6 +17,8 @@ help:
 	@echo "  clean         Remove build artifacts"
 	@echo "  bench-files   Generate the bench fixtures under target/bench-files/"
 	@echo "  docs          Build the user documentation of the website into site/docs/"
+	@echo "  plugins       Build the packages of the external plugins (needs the wasm32 target)"
+	@echo "  plugins-check Check, lint and test the external plugins and their packages"
 
 run:
 	cargo run
@@ -53,3 +55,12 @@ bench-files:
 
 docs:
 	python3 site/docs-src/build.py
+
+plugins:
+	plugins/build.py
+
+plugins-check: plugins
+	cd plugins/external && cargo fmt --all -- --check
+	cd plugins/external && cargo clippy --all-targets -- -D warnings
+	cd plugins/external && cargo test
+	cargo test -p ted-plugins --test external -- --ignored

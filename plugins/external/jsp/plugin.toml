@@ -1,0 +1,17 @@
+id = "jsp"
+name = "JSP"
+version = "1.0.0"
+api = 1
+ted = "2.0"
+description = "Colors for the scriptlets, directives and EL of JSP pages, and go to definition on includes and classes."
+author = "The ted project"
+homepage = "https://ted.tanis.codes/plugins/jsp"
+
+[[languages]]
+id = "jsp"
+name = "JSP"
+extensions = ["jsp", "jspf", "jspx", "tag"]
+comment = ["<%--", "--%>"]
+grammar = "html"
+icon = "web"
+analyze = true

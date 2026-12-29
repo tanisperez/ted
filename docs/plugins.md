@@ -3,6 +3,20 @@
 How `ted-plugins` packages, installs and runs a plugin. The API is **experimental** in ted 2.0: it
 may change in any release. The guide for plugin authors goes in the website (#235).
 
+## Plugins of this repository
+
+The official plugins live in `plugins/external`, a Cargo workspace apart from ted's, with their own
+versions. `plugins/api` is `ted-plugin-api`, the Rust crate they are written with: a plugin
+implements its `Plugin` trait, and the crate reads the messages and writes the answers described
+below. `jsp` is the smallest example.
+
+`make plugins` leaves each package in `plugins/external/target/packages`, and `make plugins-check`
+also tests them, on their own and loaded by ted. They need Rust's `wasm32-unknown-unknown` target:
+`rustup target add wasm32-unknown-unknown`, or the `rust-wasm` package in Arch Linux.
+
+A plugin has the same id in the name of its folder, `plugin.toml` and `Cargo.toml`, and the same
+version in both files. The files of its `assets` folder, if it has one, go in the package too.
+
 ## Package
 
 A `.tedplugin` file is a zip, the same one for every platform. Its files are at the root, with no

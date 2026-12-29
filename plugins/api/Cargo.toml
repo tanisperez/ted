@@ -1,0 +1,19 @@
+[package]
+name = "ted-plugin-api"
+version = "0.1.0"
+description = "What a plugin of ted is written with"
+workspace = "../external"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

@@ -88,16 +88,16 @@ impl AppView {
         }
     }
 
-    /// JSP went on or off (#180): the open documents take the language of their name again.
+    /// The languages of the plugins changed (#225): the open documents take the one of their name
+    /// again.
     pub(crate) fn detect_languages_again(&mut self, cx: &mut Context<Self>) {
-        let jsp = self.feature_on(crate::state::features::Feature::Jsp);
         for editor in self.editors(cx) {
             editor.update(cx, |editor, cx| {
                 let state = &mut editor.state;
                 let Some(path) = state.path.clone() else {
                     return;
                 };
-                let language = super::root::detect_language(&path, &state.buffer, jsp);
+                let language = super::root::detect_language(&path, &state.buffer);
                 if language != state.syntax.language {
                     state.syntax.set_language(language);
                     apply_language_defaults(state, cx);

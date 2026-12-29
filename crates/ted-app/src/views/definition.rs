@@ -237,7 +237,7 @@ impl AppView {
                 .get(&state.syntax.language)
                 .copied()?;
             let buffer = &state.buffer;
-            // A POM, a pipeline or a JSP: what its references point at, read on the whole text,
+            // A POM or a pipeline: what its references point at, read on the whole text,
             // which is small; past a bound, nothing.
             let language = state.syntax.language;
             // What the plugin of the language found, and the index knows.
@@ -561,7 +561,7 @@ fn find_definition(
             Err(name) => Found::Nothing(name),
         };
     }
-    // A POM, a pipeline or a JSP: its own references, to a name or to a file (#177, #178, #180).
+    // A POM or a pipeline: its own references, to a name or to a file (#177, #178).
     if ted_symbols::is_config(language) {
         let found = shared.read().ok().and_then(|index| {
             let index = index.as_ref();
@@ -626,7 +626,7 @@ fn find_definition(
     Found::Nothing(name)
 }
 
-/// Up to this size a POM, a pipeline or a JSP underlines its references under Ctrl.
+/// Up to this size a POM or a pipeline underlines its references under Ctrl.
 const CONFIG_LINK_MAX_BYTES: usize = 512 * 1024;
 
 /// What Find usages looks for (#175): the declaration under the cursor itself, or what the name

@@ -108,20 +108,6 @@ impl FeatureHooks<AppView> for FormatFeature {
     }
 }
 
-/// JSP (#180): off, a `.jsp` opens as plain text, as before; on and off, the open pages are
-/// detected again.
-struct JspFeature;
-
-impl FeatureHooks<AppView> for JspFeature {
-    fn enable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
-        view.detect_languages_again(cx);
-    }
-
-    fn disable(&self, view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>) {
-        view.detect_languages_again(cx);
-    }
-}
-
 /// The hooks of each feature.
 impl FeatureRegistry<AppView> for Feature {
     fn hooks(self) -> &'static dyn FeatureHooks<AppView> {
@@ -131,7 +117,6 @@ impl FeatureRegistry<AppView> for Feature {
             Feature::Git => &GitFeature,
             Feature::GoToDefinition => &GoToDefinitionFeature,
             Feature::Format => &FormatFeature,
-            Feature::Jsp => &JspFeature,
             Feature::Vim => &VimFeature,
         }
     }

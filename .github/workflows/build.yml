@@ -18,6 +18,55 @@ jobs:
       - name: Test
         run: packaging/linux/test-install.sh
 
+  # The plugins run native code compiled on the machine, so they are tested on every platform.
+  plugins:
+    name: plugins ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/external
+
+      - name: Build the packages
+        run: python3 plugins/build.py
+
+      - name: Check and test the external plugins
+        working-directory: plugins/external
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+      - name: Test the runtime and the packages
+        run: cargo test --locked -p ted-plugins -- --include-ignored
+
+      - name: Upload the packages
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugins
+          path: plugins/external/target/packages/*.tedplugin
+          if-no-files-found: error
+
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}

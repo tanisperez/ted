@@ -43,20 +43,17 @@ pub enum Feature {
     GoToDefinition,
     /// Format the file with the language's formatter (#120).
     Format,
-    /// JavaServer Pages: their highlighting and go to definition (#180). Off by default.
-    Jsp,
     Vim,
 }
 
 impl Feature {
     /// In the order Settings lists them.
-    pub const ALL: [Feature; 7] = [
+    pub const ALL: [Feature; 6] = [
         Feature::MarkdownPreview,
         Feature::Minimap,
         Feature::Git,
         Feature::GoToDefinition,
         Feature::Format,
-        Feature::Jsp,
         Feature::Vim,
     ];
 }
@@ -73,13 +70,12 @@ impl telaio_app::features::Feature for Feature {
             Feature::Git => "git",
             Feature::GoToDefinition => "go_to_definition",
             Feature::Format => "format",
-            Feature::Jsp => "jsp",
             Feature::Vim => "vim",
         }
     }
 
     fn default_enabled(self) -> bool {
-        !matches!(self, Feature::Vim | Feature::Jsp)
+        !matches!(self, Feature::Vim)
     }
 
     fn label(self) -> String {
@@ -120,7 +116,6 @@ impl telaio_app::features::Feature for Feature {
             Feature::Git => IconName::GitBranch,
             Feature::GoToDefinition => IconName::MousePointerClick,
             Feature::Format => IconName::WandSparkles,
-            Feature::Jsp => IconName::FileCode,
             Feature::Vim => IconName::Keyboard,
         }
     }
@@ -298,10 +293,6 @@ impl Features {
     pub fn definition_resolution(&self, language: Language) -> Option<Resolution> {
         if !self.enabled(Feature::GoToDefinition) {
             return None;
-        }
-        // A JSP goes to its includes and to the classes of the folder, by name, while JSP is on.
-        if language == Language::Jsp {
-            return self.enabled(Feature::Jsp).then_some(Resolution::BY_NAME);
         }
         // The links of a plugin's language are the plugin's, to files and to names of the folder.
         if let Language::Custom(_) = language {
@@ -526,7 +517,7 @@ mod tests {
         for feature in Feature::ALL {
             assert_eq!(
                 features.enabled(feature),
-                !matches!(feature, Feature::Vim | Feature::Jsp),
+                !matches!(feature, Feature::Vim),
                 "{feature:?}"
             );
         }
