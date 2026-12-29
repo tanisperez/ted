@@ -8,8 +8,8 @@
 A fast, lightweight, native text editor. It opens a 100 MB log in under 100 ms and scrolls it at
 the display's refresh rate, browses folders of a hundred thousand files without waiting, and
 does no work while idle. Tabs, syntax highlighting for code and logs, find and replace across a
-folder, a Markdown preview, Git, folding, a minimap and the settings in a plain text file. No
-accounts, no telemetry.
+folder, a Markdown preview, Git, folding, a minimap, plugins and the settings in a plain text file.
+No accounts, no telemetry.
 
 [Website](https://ted.tanis.codes) · [Download](https://ted.tanis.codes/install.html) ·
 [Documentation](https://ted.tanis.codes/docs/)

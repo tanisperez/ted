@@ -135,7 +135,7 @@ Expo/React Native conventions here.
 - Tabs come back per folder and Git branch (#214): `state/session.rs` holds the lists, one file per
   folder under `sessions/`, and `views/session.rs` the glue. After an update ted opens again what it
   had (`last-open.toml`, #215).
-- Plugins (decided on 2026-12-29, milestone 2.0.0, in progress): external plugins are WebAssembly
+- Plugins (decided on 2026-12-29, 2.0.0): external plugins are WebAssembly
   (`wasmtime`), one `.tedplugin` file for every platform, with declared permissions. They never use
   gpui: they describe panels and ted paints them. Git, Vim, the minimap, the Markdown preview, go to
   definition and format stay inside ted, the last two and Vim off in new installs. JSP (moved out
