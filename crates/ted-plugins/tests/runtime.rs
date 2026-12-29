@@ -173,6 +173,26 @@ fn an_update_replaces_every_file() {
     assert_eq!(temporary, 0);
 }
 
+/// Windows does not move a folder with a file in use.
+#[test]
+fn one_running_is_replaced_and_removed() {
+    let root = tempfile::tempdir().unwrap();
+    let runtime = runtime(root.path());
+    let old = package("1.0.0", GUEST)
+        .install(root.path(), &runtime)
+        .unwrap();
+    let running = runtime.start(&old.id, &old.dir, LIMITS);
+    assert_eq!(say(&running, "a").as_deref(), Ok("a"));
+    let new = package("1.1.0", GUEST)
+        .install(root.path(), &runtime)
+        .unwrap();
+    assert_eq!(say(&running, "b").as_deref(), Ok("b"));
+    let started = runtime.start(&new.id, &new.dir, LIMITS);
+    assert_eq!(say(&started, "a").as_deref(), Ok("a"));
+    ted_plugins::remove(root.path(), &new.id).unwrap();
+    assert!(installed(root.path(), &TED).is_empty());
+}
+
 #[test]
 fn a_module_that_does_not_work_changes_nothing() {
     let root = tempfile::tempdir().unwrap();
