@@ -63,6 +63,8 @@ pub(crate) struct Plugins {
     /// While one is installed from a file.
     pub installing: bool,
     pub catalog: Catalog,
+    /// The one loaded from the folder of its author, in place of the installed one.
+    pub(super) dev: Option<Installed>,
     /// The options open in Settings.
     pub options: Option<super::plugins_page::OptionsPage>,
 }
@@ -137,6 +139,9 @@ impl AppView {
             };
             let _ = this.update(cx, |view, cx| {
                 view.plugins.read = installed;
+                if let Some(dev) = view.plugins.dev.clone() {
+                    put(&mut view.plugins.read, dev);
+                }
                 view.apply_plugins(cx);
             });
         })

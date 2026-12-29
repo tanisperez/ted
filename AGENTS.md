@@ -50,6 +50,8 @@ Expo/React Native conventions here.
   runs) is fine; write our own code. Only `gpui` itself is Apache-2.0.
 - Languages of the UI: **English** (source and fallback) and **Spanish**. Not Galician nor
   Italian.
+- Site docs of 2.0.0: `main` publishes `site/` at once, so what they say of 2.0.0 waits in the branch
+  `site-2.0.0`, to be merged with the release.
 - Website (decided on 2026-10-30, extended on 2026-11-19 for 0.7.0): `ted.tanis.codes`, a
   smaller copy of Postino's `site/` with screenshots only (no videos), deployed by `website.yml`,
   which also points the download buttons at the latest release (`release_links.py`). The user
@@ -219,6 +221,8 @@ ted-app ──> ted-workspace ──> telaio-text
   The catalog (#232) is `catalog.rs` and `views/plugin_catalog.rs`. `plugins/catalog.py` writes it
   and its pages of the website, with the permissions in the same words, and `plugin.yml` publishes a
   plugin when its tag (`plugin-npm-1.0.0`) is pushed, always as a pre-release.
+  For their authors (#235), `dev.rs` has `--new-plugin` (a copy of `plugins/template`), `--build-plugin`
+  and `--dev-plugin`, which `views/dev_plugin.rs` loads again each time it is built.
 - `ted-tasks`: the programs ted runs for the plugins (#227): process groups on Unix and job objects
   on Windows, so stopping one stops what it started, also when a signal ends ted. The console's
   buffer, the links of its lines and the `PATH` of the user's shell. No gpui, and nothing of

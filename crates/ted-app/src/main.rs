@@ -6,6 +6,7 @@
 // click, and `detach_from_console` below frees the terminal when the window opens.
 
 mod actions;
+mod plugin_tool;
 mod state;
 mod theme;
 mod views;
@@ -33,8 +34,12 @@ use views::AppView;
 fn main() -> ExitCode {
     // `--help`, `--version` and a wrong option print and exit before anything else: no
     // settings, no log. Everything else is a path to open.
-    let mut paths = match ted_cli::start(std::env::args_os().skip(1)) {
-        Ok(paths) => paths,
+    let ted_cli::Open {
+        mut paths,
+        dev_plugin,
+    } = match ted_cli::start(std::env::args_os().skip(1)) {
+        Ok(ted_cli::Start::Open(open)) => open,
+        Ok(ted_cli::Start::Plugin(tool)) => return plugin_tool::run(tool),
         Err(code) => return code,
     };
     // The window never holds the terminal it was started from: on Windows, a detached copy of
@@ -143,6 +148,9 @@ fn main() -> ExitCode {
 
                 let view = cx.new(|cx| AppView::new(settings, paths, show_whats_new, window, cx));
                 remember_window_size(saved_window, &view, window, cx);
+                if let Some(dir) = dev_plugin {
+                    view.update(cx, |view, cx| view.follow_dev_plugin(dir, cx));
+                }
 
                 // Opens the files the OS delivers. Sleeps on the queue, so an idle window does no
                 // work; files queued before this point are delivered right away.

@@ -21,6 +21,8 @@ use crate::{MODULE_FILE, PluginId};
 const MEMORY: &str = "memory";
 const ALLOC: &str = "ted_alloc";
 const HANDLE: &str = "ted_handle";
+/// Optional: where the message of its last panic is, as the answer of [`HANDLE`].
+const PANIC: &str = "ted_panic";
 
 /// Why a module cannot be a plugin.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -127,6 +129,7 @@ impl Runtime {
             runtime: self.clone(),
             id: id.clone(),
             module: dir.join(MODULE_FILE),
+            dev: crate::dev::is_dev(dir),
             limits,
         };
         let spawned = thread::Builder::new()
@@ -197,6 +200,8 @@ struct Worker {
     runtime: Runtime,
     id: PluginId,
     module: PathBuf,
+    /// Whether it says why it panics. Only to its author: the message may have a text of the user.
+    dev: bool,
     limits: Limits,
 }
 
@@ -233,6 +238,7 @@ struct Guest {
     memory: Memory,
     alloc: TypedFunc<u32, u32>,
     handle: TypedFunc<(u32, u32), u64>,
+    panic: Option<TypedFunc<(), u64>>,
     watchdog: Watchdog,
 }
 
@@ -273,6 +279,9 @@ impl Guest {
             handle: instance
                 .get_typed_func(&mut store, HANDLE)
                 .map_err(missing)?,
+            panic: (worker.dev)
+                .then(|| instance.get_typed_func(&mut store, PANIC).ok())
+                .flatten(),
             store,
             watchdog,
         })
@@ -285,24 +294,39 @@ impl Guest {
             memory,
             alloc,
             handle,
+            panic,
             watchdog,
         } = self;
         let len = u32::try_from(message.len())
             .map_err(|_| Stopped::Failed("the message is too big".into()))?;
-        let answer = watchdog
-            .watch(store, time_for(message.len()), |store| {
-                let at = alloc.call(&mut *store, len)?;
-                memory.write(&mut *store, at as usize, message)?;
-                handle.call(&mut *store, (at, len))
-            })
-            .map_err(|error| stopped(&error))?;
-        // The high half is where the answer is, and the low half how much it takes.
-        let (at, len) = ((answer >> 32) as usize, (answer & 0xffff_ffff) as usize);
-        at.checked_add(len)
-            .and_then(|end| memory.data(&*store).get(at..end))
-            .map(<[u8]>::to_vec)
-            .ok_or_else(|| Stopped::Failed("its answer is out of its memory".into()))
+        let answer = watchdog.watch(store, time_for(message.len()), |store| {
+            let at = alloc.call(&mut *store, len)?;
+            memory.write(&mut *store, at as usize, message)?;
+            handle.call(&mut *store, (at, len))
+        });
+        let failed = match answer {
+            Ok(answer) => {
+                return read(memory.data(&*store), answer)
+                    .map(<[u8]>::to_vec)
+                    .ok_or_else(|| Stopped::Failed("its answer is out of its memory".into()));
+            }
+            Err(error) => stopped(&error),
+        };
+        if let (Stopped::Failed(_), Some(panic)) = (&failed, panic)
+            && let Ok(said) = watchdog.watch(store, Duration::ZERO, |store| panic.call(store, ()))
+            && let Some(said) = read(memory.data(&*store), said).filter(|said| !said.is_empty())
+        {
+            return Err(Stopped::Failed(String::from_utf8_lossy(said).into_owned()));
+        }
+        Err(failed)
     }
+}
+
+/// What a function of the plugin gives: the high half is where it is, and the low half how much it
+/// takes.
+fn read(memory: &[u8], answer: u64) -> Option<&[u8]> {
+    let (at, len) = ((answer >> 32) as usize, (answer & 0xffff_ffff) as usize);
+    memory.get(at..at.checked_add(len)?)
 }
 
 /// How much longer a plugin may take with a message of `len` bytes: a big file is not its fault.

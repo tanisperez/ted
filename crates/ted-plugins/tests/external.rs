@@ -3,11 +3,12 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use pretty_assertions::assert_eq;
 use ted_plugins::{
-    Action, Folder, Host, Icon, Item, Message, Package, Row, Run, Version, add_languages,
-    installed, panels,
+    Action, DevPlugin, Folder, Host, Icon, Item, Message, Package, PluginId, Row, Run, Version,
+    add_languages, build, create, installed, panels,
 };
 use telaio_syntax::{ConfigTarget, Highlight, Language, SyntaxTree};
 use telaio_text::Buffer;
@@ -148,4 +149,57 @@ fn jsp() {
     assert_eq!(link("head"), Some(ConfigTarget::File("head.jspf".into())));
     assert_eq!(link("Cart"), Some(ConfigTarget::Type("Cart".into())));
     assert_eq!(link("user"), None);
+}
+
+/// What `--new-plugin` makes, built as its author does, with the API of this repository.
+#[test]
+#[ignore = "needs the wasm32 target"]
+fn a_new_plugin_works() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("shop-notes");
+    create(&dir, &ted()).unwrap();
+    let cargo = dir.join("Cargo.toml");
+    let api = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/api");
+    let text: String = (std::fs::read_to_string(&cargo).unwrap().lines())
+        .map(|line| match line.starts_with("ted-plugin-api") {
+            true => format!("ted-plugin-api = {{ path = '{}' }}\n", api.display()),
+            false => format!("{line}\n"),
+        })
+        .collect();
+    std::fs::write(&cargo, text).unwrap();
+    let tests = Command::new("cargo").arg("test").current_dir(&dir).status();
+    assert!(tests.unwrap().success());
+
+    build(&dir, &ted()).unwrap();
+    let plugins = root.path().join("plugins");
+    let host = Host::new(&plugins);
+    let load = || {
+        let loaded = DevPlugin::new(dir.clone()).load(&plugins, &ted(), host.runtime());
+        panels(&host, &loaded.unwrap()).remove(0)
+    };
+    let message = Message::Folder {
+        folder: Folder {
+            files: vec![("README.md".into(), "# Shop\n\n## Orders\n".into())],
+            ..Folder::default()
+        }
+        .into(),
+        data: Default::default(),
+        refresh: true,
+    };
+    let panel = load();
+    let mut answer = (panel.plugin.tell(&message, &["headings".into()], None)).unwrap();
+    assert_eq!(answer.panels.remove("headings").unwrap().rows.len(), 3);
+    drop(panel);
+
+    // Its author knows why it fails, and where.
+    let code = dir.join("src/lib.rs");
+    let text = std::fs::read_to_string(&code).unwrap();
+    let broken = text.replace("if panel.rows.is_empty() {", "if panic!(\"the panel\") {");
+    std::fs::write(&code, broken).unwrap();
+    build(&dir, &ted()).unwrap();
+    host.forget(&PluginId::new("shop-notes").unwrap());
+    let failed = (load().plugin.tell(&message, &["headings".into()], None)).unwrap_err();
+    let failed = failed.to_string().replace('\\', "/");
+    assert!(failed.contains("src/lib.rs:"), "{failed}");
+    assert!(failed.contains("the panel"), "{failed}");
 }

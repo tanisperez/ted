@@ -677,11 +677,14 @@ impl PluginSession {
     /// The panels say why. Without one, the status bar does.
     fn fail(&mut self, problem: PluginError, cx: &mut Context<Self>) {
         self.tickers.clear();
-        self.problem = Some(problem);
         if self.shown.is_empty() {
-            let text = t!("plugins.panel.stopped", name = self.plugin.name).into_owned();
+            let text = match self.plugin.dev {
+                true => problem.to_string().replace('\n', " "),
+                false => t!("plugins.panel.stopped", name = self.plugin.name).into_owned(),
+            };
             self.notify(NoticeKind::Error, text, cx);
         }
+        self.problem = Some(problem);
     }
 
     /// `panel` asks to look again every so many seconds, or not to.

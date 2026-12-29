@@ -1,0 +1,21 @@
+[package]
+name = "my-plugin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ted-plugin-api = { path = "../api" }
+
+# Small and fast to load.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[workspace]

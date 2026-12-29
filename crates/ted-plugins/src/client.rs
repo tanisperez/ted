@@ -24,6 +24,8 @@ pub struct PluginClient {
     pub(crate) plugin: Arc<LazyPlugin>,
     pub name: String,
     pub permissions: Permissions,
+    /// Whether it was loaded from the folder of its author, who is told why it fails.
+    pub dev: bool,
 }
 
 /// The open folder, with what the permissions let the plugin see of it.
@@ -228,6 +230,7 @@ impl PluginClient {
             plugin: host.plugin(installed),
             name: manifest.name.clone(),
             permissions: manifest.permissions.clone(),
+            dev: crate::dev::is_dev(&installed.dir),
         }
     }
 
@@ -527,6 +530,7 @@ mod tests {
             manifest: Err(ManifestError::Api(0)),
         };
         let mut client = PluginClient {
+            dev: false,
             plugin: Host::new(Path::new("/nowhere")).plugin(&installed),
             name: "Orders".into(),
             permissions: Permissions {

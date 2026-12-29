@@ -1,0 +1,19 @@
+id = "my-plugin"
+name = "My plugin"
+version = "0.1.0"
+api = 1
+ted = "2.0"
+description = "The headings of the README, in a panel."
+author = "Your name"
+
+# What the user accepts before installing it. The plugin gets nothing else.
+[permissions]
+read = ["README.md"]
+
+[[panels]]
+id = "headings"
+title = "My plugin"
+icon = "book"
+
+[translations.es]
+"The headings of the README, in a panel." = "Los títulos del README, en un panel."

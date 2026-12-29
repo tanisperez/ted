@@ -147,6 +147,12 @@ _version: 2
 "plugins.jsp.offer":
   en: "JSP is now a plugin of its own. Install it to get back its colors and its navigation."
   es: "JSP es ahora un plugin aparte. Instálalo para recuperar los colores y la navegación."
+"plugins.dev.loaded":
+  en: "%{name} %{version}, loaded from its folder"
+  es: "%{name} %{version}, cargado de su carpeta"
+"plugins.dev.failed":
+  en: "The plugin was not loaded: %{error}"
+  es: "No se ha cargado el plugin: %{error}"
 "plugins.catalog.no_download":
   en: "It could not be downloaded. Check the connection."
   es: "No se ha podido descargar. Comprueba la conexión."

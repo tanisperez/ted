@@ -136,6 +136,10 @@ impl Package {
         &self.manifest
     }
 
+    pub(crate) fn module(&self) -> &[u8] {
+        &self.module
+    }
+
     /// Installs it in the folder `plugins`, in place of any other version. The module is compiled
     /// first, so its first use finds it in the cache of `runtime`, and one that does not work
     /// changes nothing. Blocking, and compiling may take a second.

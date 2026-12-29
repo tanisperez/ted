@@ -71,6 +71,12 @@ Options:
   -h, --help     Print this help and exit
   -V, --version  Print the version and exit
 
+To write plugins:
+  --new-plugin <DIR>    Make a plugin to start from; its id is the folder's name
+  --build-plugin <DIR>  Build the package of the plugin in that folder
+  --dev-plugin <DIR>    Open ted with that plugin, and load it again when it is
+                        built
+
 Environment variables:
   TED_LOG  Log level for this run: off, error, warn, info, debug or trace
 

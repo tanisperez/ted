@@ -1,6 +1,7 @@
 //! The messages of ted and their answers, for [`export!`](crate::export).
 
 use std::collections::BTreeMap;
+use std::sync::{Once, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +10,23 @@ use crate::{
     Document, Event, File, Folder, Item, Notice, OpenFile, Panel, Plugin, Request, RequestError,
     Response, Ted,
 };
+
+/// The message of the panic that stopped the plugin, with its place in the code.
+static PANIC: OnceLock<String> = OnceLock::new();
+
+/// Keeps the message of a panic for [`last_panic`].
+pub fn keep_panics() {
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| {
+        std::panic::set_hook(Box::new(|panic| {
+            let _ = PANIC.set(panic.to_string());
+        }));
+    });
+}
+
+pub fn last_panic() -> &'static str {
+    PANIC.get().map_or("", String::as_str)
+}
 
 /// The plugin with its message and its answer, which stay in memory until the next message.
 #[derive(Default)]

@@ -1,7 +1,34 @@
 # External plugins
 
 How `ted-plugins` packages, installs and runs a plugin. The API is **experimental** in ted 2.0: it
-may change in any release. The guide for plugin authors goes in the website (#235).
+may change in any release.
+
+## Write a plugin
+
+It takes ted, Rust and its WebAssembly target (`rustup target add wasm32-unknown-unknown`):
+
+1. `ted --new-plugin orders` makes a plugin that works, in the folder `orders`. The name of the folder
+   is its id. It has a panel with the headings of the README of the open folder.
+2. `ted --dev-plugin orders ~/shop` opens ted on a folder to try it on, with the plugin of `orders`.
+3. `ted --build-plugin orders` builds it, and the ted that is open loads it again in a second, now and
+   after each change of the code, `plugin.toml` or `assets`.
+4. If it fails, its panel says the message of the panic and its line. So does the log of ted, with what
+   is wrong in the manifest. A plugin that is installed never gives that message, which could have a
+   text of the user.
+5. `orders/target/orders-0.1.0.tedplugin` is the package, the same for every platform. It is installed
+   from Settings, Plugins, **Install from file…**, or published in [the catalog](#the-catalog).
+
+`cargo test` runs the tests of the plugin without ted: `Ted::new` and `File::new` make what ted would
+give it.
+
+A plugin opened with `--dev-plugin` is not installed and does not ask for its permissions, but it has
+the ones of its manifest and no others. If it is installed too, that version stays as it was.
+
+`plugins/template` is what `--new-plugin` copies. The plugin depends on `ted-plugin-api` at the tag of
+the ted that made it, so a newer API means changing that tag.
+
+Another language than Rust works too, with a module as the one of [Module](#module): it goes in
+`plugin.wasm`, next to `plugin.toml`, and the same options pack it and load it.
 
 ## Plugins of this repository
 
@@ -599,6 +626,9 @@ A core WebAssembly module with **no imports**, so WASI is not available, and thr
 | `memory` | Its memory |
 | `ted_alloc(len: i32) -> i32` | Where ted writes a message of `len` bytes |
 | `ted_handle(at: i32, len: i32) -> i64` | Handles that message. The answer is `address << 32 \| length` |
+
+`ted_panic() -> i64` is optional: why the plugin has failed, in the same way as an answer. ted only asks
+for it with `--dev-plugin`.
 
 Messages are handled in order, one at a time. For example:
 

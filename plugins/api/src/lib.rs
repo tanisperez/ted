@@ -193,6 +193,7 @@ macro_rules! export {
 
             #[unsafe(no_mangle)]
             extern "C" fn ted_alloc(len: usize) -> *mut u8 {
+                $crate::guest::keep_panics();
                 GUEST.with_borrow_mut(|guest| guest.message(len).as_mut_ptr())
             }
 
@@ -202,6 +203,13 @@ macro_rules! export {
                     let answer = guest.handle();
                     ((answer.as_ptr() as u64) << 32) | answer.len() as u64
                 })
+            }
+
+            /// Why it stopped, for its author.
+            #[unsafe(no_mangle)]
+            extern "C" fn ted_panic() -> u64 {
+                let said = $crate::guest::last_panic();
+                ((said.as_ptr() as u64) << 32) | said.len() as u64
             }
         };
     };

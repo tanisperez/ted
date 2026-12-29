@@ -3,6 +3,7 @@
 mod choice;
 mod console;
 mod definition;
+mod dev_plugin;
 mod document;
 mod document_icons;
 mod explorer;

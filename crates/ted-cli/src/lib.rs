@@ -5,6 +5,9 @@
 //! unknown option is a usage error, and everything else is a path to open (after `--`, even
 //! what starts with a dash). The app decides what the paths mean (`ted .`, `ted a.txt b.txt`).
 //!
+//! The options for the authors of plugins take a folder. ted-app runs them ([`PluginTool`]): they
+//! need ted-plugins.
+//!
 //! To add a command:
 //! 1. Create a module with its type, a `parse` from one argument, a `run` returning an exit
 //!    code and its help text (see [`info`]).
@@ -81,6 +84,8 @@ pub enum Command {
     Info(Info),
     /// An option ted does not know: a usage error.
     Unknown(String),
+    /// An option of a plugin without its folder: a usage error.
+    NoFolder(&'static str),
 }
 
 impl Command {
@@ -101,6 +106,10 @@ impl Command {
                 let _ = std::io::stderr().write_all(unknown_option(&option).as_bytes());
                 telaio_app::cli::EXIT_USAGE
             }
+            Command::NoFolder(option) => {
+                let _ = std::io::stderr().write_all(no_folder(option).as_bytes());
+                telaio_app::cli::EXIT_USAGE
+            }
         };
         ExitCode::from(code)
     }
@@ -111,43 +120,92 @@ fn unknown_option(option: &str) -> String {
     format!("error: unknown option '{option}'\nRun 'ted --help' to see the options.\n")
 }
 
+fn no_folder(option: &str) -> String {
+    format!(
+        "error: '{option}' needs the folder of a plugin\nRun 'ted --help' to see the options.\n"
+    )
+}
+
+const NEW_PLUGIN: &str = "--new-plugin";
+const BUILD_PLUGIN: &str = "--build-plugin";
+const DEV_PLUGIN: &str = "--dev-plugin";
+
+/// What the author of a plugin does with its folder, in the terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginTool {
+    /// `--new-plugin`: makes one to start from.
+    New(PathBuf),
+    /// `--build-plugin`: builds its package.
+    Build(PathBuf),
+}
+
+/// What the window opens with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Open {
+    /// In order, none for the empty state.
+    pub paths: Vec<PathBuf>,
+    /// `--dev-plugin`: the folder of a plugin to load from there, and again when it changes.
+    pub dev_plugin: Option<PathBuf>,
+}
+
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Launch {
     /// Print something and exit.
     Command(Command),
-    /// Open the window with these paths, in order (none for the empty state).
-    Open(Vec<PathBuf>),
+    Plugin(PluginTool),
+    Open(Open),
 }
 
 /// Reads the arguments (without the program name). The first command found wins; `--` ends the
 /// options, so `ted -- -notes.txt` opens a file named `-notes.txt`.
 pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Launch {
-    let mut paths = Vec::new();
+    let mut open = Open::default();
     let mut options = true;
-    for arg in args {
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
         if options {
             if arg == "--" {
                 options = false;
+                continue;
+            }
+            let plugin = [NEW_PLUGIN, BUILD_PLUGIN, DEV_PLUGIN];
+            if let Some(option) = plugin.into_iter().find(|option| arg == *option) {
+                let Some(folder) = args.next().map(PathBuf::from) else {
+                    return Launch::Command(Command::NoFolder(option));
+                };
+                match option {
+                    NEW_PLUGIN => return Launch::Plugin(PluginTool::New(folder)),
+                    BUILD_PLUGIN => return Launch::Plugin(PluginTool::Build(folder)),
+                    _ => open.dev_plugin = Some(folder),
+                }
                 continue;
             }
             if let Some(command) = arg.to_str().and_then(Command::parse) {
                 return Launch::Command(command);
             }
         }
-        paths.push(PathBuf::from(arg));
+        open.paths.push(PathBuf::from(arg));
     }
-    Launch::Open(paths)
+    Launch::Open(open)
+}
+
+/// What is left for the app once [`start`] has handled the command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Start {
+    Plugin(PluginTool),
+    Open(Open),
 }
 
 /// Handles the command line before anything else is set up: runs a command and returns its exit
-/// code as the error, or returns the paths the app opens.
+/// code as the error, or returns what the app does.
 ///
 /// On Windows `ted.exe` is a console subsystem binary, so the output goes to the terminal, file or
 /// pipe the shell gave it, and the shell waits for the exit code.
-pub fn start(args: impl IntoIterator<Item = OsString>) -> Result<Vec<PathBuf>, ExitCode> {
+pub fn start(args: impl IntoIterator<Item = OsString>) -> Result<Start, ExitCode> {
     match parse_args(args) {
-        Launch::Open(paths) => Ok(paths),
+        Launch::Open(open) => Ok(Start::Open(open)),
+        Launch::Plugin(tool) => Ok(Start::Plugin(tool)),
         Launch::Command(command) => Err(command.run()),
     }
 }
@@ -204,7 +262,41 @@ mod tests {
     fn start_returns_the_paths_when_there_is_no_command() {
         assert_eq!(
             start(args(&["src", "a.txt"])),
-            Ok(vec!["src".into(), "a.txt".into()])
+            Ok(Start::Open(paths(&["src", "a.txt"])))
+        );
+    }
+
+    fn paths(list: &[&str]) -> Open {
+        Open {
+            paths: list.iter().map(PathBuf::from).collect(),
+            dev_plugin: None,
+        }
+    }
+
+    #[test]
+    fn the_folder_of_a_plugin() {
+        assert_eq!(
+            parse_args(args(&["--new-plugin", "orders"])),
+            Launch::Plugin(PluginTool::New("orders".into()))
+        );
+        assert_eq!(
+            parse_args(args(&["--build-plugin", "."])),
+            Launch::Plugin(PluginTool::Build(".".into()))
+        );
+        assert_eq!(
+            parse_args(args(&["--dev-plugin", "orders", "shop"])),
+            Launch::Open(Open {
+                dev_plugin: Some("orders".into()),
+                ..paths(&["shop"])
+            })
+        );
+        assert_eq!(
+            parse_args(args(&["shop", "--dev-plugin"])),
+            Launch::Command(Command::NoFolder("--dev-plugin"))
+        );
+        assert_eq!(
+            parse_args(args(&["--", "--new-plugin"])),
+            Launch::Open(paths(&["--new-plugin"]))
         );
     }
 
@@ -214,10 +306,10 @@ mod tests {
 
     #[test]
     fn paths_in_order_and_commands_anywhere() {
-        assert_eq!(parse_args(args(&[])), Launch::Open(Vec::new()));
+        assert_eq!(parse_args(args(&[])), Launch::Open(Open::default()));
         assert_eq!(
             parse_args(args(&[".", "a.txt", "-"])),
-            Launch::Open(vec![".".into(), "a.txt".into(), "-".into()])
+            Launch::Open(paths(&[".", "a.txt", "-"]))
         );
         assert_eq!(
             parse_args(args(&["a.txt", "--version"])),
@@ -237,7 +329,7 @@ mod tests {
         );
         assert_eq!(
             parse_args(args(&["--", "--foo", "-h"])),
-            Launch::Open(vec!["--foo".into(), "-h".into()])
+            Launch::Open(paths(&["--foo", "-h"]))
         );
         assert!(unknown_option("--foo").contains("ted --help"));
     }

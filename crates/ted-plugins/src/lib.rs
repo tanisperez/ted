@@ -8,6 +8,7 @@ mod canvas;
 mod catalog;
 mod client;
 mod data;
+mod dev;
 mod host;
 mod http;
 mod languages;
@@ -24,6 +25,7 @@ pub use client::{
     ActiveFile, Answer, Folder, Message, Notice, NoticeKind, PluginClient, PluginError, TextEdit,
 };
 pub use data::{Changes, Values};
+pub use dev::{DevError, DevPlugin, build, create};
 pub use host::Host;
 pub use http::{Method, Request, RequestError, Requests, Response};
 pub use languages::add_languages;
