@@ -12,6 +12,8 @@ async-channel = { workspace = true }
 log = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+telaio-syntax = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true }
@@ -20,6 +22,7 @@ zip = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
+telaio-text = { workspace = true }
 wat = { workspace = true }
 
 [lints]

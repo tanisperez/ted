@@ -73,7 +73,7 @@ impl AppView {
         };
         let find = cx.background_spawn(async move {
             let (name, targets) = super::definition::usage_target(
-                &shared, resolution, language, &text, offset, path,
+                &shared, resolution, language, &text, offset, None, path,
             )?;
             let found = shared
                 .read()

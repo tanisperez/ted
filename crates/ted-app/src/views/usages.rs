@@ -948,12 +948,14 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         let editor = editor.clone();
-        let (text, language, path) = {
+        let (text, language, path, link) = {
             let editor = editor.read(cx);
+            let syntax = &editor.state.syntax;
             (
                 editor.text(),
-                editor.state.syntax.language,
+                syntax.language,
                 editor.state.path.clone(),
+                syntax.link_at(offset).map(|(_, target)| target),
             )
         };
         let (Some(resolution), Some(path)) =
@@ -971,6 +973,7 @@ impl AppView {
                     language,
                     &text,
                     offset,
+                    link,
                     path.clone(),
                 )?;
                 // The uses in this file, from the editor's text, and the declarations it holds:

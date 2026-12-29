@@ -38,8 +38,71 @@ read = ["package.json"]   # The files of the open folder it is given, by name
 A key ted does not know is an error: it could be a permission the user would not be told about.
 `api` and `ted` are checked first, so a plugin for a later ted says which one it needs.
 
-Permissions are only declared for now. Running programs comes with #227, and what a plugin adds
-(languages, panels, commands) with #225 and #226.
+Permissions are only declared for now. Running programs comes with #227, and panels and commands
+with #226.
+
+## Languages
+
+A plugin can add languages, each one in a `[[languages]]` table:
+
+```toml
+[[languages]]
+id = "velocity"             # What the messages call it
+name = "Velocity"           # In the status bar. Its key in settings.toml is `velocity`
+extensions = ["vm", "vtl"]
+file_names = []             # Whole names, as `Dockerfile`. Optional
+comment = "##"              # Or two for a block: ["<!--", "-->"]. Optional
+grammar = "html"            # The language of ted whose grammar colors it. Optional
+icon = "web"                # `code` (the default), `data`, `script`, `text` or `web`
+analyze = true              # The plugin reads its files. Off by default
+```
+
+At least one extension or file name is needed. `grammar` is the name of the language in lowercase,
+with `_` for spaces, the same key as in the `[languages]` tables of `settings.toml`. A file that ted
+itself recognizes stays with ted's language, and the name of a language of ted cannot be used.
+
+With `analyze` off no code of the plugin runs. With it on, the plugin gets the whole text when a
+file is opened and after each edit, in the background. Its answer is used until the next one:
+painting and Ctrl+click never wait for a plugin, and what it said moves with the edits meanwhile. The
+plugin starts with the first file of its languages.
+
+The message is one line of JSON and then the text, as it is:
+
+```
+{"type":"analyze","language":"velocity"}
+#parse("head.vm") ...
+```
+
+The answer is one line of JSON with the links, and then the colors in binary:
+
+```
+{"links":[[8,15,"file","head.vm"]]}
+<start><end><class><start><end><class>...
+```
+
+Every position is in bytes from the start of the text (without the line of JSON), and the end is not
+included. Links and colors go in order and without overlaps. The ones that are not, or that cut a
+character in two, are left out.
+
+A link is `[start, end, kind, target]`. ted finds the place, with the index of the open folder:
+
+| Kind | Target |
+| --- | --- |
+| `file` | A path from the folder of the file. With `/` at the start, from the nearest folder above that has it |
+| `type` | The name of a class or another type |
+| `name` | The name of anything declared in the folder |
+
+A color is three unsigned 32 bit numbers, little endian: start, end and class. Colors go over the
+ones of the grammar. The classes:
+
+| | | | | |
+| --- | --- | --- | --- | --- |
+| 0 plain text | 1 comment | 2 keyword | 3 control | 4 function |
+| 5 property | 6 attribute | 7 string | 8 number | 9 type |
+| 10 boolean | 11 constant | 12 tag | 13 variable | 14 `this`, `self` |
+
+A plugin that is stopped, or that answers something else, leaves the file with the colors of the
+grammar.
 
 ## Module
 

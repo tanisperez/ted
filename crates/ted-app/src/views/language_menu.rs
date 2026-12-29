@@ -1,6 +1,6 @@
 //! The language menu of the status bar, as the `ted lenguajes` page of the design: a click on the
 //! language of the document opens a small popover above it with a search field and every
-//! language ted highlights ([`Language::ALL`]), the current one checked and its extensions at the
+//! language ted highlights ([`Language::all`]), the current one checked and its extensions at the
 //! right. Choosing one highlights the document as that language until it is closed, whatever its
 //! file name says (`Syntax::set_language`).
 //!
@@ -113,7 +113,7 @@ impl LanguageMenu {
 
     /// Opens the menu with an empty query and `current` highlighted, and focuses the field.
     fn open(&mut self, current: Option<Language>, window: &mut Window, cx: &mut Context<Self>) {
-        self.choices = Language::ALL
+        self.choices = Language::all()
             .into_iter()
             .map(|language| Choice::new(language, language_label(language)))
             .collect();

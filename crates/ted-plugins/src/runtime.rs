@@ -158,17 +158,27 @@ impl Plugin {
         &self,
         message: Vec<u8>,
     ) -> impl Future<Output = Result<Vec<u8>, Stopped>> + Send + use<> {
-        let (answer, receiver) = async_channel::bounded(1);
-        // If the thread is gone the sender of the answer goes with the call, and that is seen
-        // below.
-        let _ = self.calls.send(Call { message, answer });
-        async move {
-            receiver
-                .recv()
-                .await
-                .unwrap_or_else(|_| Err(Stopped::Failed("its thread is gone".into())))
-        }
+        let receiver = self.queue(message);
+        async move { receiver.recv().await.unwrap_or_else(|_| Err(gone())) }
     }
+
+    /// As [`Plugin::call`], and waits for the answer. Never on the main thread.
+    pub fn call_blocking(&self, message: Vec<u8>) -> Result<Vec<u8>, Stopped> {
+        let receiver = self.queue(message);
+        receiver.recv_blocking().unwrap_or_else(|_| Err(gone()))
+    }
+
+    /// If the thread is gone the sender of the answer goes with the call, and the receiver sees
+    /// it.
+    fn queue(&self, message: Vec<u8>) -> async_channel::Receiver<Result<Vec<u8>, Stopped>> {
+        let (answer, receiver) = async_channel::bounded(1);
+        let _ = self.calls.send(Call { message, answer });
+        receiver
+    }
+}
+
+fn gone() -> Stopped {
+    Stopped::Failed("its thread is gone".into())
 }
 
 struct Worker {

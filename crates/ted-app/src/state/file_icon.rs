@@ -2,6 +2,8 @@
 //! never the file: the explorer shows thousands of rows and this runs for every visible one on
 //! each render, so it is a couple of string comparisons.
 
+use std::sync::{PoisonError, RwLock};
+
 /// What a file holds, as far as its icon goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
@@ -31,8 +33,37 @@ pub enum FileKind {
     Other,
 }
 
-/// The kind of the file named `name` (no folder).
+/// The names of the files of the plugins' languages, in lowercase (`.pli` for an extension), with
+/// their kind.
+static ADDED: RwLock<Vec<(String, FileKind)>> = RwLock::new(Vec::new());
+
+/// Sets the kinds of the files of the plugins' languages, instead of the ones before.
+pub fn set_added_kinds(kinds: Vec<(String, FileKind)>) {
+    *ADDED.write().unwrap_or_else(PoisonError::into_inner) = kinds;
+}
+
+/// The kind of the file named `name` (no folder). ted's own kinds go before the plugins'.
 pub fn file_kind(name: &str) -> FileKind {
+    match built_in_kind(name) {
+        FileKind::Other => added_kind(name),
+        kind => kind,
+    }
+}
+
+fn added_kind(name: &str) -> FileKind {
+    let added = ADDED.read().unwrap_or_else(PoisonError::into_inner);
+    if added.is_empty() {
+        return FileKind::Other;
+    }
+    let lower = name.to_lowercase();
+    let extension = lower.rfind('.').map(|dot| &lower[dot..]);
+    added
+        .iter()
+        .find(|(listed, _)| *listed == lower || Some(listed.as_str()) == extension)
+        .map_or(FileKind::Other, |(_, kind)| *kind)
+}
+
+fn built_in_kind(name: &str) -> FileKind {
     let lower = name.to_ascii_lowercase();
     match lower.as_str() {
         "makefile" | "gnumakefile" | "dockerfile" | "containerfile" | "justfile" | "pkgbuild" => {
@@ -128,5 +159,20 @@ mod tests {
         assert_eq!(file_kind("package-lock.json"), FileKind::Lock);
         assert_eq!(file_kind("noextension"), FileKind::Other);
         assert_eq!(file_kind(".hidden"), FileKind::Other);
+    }
+
+    #[test]
+    fn the_files_of_a_plugin() {
+        assert_eq!(file_kind("a.fileicontest"), FileKind::Other);
+        set_added_kinds(vec![
+            (".fileicontest".into(), FileKind::Web),
+            ("fileiconfile".into(), FileKind::Script),
+            (".rs".into(), FileKind::Web),
+        ]);
+        assert_eq!(file_kind("a.FileIconTest"), FileKind::Web);
+        assert_eq!(file_kind("FileIconFile"), FileKind::Script);
+        assert_eq!(file_kind("a.rs"), FileKind::Code);
+        set_added_kinds(Vec::new());
+        assert_eq!(file_kind("a.fileicontest"), FileKind::Other);
     }
 }

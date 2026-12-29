@@ -357,6 +357,7 @@ impl AppView {
         })
         .detach();
         view.detect_git(cx);
+        view.load_plugins(cx);
         view.follow_document_icons(cx);
         view.update_title(window, cx);
         view.open_paths(&paths, window, cx);

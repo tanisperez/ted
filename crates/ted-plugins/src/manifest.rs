@@ -4,6 +4,7 @@ use std::fmt;
 
 use semver::Version;
 use serde::Deserialize;
+use telaio_syntax::{CommentDefinition, Language};
 use thiserror::Error;
 
 /// The version of the plugin API this ted offers. Experimental in ted 2.0: it may change in any
@@ -100,6 +101,63 @@ pub struct Manifest {
     /// An `https://` address.
     pub homepage: Option<String>,
     pub permissions: Permissions,
+    pub languages: Vec<LanguageManifest>,
+}
+
+/// The icon of the files of a language, one of ted's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LanguageIcon {
+    #[default]
+    Code,
+    Data,
+    Script,
+    Text,
+    Web,
+}
+
+/// A language a plugin adds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LanguageManifest {
+    /// What the messages about it call it.
+    pub id: PluginId,
+    /// Shown in the status bar, and its key in the settings.
+    pub name: String,
+    /// Without the dot.
+    pub extensions: Vec<String>,
+    pub file_names: Vec<String>,
+    pub comment: Option<CommentDefinition>,
+    /// The language of ted whose grammar colors it.
+    pub grammar: Option<Language>,
+    pub icon: LanguageIcon,
+    /// Whether the plugin reads its files, for more colors and for go to definition.
+    pub analyze: bool,
+}
+
+/// A `[[languages]]` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LanguageTable {
+    id: String,
+    name: String,
+    #[serde(default)]
+    extensions: Vec<String>,
+    #[serde(default)]
+    file_names: Vec<String>,
+    comment: Option<CommentTokens>,
+    grammar: Option<String>,
+    #[serde(default)]
+    icon: LanguageIcon,
+    #[serde(default)]
+    analyze: bool,
+}
+
+/// `"//"`, or `["<%--", "--%>"]`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CommentTokens {
+    Line(String),
+    Block([String; 2]),
 }
 
 /// The file as written. A key ted does not know is an error and not ignored: it could be a
@@ -119,6 +177,8 @@ struct File {
     homepage: Option<String>,
     #[serde(default)]
     permissions: Permissions,
+    #[serde(default)]
+    languages: Vec<LanguageTable>,
 }
 
 impl Manifest {
@@ -166,8 +226,78 @@ impl Manifest {
             author: file.author,
             homepage: file.homepage,
             permissions: file.permissions,
+            languages: read_languages(file.languages)?,
         })
     }
+}
+
+/// Checks the languages of a plugin.
+fn read_languages(tables: Vec<LanguageTable>) -> Result<Vec<LanguageManifest>, ManifestError> {
+    let mut languages: Vec<LanguageManifest> = Vec::with_capacity(tables.len());
+    for table in tables {
+        let id = PluginId::new(&table.id).ok_or_else(|| {
+            field(
+                "languages.id",
+                "is not lowercase letters, digits and dashes",
+            )
+        })?;
+        check_text("languages.name", &table.name, 40)?;
+        let same = |other: &str| other.to_lowercase() == table.name.to_lowercase();
+        if languages
+            .iter()
+            .any(|other| other.id == id || same(&other.name))
+        {
+            return Err(field("languages", "has the same one twice"));
+        }
+        if Language::ALL.iter().any(|language| same(language.name())) {
+            return Err(field("languages.name", "is one of ted's own languages"));
+        }
+        if table.extensions.is_empty() && table.file_names.is_empty() {
+            return Err(field(
+                "languages",
+                "has one with no extensions nor file names",
+            ));
+        }
+        check_names("languages.extensions", &table.extensions)?;
+        check_names("languages.file_names", &table.file_names)?;
+        let grammar = table
+            .grammar
+            .map(|name| {
+                (Language::ALL.into_iter())
+                    .find(|language| language.has_grammar() && key(language.name()) == name)
+                    .ok_or_else(|| field("languages.grammar", "is not a language of ted"))
+            })
+            .transpose()?;
+        let comment = table.comment.map(|comment| match comment {
+            CommentTokens::Line(token) => CommentDefinition::Line(token),
+            CommentTokens::Block([start, end]) => CommentDefinition::Block(start, end),
+        });
+        let tokens = match &comment {
+            Some(CommentDefinition::Line(token)) => vec![token],
+            Some(CommentDefinition::Block(start, end)) => vec![start, end],
+            None => Vec::new(),
+        };
+        for token in tokens {
+            check_text("languages.comment", token, 10)?;
+        }
+        languages.push(LanguageManifest {
+            id,
+            name: table.name,
+            extensions: table.extensions,
+            file_names: table.file_names,
+            comment,
+            grammar,
+            icon: table.icon,
+            analyze: table.analyze,
+        });
+    }
+    Ok(languages)
+}
+
+/// How the settings and the manifests write the name of a language: in lowercase, with `_` for
+/// spaces.
+fn key(name: &str) -> String {
+    name.to_lowercase().replace(' ', "_")
 }
 
 fn field(field: &'static str, problem: &'static str) -> ManifestError {
@@ -285,6 +415,62 @@ read = ["package.json"]
         );
         assert!(parse(&format!("wrong = 1\n{NPM}")).is_err());
         assert!(parse(&NPM.replace("api = 1\n", "")).is_err());
+    }
+
+    const PLI: &str = r#"
+[[languages]]
+id = "pli"
+name = "PL/I"
+extensions = ["pli", "pl1"]
+file_names = ["PLIBUILD"]
+comment = ["/*", "*/"]
+grammar = "html"
+icon = "web"
+analyze = true
+"#;
+
+    #[test]
+    fn a_language() {
+        let manifest = parse(&format!("{NPM}{PLI}")).unwrap();
+        assert_eq!(
+            manifest.languages,
+            [LanguageManifest {
+                id: PluginId::new("pli").unwrap(),
+                name: "PL/I".into(),
+                extensions: vec!["pli".into(), "pl1".into()],
+                file_names: vec!["PLIBUILD".into()],
+                comment: Some(CommentDefinition::Block("/*".into(), "*/".into())),
+                grammar: Some(Language::Html),
+                icon: LanguageIcon::Web,
+                analyze: true,
+            }]
+        );
+        let line = PLI.replace(r#"["/*", "*/"]"#, r#""--""#);
+        assert_eq!(
+            parse(&format!("{NPM}{line}")).unwrap().languages[0].comment,
+            Some(CommentDefinition::Line("--".into()))
+        );
+    }
+
+    #[test]
+    fn a_language_that_is_not_valid() {
+        for (from, to) in [
+            ("\"PL/I\"", "\"java\""),
+            ("\"pli\"\n", "\"P L\"\n"),
+            ("\"html\"", "\"cobol\""),
+            ("\"html\"", "\"log\""),
+            ("\"pl1\"", "\"a/b\""),
+            ("[\"/*\", \"*/\"]", "\"\""),
+            ("\"web\"", "\"/tmp/a.svg\""),
+            ("analyze", "color"),
+        ] {
+            let text = PLI.replacen(from, to, 1);
+            assert_ne!(text, PLI, "{from}");
+            assert!(parse(&format!("{NPM}{text}")).is_err(), "{to}");
+        }
+        assert!(parse(&format!("{NPM}{PLI}{PLI}")).is_err());
+        let nameless = "[[languages]]\nid = \"x\"\nname = \"X\"\n";
+        assert!(parse(&format!("{NPM}{nameless}")).is_err());
     }
 
     #[test]

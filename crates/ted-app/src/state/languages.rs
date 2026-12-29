@@ -29,10 +29,13 @@ pub struct LanguageOverrides {
     pub word_wrap: Option<bool>,
 }
 
-/// The rows of the table, in the order of [`Language::ALL`].
+/// The rows of the table, in the order of [`Language::all`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Languages {
     pub rows: Vec<(Language, LanguageOverrides)>,
+    /// The rows of languages ted does not know now, by key: the ones of a plugin that is not
+    /// loaded. They are kept in the file.
+    unknown: Vec<(String, LanguageOverrides)>,
 }
 
 /// The rows the table starts with: the languages that behaved differently before #84.
@@ -56,6 +59,7 @@ impl Default for Languages {
                 row(Language::Markdown, Some(2), None, Some(true)),
                 row(Language::Yaml, Some(2), None, None),
             ],
+            unknown: Vec::new(),
         }
     }
 }
@@ -110,29 +114,53 @@ impl Languages {
 
     /// The languages without a row, for Add language.
     pub fn missing(&self) -> Vec<Language> {
-        Language::ALL
+        Language::all()
             .into_iter()
             .filter(|language| !self.rows.iter().any(|(item, _)| item == language))
             .collect()
     }
 
     fn sort(&mut self) {
+        let all = Language::all();
         self.rows
-            .sort_by_key(|(language, _)| Language::ALL.iter().position(|item| item == language));
+            .sort_by_key(|(language, _)| all.iter().position(|item| item == language));
+    }
+
+    /// The languages of the plugins changed: the rows of the new ones are found, and the ones of
+    /// the languages that went away wait for them.
+    pub fn languages_changed(&mut self) {
+        let all = Language::all();
+        let (known, gone) = std::mem::take(&mut self.rows)
+            .into_iter()
+            .partition(|(language, _)| all.contains(language));
+        self.rows = known;
+        self.unknown
+            .extend(gone.into_iter().map(|(language, row)| (key(language), row)));
+        self.unknown.retain(
+            |(name, row)| match all.iter().find(|item| key(**item) == *name) {
+                Some(language) => {
+                    self.rows.push((*language, *row));
+                    false
+                }
+                None => true,
+            },
+        );
+        self.sort();
     }
 
     /// Reads the `[languages]` tables of `settings.toml`. Missing, the defaults; present, it is
-    /// the whole table, so a row removed stays removed. An unknown language or a value of the
-    /// wrong type is left out.
+    /// the whole table, so a row removed stays removed. A value of the wrong type is left out, and
+    /// the row of a language ted does not know waits for the plugin that brings it.
     pub fn parse(table: &toml::Table) -> Languages {
         let Some(languages) = table.get("languages").and_then(toml::Value::as_table) else {
             return Languages::default();
         };
         let mut parsed = Languages {
-            rows: Language::ALL
-                .into_iter()
-                .filter_map(|language| {
-                    let entry = languages.get(&key(language))?.as_table()?;
+            rows: Vec::new(),
+            unknown: languages
+                .iter()
+                .filter_map(|(name, entry)| {
+                    let entry = entry.as_table()?;
                     let tab_size = entry
                         .get("tab_size")
                         .and_then(toml::Value::as_integer)
@@ -140,7 +168,7 @@ impl Languages {
                         .map(|size| size as usize);
                     let flag = |name: &str| entry.get(name).and_then(toml::Value::as_bool);
                     Some((
-                        language,
+                        name.clone(),
                         LanguageOverrides {
                             tab_size,
                             insert_spaces: flag("insert_spaces"),
@@ -150,7 +178,7 @@ impl Languages {
                 })
                 .collect(),
         };
-        parsed.sort();
+        parsed.languages_changed();
         parsed
     }
 }
@@ -159,8 +187,10 @@ impl Languages {
 /// table, so it stays in the table.
 impl Serialize for Languages {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.rows.len()))?;
-        for (language, overrides) in &self.rows {
+        let mut map = serializer.serialize_map(Some(self.rows.len() + self.unknown.len()))?;
+        let rows = (self.rows.iter()).map(|(language, overrides)| (key(*language), overrides));
+        let unknown = (self.unknown.iter()).map(|(name, overrides)| (name.clone(), overrides));
+        for (name, overrides) in rows.chain(unknown) {
             let mut entry = toml::Table::new();
             if let Some(size) = overrides.tab_size {
                 entry.insert("tab_size".into(), (size as i64).into());
@@ -171,7 +201,7 @@ impl Serialize for Languages {
             if let Some(on) = overrides.word_wrap {
                 entry.insert("word_wrap".into(), on.into());
             }
-            map.serialize_entry(&key(*language), &entry)?;
+            map.serialize_entry(&name, &entry)?;
         }
         map.end()
     }
@@ -232,5 +262,28 @@ mod tests {
             odd.rows,
             vec![(Language::Rust, LanguageOverrides::default())]
         );
+    }
+
+    #[test]
+    fn the_row_of_a_plugin_waits_for_it() {
+        let mut languages = parse("[languages.settings_test]\ntab_size = 3\n");
+        assert!(languages.rows.is_empty());
+        let kept = toml::to_string_pretty(&languages).expect("toml");
+        assert!(kept.contains("[settings_test]") && kept.contains("tab_size = 3"));
+
+        let language = Language::add(telaio_syntax::LanguageDefinition {
+            id: "settings-test".into(),
+            name: "Settings test".into(),
+            extensions: vec!["settingstest".into()],
+            ..Default::default()
+        });
+        languages.languages_changed();
+        assert_eq!(languages.indent(language, 4, true), Indent::Spaces(3));
+        assert_eq!(toml::to_string_pretty(&languages).expect("toml"), kept);
+
+        language.remove();
+        languages.languages_changed();
+        assert!(languages.rows.is_empty());
+        assert_eq!(toml::to_string_pretty(&languages).expect("toml"), kept);
     }
 }

@@ -35,7 +35,7 @@ use telaio_syntax::{
     FileSymbols, Import, Language, Supertype, Symbol, file_symbols, file_tags, has_symbols,
 };
 
-pub use config::{config_definition, is_config};
+pub use config::{config_definition, is_config, link_definition};
 pub use implementations::{Inheritance, has_supertypes};
 pub use resolve::{FileContext, Target};
 pub use usages::{Usage, UsageRules};

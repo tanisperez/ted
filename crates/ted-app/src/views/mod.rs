@@ -22,6 +22,7 @@ mod location;
 mod logo;
 mod markdown;
 pub(crate) mod markdown_preview;
+mod plugins;
 mod root;
 pub(crate) mod scrollbars;
 mod search;

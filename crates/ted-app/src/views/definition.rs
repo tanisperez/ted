@@ -24,12 +24,12 @@ use ted_symbols::{FileContext, SymbolIndex, Target, outline};
 use ted_workspace::{ExplorerFilter, FolderWatcher};
 use telaio_editor::EditorState;
 use telaio_editor::views::editor::EditorView;
-use telaio_syntax::{Language, file_symbols, reference_at};
+use telaio_syntax::{ConfigTarget, Language, file_symbols, reference_at};
 
 use super::root::AppView;
 use crate::actions::{GoToDefinition, NavigateBack, NavigateForward};
 use crate::state::definitions::{Location, NavHistory, is_link, word_at};
-use crate::state::features::{DefinitionLanguage, Resolution};
+use crate::state::features::Resolution;
 use crate::theme::{Palette, PaletteExt};
 
 /// The index of the open folder, shared with the link providers of the editors. `None` while it
@@ -82,22 +82,26 @@ enum Found {
 }
 
 impl AppView {
+    /// How go to definition works in each language, for the link providers.
+    pub(crate) fn update_resolutions(&mut self) {
+        let features = &self.settings.features;
+        let resolutions: HashMap<Language, Resolution> = Language::all()
+            .into_iter()
+            .filter_map(|language| Some((language, features.definition_resolution(language)?)))
+            .collect();
+        if let Ok(mut shared) = self.definitions.resolutions.write() {
+            *shared = resolutions;
+        }
+    }
+
     /// Builds the index of `root` in the background for the languages of the settings, replacing
     /// the previous one. `None` drops it (file mode, or go to definition off).
     pub(crate) fn index_symbols(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
         if let Ok(mut index) = self.definitions.index.write() {
             *index = None;
         }
-        let features = &self.settings.features;
-        let resolutions: HashMap<Language, Resolution> = DefinitionLanguage::ALL
-            .iter()
-            .flat_map(|row| row.languages())
-            .filter_map(|language| Some((*language, features.definition_resolution(*language)?)))
-            .collect();
-        let languages = features.indexed_languages();
-        if let Ok(mut shared) = self.definitions.resolutions.write() {
-            *shared = resolutions;
-        }
+        self.update_resolutions();
+        let languages = self.settings.features.indexed_languages();
         self.definitions.build_task = None;
         self.definitions.watcher = None;
         self.definitions.building = None;
@@ -236,6 +240,19 @@ impl AppView {
             // A POM, a pipeline or a JSP: what its references point at, read on the whole text,
             // which is small; past a bound, nothing.
             let language = state.syntax.language;
+            // What the plugin of the language found, and the index knows.
+            if let Language::Custom(_) = language {
+                let (range, target) = state.syntax.link_at(offset)?;
+                let link = match target {
+                    ConfigTarget::File(_) => true,
+                    ConfigTarget::Type(name) | ConfigTarget::Name(name) => shared
+                        .read()
+                        .ok()
+                        .and_then(|index| index.as_ref().map(|index| index.has_name(&name)))
+                        .unwrap_or(false),
+                };
+                return link.then_some(range);
+            }
             if ted_symbols::is_config(language) {
                 if buffer.len() > CONFIG_LINK_MAX_BYTES {
                     return None;
@@ -243,8 +260,8 @@ impl AppView {
                 let text = buffer.rope().to_string();
                 let (range, target) = telaio_syntax::config_reference_at(language, &text, offset)?;
                 let link = match target {
-                    telaio_syntax::ConfigTarget::File(_) => true,
-                    telaio_syntax::ConfigTarget::Name(name) => {
+                    ConfigTarget::File(_) => true,
+                    ConfigTarget::Type(name) | ConfigTarget::Name(name) => {
                         telaio_syntax::config_symbols(language, &text)
                             .iter()
                             .any(|symbol| symbol.name == name && symbol.name_range != range)
@@ -302,12 +319,14 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (text, language, path) = {
+        let (text, language, path, link) = {
             let editor = editor.read(cx);
+            let syntax = &editor.state.syntax;
             (
                 editor.text(),
-                editor.state.syntax.language,
+                syntax.language,
                 editor.state.path.clone(),
+                syntax.link_at(offset).map(|(_, target)| target),
             )
         };
         let Some(resolution) = self.settings.features.definition_resolution(language) else {
@@ -316,7 +335,9 @@ impl AppView {
         let shared = Arc::clone(&self.definitions.index);
         let from_path = path.clone().unwrap_or_default();
         let find = cx.background_spawn(async move {
-            find_definition(&shared, resolution, language, &text, offset, from_path)
+            find_definition(
+                &shared, resolution, language, &text, offset, link, from_path,
+            )
         });
         let editor = editor.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -516,15 +537,30 @@ impl AppView {
 }
 
 /// Finds what the identifier at `offset` of `text` refers to: with the full resolution first
-/// when `resolution` has it, then by name when it has that and nothing was found. Blocking.
+/// when `resolution` has it, then by name when it has that and nothing was found. `link` is the
+/// one of the syntax tree at `offset`, for the languages of the plugins. Blocking.
 fn find_definition(
     shared: &SharedIndex,
     resolution: Resolution,
     language: Language,
     text: &str,
     offset: usize,
+    link: Option<ConfigTarget>,
     path: PathBuf,
 ) -> Found {
+    // The language of a plugin: `link`, what the plugin found at `offset`.
+    if let Language::Custom(_) = language {
+        let Some(link) = link else {
+            return Found::Nothing(word_around(text, offset).unwrap_or_default());
+        };
+        let index = shared.read().ok();
+        let index = index.as_ref().and_then(|index| index.as_ref());
+        let root = index.map(SymbolIndex::root);
+        return match ted_symbols::link_definition(index, root, &link, &path) {
+            Ok(targets) => Found::Targets(targets),
+            Err(name) => Found::Nothing(name),
+        };
+    }
     // A POM, a pipeline or a JSP: its own references, to a name or to a file (#177, #178, #180).
     if ted_symbols::is_config(language) {
         let found = shared.read().ok().and_then(|index| {
@@ -602,6 +638,7 @@ pub(crate) fn usage_target(
     language: Language,
     text: &str,
     offset: usize,
+    link: Option<ConfigTarget>,
     path: PathBuf,
 ) -> Result<(String, Vec<Target>), String> {
     let name = word_around(text, offset).unwrap_or_default();
@@ -612,7 +649,7 @@ pub(crate) fn usage_target(
     if let Some(declared) = declaration_at(shared, language, text, offset, &path) {
         return Ok((name, vec![declared]));
     }
-    match find_definition(shared, resolution, language, text, offset, path) {
+    match find_definition(shared, resolution, language, text, offset, link, path) {
         Found::Targets(targets) => Ok((name, targets)),
         _ => Err(name),
     }

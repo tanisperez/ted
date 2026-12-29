@@ -4,12 +4,18 @@
 //! Everything here may read files or compile, so nothing is meant for the main thread except
 //! [`Plugin::call`], which only queues. See `docs/plugins.md` for the format and the protocol.
 
+mod host;
+mod languages;
 mod manifest;
 mod package;
 mod runtime;
 mod store;
 
-pub use manifest::{API_VERSION, Manifest, ManifestError, Permissions, PluginId};
+pub use host::Host;
+pub use languages::add_languages;
+pub use manifest::{
+    API_VERSION, LanguageIcon, LanguageManifest, Manifest, ManifestError, Permissions, PluginId,
+};
 pub use package::{InstallError, Package, PackageError};
 pub use runtime::{Limits, ModuleError, Plugin, Runtime, Stopped};
 pub use semver::Version;

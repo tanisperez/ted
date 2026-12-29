@@ -24,7 +24,7 @@ A Cargo workspace of small crates. Dependency direction, no cycles, and no crate
 ```
 ted-app ──> ted-workspace ──> telaio-text
    ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff (from telaio)
-   ├ ─ ─ ─> ted-plugins (standalone; ted-app uses it from #226 on)
+   ├──────> ted-plugins ──> telaio-syntax
    └──────> ted-cli (standalone, depends on no other ted crate)
 ```
 

@@ -303,6 +303,10 @@ impl Features {
         if language == Language::Jsp {
             return self.enabled(Feature::Jsp).then_some(Resolution::BY_NAME);
         }
+        // The links of a plugin's language are the plugin's, to files and to names of the folder.
+        if let Language::Custom(_) = language {
+            return Some(Resolution::BY_NAME);
+        }
         let row = DefinitionLanguage::of(language)?;
         let supported = row.supported();
         self.definition_languages

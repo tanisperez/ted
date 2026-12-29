@@ -163,7 +163,7 @@ Dependency direction, no cycles, no crate depends on `ted-app`:
 ```
 ted-app ──> ted-workspace ──> telaio-text
    ├──────> ted-symbols ──> ted-workspace, telaio-syntax
-   ├ ─ ─ ─> ted-plugins (standalone; ted-app uses it from #226 on)
+   ├──────> ted-plugins ──> telaio-syntax
    ├──────> telaio-editor, telaio-syntax, telaio-text, telaio-diff, telaio-git-ui (from telaio)
    └──────> ted-cli (standalone, depends on no other ted crate)
 ```
@@ -188,8 +188,10 @@ ted-app ──> ted-workspace ──> telaio-text
   the uses of a definition (`usages.rs`, #175). No gpui.
 - `ted-plugins`: external plugins (#224, `docs/plugins.md`): the `.tedplugin` package and its
   manifest, the installed ones and the runtime. Each plugin has a thread and an engine of its own.
-  A package is untrusted input: it is checked whole in memory before anything is written. wasmtime
-  stays private to the crate, on the line tree-sitter builds. No gpui.
+  A package is untrusted input: it is checked whole in memory before anything is written. Their
+  languages (#225) are telaio-syntax's added ones (`Language::add`), and the plugin reads the whole
+  text in the background. wasmtime stays private to the crate, on the line tree-sitter builds. No
+  gpui.
 - `ted-cli`: `-h/--help`, `-V/--version` and the path argument, `IDENTITY` (the
   `telaio_app::AppIdentity` of ted), `build.rs` with the commit, as `postino-cli`.
 - `ted-app`: the gpui binary (`ted`). Views and glue. Git goes through

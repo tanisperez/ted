@@ -12,9 +12,11 @@ use std::time::{Duration, Instant};
 
 use pretty_assertions::assert_eq;
 use ted_plugins::{
-    InstallError, Limits, ModuleError, Package, Plugin, PluginId, Runtime, Stopped, Version,
-    installed,
+    Host, InstallError, Limits, ModuleError, Package, Plugin, PluginId, Runtime, Stopped, Version,
+    add_languages, installed,
 };
+use telaio_syntax::{ConfigTarget, Highlight, HighlightSpan, Language, SyntaxTree};
+use telaio_text::Buffer;
 use tempfile::TempDir;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -76,9 +78,14 @@ fn wait<T>(future: impl Future<Output = T>) -> T {
 }
 
 fn package(version: &str, module: &str) -> Package {
+    package_with(version, module, "")
+}
+
+/// `more` goes at the end of the manifest.
+fn package_with(version: &str, module: &str, more: &str) -> Package {
     let manifest = format!(
         "id = \"demo\"\nname = \"Demo\"\nversion = \"{version}\"\napi = 1\n\
-         description = \"A demo.\"\nauthor = \"ted\"\n"
+         description = \"A demo.\"\nauthor = \"ted\"\n{more}"
     );
     let module = wat::parse_str(module).unwrap();
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
@@ -284,4 +291,43 @@ fn plugins_do_not_stop_each_other() {
     }
     assert_eq!(wait(answer), Err(Stopped::TimedOut));
     assert_eq!(say(&fine, "a").as_deref(), Ok("a"));
+}
+
+/// Answers every analysis with bytes 0 to 3 as a keyword, and 5 to 8 as a link to a type.
+const ANALYZER: &str = r#"
+(module
+  (memory (export "memory") 2)
+  (data (i32.const 0) "{\"links\":[[5,8,\"type\",\"Foo\"]]}\0a\00\00\00\00\03\00\00\00\02\00\00\00")
+  (func (export "ted_alloc") (param i32) (result i32) (i32.const 1024))
+  (func (export "ted_handle") (param i32 i32) (result i64) (i64.const 43)))
+"#;
+
+#[test]
+fn a_language_of_a_plugin_colors_a_document() {
+    let root = tempfile::tempdir().unwrap();
+    let host = Host::new(root.path());
+    let language = "[[languages]]\nid = \"demo\"\nname = \"Demo\"\nextensions = [\"demo\"]\n\
+                    analyze = true\n";
+    package_with("1.0.0", ANALYZER, language)
+        .install(root.path(), host.runtime())
+        .unwrap();
+    let plugins = installed(root.path(), &TED);
+    let added = add_languages(&host, &plugins[0]);
+    assert_eq!(added.len(), 1);
+    let language = Language::detect(Path::new("a.demo"));
+    assert_eq!(language, added[0]);
+    let buffer = Buffer::from_text("the @Foo here");
+    let tree = SyntaxTree::parse(language, &buffer, None, 1000).unwrap();
+    assert_eq!(
+        tree.highlights(&buffer, 0..13),
+        [HighlightSpan {
+            range: 0..3,
+            highlight: Highlight::Keyword
+        }]
+    );
+    assert_eq!(
+        tree.link_at(6),
+        Some((5..8, ConfigTarget::Type("Foo".into())))
+    );
+    language.remove();
 }

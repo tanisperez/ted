@@ -30,17 +30,6 @@ pub fn config_definition(
 ) -> Option<Result<Vec<Target>, String>> {
     let (range, target) = config_reference_at(language, text, offset)?;
     Some(match target {
-        ConfigTarget::File(written) => match find_file(path, root, &written) {
-            Some(file) => Ok(vec![Target {
-                path: file,
-                line: 0,
-                name_range: 0..0,
-                kind: SymbolKind::Module,
-                signature: written,
-                container: None,
-            }]),
-            None => Err(written),
-        },
         ConfigTarget::Name(name) => {
             let wanted = wanted_kinds(language, text, &range);
             // An `*alias` is an anchor, shown as `&name`; anything else is not.
@@ -83,7 +72,44 @@ pub fn config_definition(
                 false => Ok(found),
             }
         }
+        target => link_definition(index, root, &target, path),
     })
+}
+
+/// The definitions a link written in the file at `path` points at, when it says by itself what it
+/// is: a file, or a name looked up in the index. `Err` with what it names when it is not found.
+/// Blocking: it may look at the disk.
+pub fn link_definition(
+    index: Option<&SymbolIndex>,
+    root: Option<&Path>,
+    target: &ConfigTarget,
+    path: &Path,
+) -> Result<Vec<Target>, String> {
+    let (name, only_types) = match target {
+        ConfigTarget::File(written) => {
+            return match find_file(path, root, written) {
+                Some(file) => Ok(vec![Target {
+                    path: file,
+                    line: 0,
+                    name_range: 0..0,
+                    kind: SymbolKind::Module,
+                    signature: written.clone(),
+                    container: None,
+                }]),
+                None => Err(written.clone()),
+            };
+        }
+        ConfigTarget::Type(name) => (name, true),
+        ConfigTarget::Name(name) => (name, false),
+    };
+    let mut found = index
+        .map(|index| index.resolve_by_name(path, name))
+        .unwrap_or_default();
+    found.retain(|target| !only_types || target.kind.is_type());
+    match found.is_empty() {
+        true => Err(name.clone()),
+        false => Ok(found),
+    }
 }
 
 /// What a name of a pipeline may be, from where it is written: an `*alias` is an anchor, the
