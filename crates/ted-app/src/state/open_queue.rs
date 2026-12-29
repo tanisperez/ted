@@ -88,7 +88,7 @@ mod tests {
         let counter = Arc::new(Counter(AtomicUsize::new(0)));
         let waker = Waker::from(counter);
         let mut cx = Context::from_waker(&waker);
-        let mut next = Box::pin(queue.next());
+        let mut next = std::pin::pin!(queue.next());
         assert_eq!(
             next.as_mut().poll(&mut cx),
             Poll::Ready(vec![PathBuf::from("/a"), PathBuf::from("/b")])
@@ -101,7 +101,7 @@ mod tests {
         let counter = Arc::new(Counter(AtomicUsize::new(0)));
         let waker = Waker::from(counter.clone());
         let mut cx = Context::from_waker(&waker);
-        let mut next = Box::pin(queue.next());
+        let mut next = std::pin::pin!(queue.next());
         assert_eq!(next.as_mut().poll(&mut cx), Poll::Pending);
         queue.push(Vec::new());
         assert_eq!(counter.0.load(Ordering::SeqCst), 0);
