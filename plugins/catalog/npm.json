@@ -1,0 +1,16 @@
+{
+  "id": "npm",
+  "about": "Run the scripts of every package.json of the folder from a panel. The output goes to a console under the editor, and a click on a path opens the file at its line.",
+  "keywords": "node javascript typescript scripts run console",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-30",
+      "notes": "First version.",
+      "url": "https://github.com/tanisperez/ted/releases/download/plugin-npm-1.0.0/npm-1.0.0.tedplugin",
+      "sha256": "e5fc2e0a40d5ad69a327ba385cf8385ed18c716cf76a126c5273e4570b075655",
+      "size": 74087,
+      "manifest": "id = \"npm\"\nname = \"npm\"\nversion = \"1.0.0\"\napi = 1\nted = \"2.0\"\ndescription = \"The scripts of every package.json, in a panel.\"\nauthor = \"The ted project\"\nhomepage = \"https://ted.tanis.codes/plugins/npm\"\n\n[permissions]\nrun = [\"npm\"]\nread = [\"package.json\"]\n\n[[panels]]\nid = \"scripts\"\ntitle = \"npm\"\nicon = \"package\"\nkeys = { default = \"Alt+3\", mac = \"Ctrl+3\" }\n\n[translations.es]\n\"The scripts of every package.json, in a panel.\" = \"Los scripts de cada package.json, en un panel.\"\n"
+    }
+  ]
+}
