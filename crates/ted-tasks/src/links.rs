@@ -30,7 +30,7 @@ fn separates(c: char) -> bool {
 }
 
 /// The links of `text`, in order: addresses, and files with a line (`src/a.ts:12:5`,
-/// `src/a.ts(12,5)`). It does not look at the disk.
+/// `src/a.ts(12,5)`, `src/A.java:[12,5]`). It does not look at the disk.
 pub fn links(text: &str) -> Vec<Link> {
     let mut found = Vec::new();
     let mut at = 0;
@@ -67,6 +67,18 @@ pub fn links(text: &str) -> Vec<Link> {
                     column,
                 },
             });
+        } else if let Some(path) = word.strip_suffix(':').filter(|path| is_file(path))
+            && let Some((line, column, len)) = place_in_brackets(&text[end..])
+        {
+            at = end + len;
+            found.push(Link {
+                range: start..at,
+                target: Target::File {
+                    path: without_slash_before_drive(path).to_string(),
+                    line,
+                    column: Some(column),
+                },
+            });
         }
     }
     found
@@ -94,6 +106,22 @@ fn place_in_parentheses(text: &str) -> Option<(usize, Option<usize>, usize)> {
         None => (inside, None),
     };
     Some((number(line)?, column, inside.len() + 2))
+}
+
+/// `[12,5]`, as Maven writes it after the file and a `:`. It always has both.
+fn place_in_brackets(text: &str) -> Option<(usize, usize, usize)> {
+    let inside = text.strip_prefix('[')?;
+    let inside = &inside[..inside.find(']')?];
+    let (line, column) = inside.split_once(',')?;
+    Some((number(line)?, number(column)?, inside.len() + 2))
+}
+
+/// `C:/shop/A.java` from `/C:/shop/A.java`, as Maven writes it on Windows.
+fn without_slash_before_drive(path: &str) -> &str {
+    match path.as_bytes() {
+        [b'/', drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => &path[1..],
+        _ => path,
+    }
 }
 
 fn number(text: &str) -> Option<usize> {
@@ -156,6 +184,21 @@ mod tests {
     }
 
     #[test]
+    fn files_as_maven_writes_them() {
+        assert_eq!(
+            found("[ERROR] /shop/src/main/java/App.java:[12,5] cannot find symbol"),
+            [(
+                "/shop/src/main/java/App.java:[12,5]",
+                file("/shop/src/main/java/App.java", 12, 5)
+            )]
+        );
+        assert_eq!(
+            found("[WARNING] /C:/shop/App.kt:[3,14] x"),
+            [("/C:/shop/App.kt:[3,14]", file("C:/shop/App.kt", 3, 14))]
+        );
+    }
+
+    #[test]
     fn addresses() {
         let url = |text: &str| Target::Url(text.into());
         assert_eq!(
@@ -175,6 +218,9 @@ mod tests {
             "src/a.ts (12 tests)",
             "a.ts:0 a.ts:x :3 ::",
             "file.ts",
+            "[12,5]",
+            "done: [12,5] App.java: [12,5]",
+            "App.java:[12] App.java:[x,5] App.java:[-1,-1] App.java:[12,5",
             "",
         ] {
             assert_eq!(found(text), [], "{text}");
