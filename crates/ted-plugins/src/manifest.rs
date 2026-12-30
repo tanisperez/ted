@@ -83,6 +83,8 @@ pub enum ManifestError {
 pub struct Permissions {
     /// The programs it may run, by name and never by path.
     pub run: Vec<String>,
+    /// The programs of the open folder it may run, as `mvnw`, also by name.
+    pub run_in_folder: Vec<String>,
     /// The names of the files of the open folder it is given.
     pub read: Vec<String>,
     /// The servers it may send requests to, as in `https://example.com`.
@@ -103,7 +105,7 @@ pub enum EditorAccess {
 impl Permissions {
     /// Whether it asks for nothing.
     pub fn is_empty(&self) -> bool {
-        self.run.is_empty() && self.read.is_empty() && self.http.is_empty() && self.editor.is_none()
+        *self == Self::default()
     }
 }
 
@@ -343,6 +345,12 @@ impl Manifest {
             }
         }
         check_names("permissions.run", &file.permissions.run)?;
+        check_names("permissions.run_in_folder", &file.permissions.run_in_folder)?;
+        let own = &file.permissions.run;
+        if (file.permissions.run_in_folder.iter()).any(|program| own.contains(program)) {
+            // Its rows would not say which of the two runs.
+            return Err(field("permissions.run_in_folder", "has one of `run`"));
+        }
         check_names("permissions.read", &file.permissions.read)?;
         if !file.permissions.http.iter().all(|text| is_server(text)) {
             return Err(field(
@@ -733,6 +741,17 @@ hover = true
             parse(&format!("{NPM}{line}")).unwrap().languages[0].comment,
             Some(CommentDefinition::Line("--".into()))
         );
+    }
+
+    #[test]
+    fn programs_of_the_folder() {
+        let text =
+            |names: &str| NPM.replace("read = ", &format!("run_in_folder = {names}\nread = "));
+        let manifest = parse(&text("[\"mvnw\"]")).unwrap();
+        assert_eq!(manifest.permissions.run_in_folder, ["mvnw"]);
+        for names in ["[\"npm\"]", "[\"./mvnw\"]", "[\"a/mvnw\"]", "[\"..\"]"] {
+            assert!(parse(&text(names)).is_err(), "{names}");
+        }
     }
 
     #[test]

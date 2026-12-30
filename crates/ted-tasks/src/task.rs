@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use process_wrap::std::{ChildWrapper, CommandWrap};
 
 use crate::console::Stream;
-use crate::{Console, find_program, search_path};
+use crate::{Console, find_in_folder, find_program, search_path};
 
 /// What a program gets to finish by itself when it is stopped.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -20,8 +20,11 @@ const PATIENCE: Duration = Duration::from_secs(3);
 /// What to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
-    /// A name to look for in the `PATH`.
+    /// A name to look for in the `PATH`, or in `root`.
     pub program: String,
+    /// The program comes with this folder: it is looked for in `dir` and above, up to here
+    /// ([`find_in_folder`]).
+    pub root: Option<PathBuf>,
     pub args: Vec<String>,
     pub dir: PathBuf,
 }
@@ -285,8 +288,17 @@ fn read(stream: Stream, mut output: Output, shared: &Shared, closed: &mpsc::Send
 }
 
 fn spawn(command: &Command, path: &OsStr) -> io::Result<Box<dyn ChildWrapper>> {
-    let program = find_program(&command.program, path)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "it is not in the PATH"))?;
+    let (program, reason) = match &command.root {
+        Some(root) => (
+            find_in_folder(&command.program, root, &command.dir),
+            "it is not in the folder, or it cannot be run",
+        ),
+        None => (
+            find_program(&command.program, path),
+            "it is not in the PATH",
+        ),
+    };
+    let program = program.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, reason))?;
     let mut wrap = CommandWrap::with_new(program, |process| {
         process
             .args(&command.args)

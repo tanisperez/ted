@@ -554,7 +554,8 @@ impl Action {
 }
 
 fn check_run(run: &Run, permissions: &Permissions) -> Result<(), String> {
-    if !permissions.run.contains(&run.program) {
+    let programs = [&permissions.run, &permissions.run_in_folder];
+    if !programs.iter().any(|names| names.contains(&run.program)) {
         return Err(format!("it has no permission to run {:?}", run.program));
     }
     // The user is shown what runs, so nothing in it can hide.
@@ -594,6 +595,7 @@ mod tests {
     fn read(answer: &str) -> Result<PanelContent, String> {
         let permissions = Permissions {
             run: vec!["npm".into()],
+            run_in_folder: vec!["mvnw".into()],
             ..Permissions::default()
         };
         let mut content: PanelContent = serde_json::from_str(answer).unwrap();
@@ -652,9 +654,13 @@ mod tests {
         };
         assert!(run("npm", "run", "").is_ok());
         assert!(run("npm", "run", "packages/a b").is_ok());
+        assert!(run("mvnw", "test", "core").is_ok());
         for (program, arg, dir) in [
             ("sh", "run", ""),
             ("/usr/bin/npm", "run", ""),
+            ("./mvnw", "test", ""),
+            ("core/mvnw", "test", ""),
+            ("mvnw", "test", "../other"),
             ("npm", "run", ".."),
             ("npm", "run", "a/../.."),
             ("npm", "run", "/etc"),

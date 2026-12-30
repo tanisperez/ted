@@ -11,5 +11,5 @@ mod task;
 
 pub use console::{Color, Console, Line, Span, Style};
 pub use links::{Link, Target, links};
-pub use program::{find_program, forget_search_path, search_path};
+pub use program::{find_in_folder, find_program, forget_search_path, search_path};
 pub use task::{Command, Task, TaskState};

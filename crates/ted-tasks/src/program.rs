@@ -1,7 +1,7 @@
 //! Finding programs.
 
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// The file of `program` in the folders of `path`, or the path written when it has a folder. On
@@ -11,21 +11,67 @@ pub fn find_program(program: &str, path: &OsStr) -> Option<PathBuf> {
     if written.components().count() > 1 {
         return written.is_file().then(|| written.to_path_buf());
     }
-    let extensions: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".EXE;.CMD;.BAT".into())
-            .split(';')
-            .map(str::to_lowercase)
-            .collect()
-    } else {
-        vec![String::new()]
-    };
+    let extensions = extensions();
     std::env::split_paths(path).find_map(|dir| {
         extensions.iter().find_map(|extension| {
             let path = dir.join(format!("{program}{extension}"));
             path.is_file().then_some(path)
         })
     })
+}
+
+/// What a program can end with, besides its name.
+fn extensions() -> Vec<String> {
+    if !cfg!(windows) {
+        return vec![String::new()];
+    }
+    std::env::var("PATHEXT")
+        .unwrap_or_else(|_| ".EXE;.CMD;.BAT".into())
+        .split(';')
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// The file of `program`, one that comes with a project as `mvnw`, in the folder `dir` or in the ones
+/// above it up to `root`. Never one out of `root`, also when a link says so, and never one that cannot
+/// be run. On Windows `mvnw` finds `mvnw.cmd`. Blocking.
+///
+/// For example, with `root` in `/shop` and `dir` in `/shop/web/api`:
+///
+/// 1. It looks for `/shop/web/api/mvnw`, `/shop/web/mvnw` and `/shop/mvnw`, and takes the first one.
+/// 2. If `/shop/web/mvnw` is a link to `/tmp/mvnw`, it is not taken, and `/shop/mvnw` is.
+/// 3. `/mvnw` is never looked at.
+pub fn find_in_folder(program: &str, root: &Path, dir: &Path) -> Option<PathBuf> {
+    let mut parts = Path::new(program).components();
+    if !matches!(parts.next(), Some(Component::Normal(_))) || parts.next().is_some() {
+        return None;
+    }
+    let inside = dir.strip_prefix(root).ok()?;
+    if !(inside.components()).all(|part| matches!(part, Component::Normal(_))) {
+        return None;
+    }
+    let real_root = root.canonicalize().ok()?;
+    let extensions = extensions();
+    (inside.ancestors()).find_map(|inside| {
+        let dir = root.join(inside);
+        extensions.iter().find_map(|extension| {
+            let path = dir.join(format!("{program}{extension}"));
+            let real = path.canonicalize().ok()?;
+            (real.starts_with(&real_root) && can_run(&real)).then_some(path)
+        })
+    })
+}
+
+#[cfg(unix)]
+fn can_run(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    path.metadata()
+        .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn can_run(path: &Path) -> bool {
+    path.is_file()
 }
 
 /// The `PATH` last read, by [`search_path`].
@@ -112,6 +158,7 @@ mod shell {
 }
 
 #[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -124,6 +171,52 @@ mod tests {
             find_program("/bin/sh", OsStr::new("")),
             Some("/bin/sh".into())
         );
+    }
+
+    #[test]
+    fn a_program_of_the_folder() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("shop");
+        std::fs::create_dir_all(root.join("web/api")).unwrap();
+        std::fs::create_dir_all(root.join("tools")).unwrap();
+        let write = |path: PathBuf, mode: u32| {
+            std::fs::write(&path, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let find = |name: &str, dir: &str| find_in_folder(name, &root, &root.join(dir));
+        // One over the folder is never taken.
+        write(tmp.path().join("mvnw"), 0o755);
+        assert_eq!(find("mvnw", "web/api"), None);
+        write(root.join("mvnw"), 0o755);
+        for dir in ["", "web", "web/api"] {
+            assert_eq!(find("mvnw", dir), Some(root.join("mvnw")), "{dir}");
+        }
+        // The nearest one.
+        write(root.join("web/mvnw"), 0o755);
+        assert_eq!(find("mvnw", "web/api"), Some(root.join("web/mvnw")));
+        // Not a file that cannot run, nor a link that goes out, but one that stays is fine.
+        write(root.join("web/mvnw"), 0o644);
+        assert_eq!(find("mvnw", "web/api"), Some(root.join("mvnw")));
+        std::fs::remove_file(root.join("web/mvnw")).unwrap();
+        symlink(tmp.path().join("mvnw"), root.join("web/mvnw")).unwrap();
+        assert_eq!(find("mvnw", "web"), Some(root.join("mvnw")));
+        std::fs::remove_file(root.join("web/mvnw")).unwrap();
+        write(root.join("tools/mvnw"), 0o755);
+        symlink(root.join("tools/mvnw"), root.join("web/mvnw")).unwrap();
+        assert_eq!(find("mvnw", "web"), Some(root.join("web/mvnw")));
+        // A folder that is a link out of it.
+        symlink(tmp.path(), root.join("out")).unwrap();
+        std::fs::remove_file(root.join("mvnw")).unwrap();
+        assert_eq!(find("mvnw", "out"), None);
+        // Neither a path, nor a folder that is not inside.
+        for name in ["tools/mvnw", "../mvnw", "..", ".", "", "/bin/sh"] {
+            assert_eq!(find(name, ""), None, "{name}");
+        }
+        assert_eq!(find("mvnw", "../"), None);
+        assert_eq!(find("mvnw", "web/../.."), None);
+        assert_eq!(find_in_folder("mvnw", &root, tmp.path()), None);
+        assert_eq!(find("tools", ""), None);
     }
 
     #[test]

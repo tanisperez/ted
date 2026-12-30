@@ -102,6 +102,9 @@ _version: 2
 "plugins.permission.run":
   en: "Runs %{names}"
   es: "Ejecuta %{names}"
+"plugins.permission.run_in_folder":
+  en: "Runs %{names} of the open folder"
+  es: "Ejecuta %{names} de la carpeta abierta"
 "plugins.permission.read":
   en: "Reads %{names}"
   es: "Lee %{names}"
@@ -177,6 +180,12 @@ _version: 2
 "plugins.permission.run_text":
   en: "Nothing else, and only in folders you trust."
   es: "Nada más, y solo en carpetas de confianza."
+"plugins.permission.run_text_own":
+  en: "The one of your computer, and only in folders you trust."
+  es: "El de tu equipo, y solo en carpetas de confianza."
+"plugins.permission.run_in_folder_text":
+  en: "It is a program that comes with the project, not with your computer. Only in folders you trust."
+  es: "Es un programa que viene con el proyecto, no con tu equipo. Solo en carpetas de confianza."
 "plugins.permission.read_text":
   en: "Those of the open folder."
   es: "Los de la carpeta abierta."

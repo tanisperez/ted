@@ -524,6 +524,13 @@ fn permission_texts(permissions: &Permissions) -> Vec<(IconName, String)> {
             t!("plugins.permission.run", names = programs).into_owned(),
         ));
     }
+    if !permissions.run_in_folder.is_empty() {
+        let programs = permissions.run_in_folder.join(", ");
+        texts.push((
+            IconName::Folder,
+            t!("plugins.permission.run_in_folder", names = programs).into_owned(),
+        ));
+    }
     if !permissions.read.is_empty() {
         let files = permissions.read.join(", ");
         texts.push((

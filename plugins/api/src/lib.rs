@@ -99,7 +99,8 @@ pub use editor::{Notice, NoticeKind, OpenFile};
 pub use grammar::{Grammar, GrammarError};
 pub use http::{Method, Request, RequestError, Response};
 pub use panel::{
-    Action, Badge, Empty, Event, File, Folder, Icon, Item, Panel, Place, Row, RowButton, Run, Tone,
+    Action, Badge, Empty, Event, File, Folder, FolderProgram, Icon, Item, Panel, Place, Row,
+    RowButton, Run, Tone,
 };
 pub use table::{Cell, Column, Order, Table, TableRow};
 /// The one of [`Grammar`], to look into its trees.

@@ -106,8 +106,9 @@ impl Tasks {
         self.running().find(|entry| entry.key == *key)
     }
 
-    /// Runs `key` and shows its output, instead of the one it had.
-    pub fn start(&mut self, key: TaskKey, root: PathBuf, cx: &mut Context<Self>) {
+    /// Runs `key` and shows its output, instead of the one it had. With `in_folder` its program is
+    /// one that comes with the folder `root`.
+    fn start(&mut self, key: TaskKey, root: PathBuf, in_folder: bool, cx: &mut Context<Self>) {
         self.entries
             .retain(|entry| entry.key != key || entry.program.is_running());
         if self.entries.len() >= MAX_TASKS
@@ -118,6 +119,7 @@ impl Tasks {
         }
         let command = Command {
             program: key.run.program.clone(),
+            root: in_folder.then(|| root.clone()),
             args: key.run.args.clone(),
             dir: key.run.dir_in(&root),
         };
@@ -249,20 +251,28 @@ impl AppView {
         let Some(root) = self.open_folder().cloned() else {
             return;
         };
+        let plugin = (self.plugin_panels.iter())
+            .find(|panel| panel.source.key() == key.panel)
+            .map(|panel| &panel.source.plugin);
+        let in_folder = plugin.is_some_and(|plugin| {
+            let programs = &plugin.permissions.run_in_folder;
+            programs.contains(&key.run.program)
+        });
         if trust::is_trusted(&root) {
             self.tasks
-                .update(cx, |tasks, cx| tasks.start(key, root, cx));
+                .update(cx, |tasks, cx| tasks.start(key, root, in_folder, cx));
             return;
         }
         let title = key.run.title();
-        let plugin = (self.plugin_panels.iter())
-            .find(|panel| panel.source.key() == key.panel)
-            .map(|panel| panel.source.plugin.name.clone())
-            .unwrap_or_default();
+        let plugin = plugin.map_or_else(String::new, |plugin| plugin.name.clone());
         let question = Question {
             title: t!("tasks.trust.title", folder = display_name(&root)).into(),
             icon: Some(IconName::ShieldAlert),
-            text: t!("tasks.trust.text", plugin = plugin, command = title).into(),
+            text: match in_folder {
+                true => t!("tasks.trust.folder_text", plugin = plugin, command = title),
+                false => t!("tasks.trust.text", plugin = plugin, command = title),
+            }
+            .into(),
             strong: title.into(),
             ..Question::default()
         };
@@ -280,7 +290,7 @@ impl AppView {
                 // Another folder may be open by now.
                 if view.open_folder() == Some(&root) {
                     view.tasks
-                        .update(cx, |tasks, cx| tasks.start(key, root, cx));
+                        .update(cx, |tasks, cx| tasks.start(key, root, in_folder, cx));
                 }
             });
         })

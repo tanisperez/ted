@@ -67,6 +67,7 @@ fn npm() {
         name: "shop".into(),
         language: "en".into(),
         programs: vec!["npm".into()],
+        folder_programs: Vec::new(),
         files: vec![(
             "web/package.json".into(),
             r#"{"scripts":{"dev":"vite"}}"#.into(),

@@ -16,6 +16,7 @@ fn shell(script: &str, dir: &Path) -> Task {
     };
     let command = Command {
         program: program.into(),
+        root: None,
         args: args.map(String::from).to_vec(),
         dir: dir.into(),
     };
@@ -49,12 +50,51 @@ fn it_ends_with_its_output_and_its_code() {
 fn one_that_is_not_there() {
     let command = Command {
         program: "ted-has-no-such-program".into(),
+        root: None,
         args: Vec::new(),
         dir: std::env::temp_dir(),
     };
     let task = Task::start(command);
     assert!(task.wait(PATIENCE));
     assert!(matches!(task.state(), TaskState::Failed(_)));
+}
+
+#[test]
+fn one_that_comes_with_the_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("core");
+    std::fs::create_dir(&dir).unwrap();
+    let (name, text) = match cfg!(windows) {
+        true => ("mvnw.cmd", "@echo ran %1\r\n"),
+        false => ("mvnw", "#!/bin/sh\necho ran $1 in $(basename $PWD)\n"),
+    };
+    let file = root.path().join(name);
+    std::fs::write(&file, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let run = |root: Option<&Path>| {
+        let task = Task::start(Command {
+            program: "mvnw".into(),
+            root: root.map(Path::to_path_buf),
+            args: vec!["test".into()],
+            dir: dir.clone(),
+        });
+        assert!(task.wait(PATIENCE));
+        (task.state(), task.console().text())
+    };
+    let (state, text) = run(Some(root.path()));
+    assert!(
+        matches!(state, TaskState::Finished { code: Some(0), .. }),
+        "{state:?}"
+    );
+    assert!(text.contains("ran test"), "{text}");
+    #[cfg(unix)]
+    assert!(text.contains("in core"), "{text}");
+    // Its folder is the limit.
+    assert!(matches!(run(Some(&dir)).0, TaskState::Failed(_)));
 }
 
 /// A program that starts another one, which writes a file while it lives.

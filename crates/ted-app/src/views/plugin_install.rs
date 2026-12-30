@@ -225,10 +225,24 @@ pub(super) fn permission_details(manifest: &Manifest, before: Option<&Manifest>)
     };
     let run = added(&asked.run, &had.run);
     if !run.is_empty() {
+        // With the ones of the folder besides, which is which.
+        let text = match asked.run_in_folder.is_empty() {
+            true => t!("plugins.permission.run_text"),
+            false => t!("plugins.permission.run_text_own"),
+        };
         add(
             IconName::Terminal,
             t!("plugins.permission.run", names = run.join(", ")),
-            besides(had.run.join(", "), t!("plugins.permission.run_text")),
+            besides(had.run.join(", "), text),
+        );
+    }
+    let run = added(&asked.run_in_folder, &had.run_in_folder);
+    if !run.is_empty() {
+        add(
+            IconName::Folder,
+            t!("plugins.permission.run_in_folder", names = run.join(", ")),
+            // What it is matters more than what it had.
+            t!("plugins.permission.run_in_folder_text"),
         );
     }
     let read = added(&asked.read, &had.read);
@@ -382,6 +396,8 @@ mod tests {
             details(npm, more),
             [IconName::Terminal, IconName::SquarePen]
         );
+        let folder = "[permissions]\nrun = [\"npm\"]\nrun_in_folder = [\"mvnw\"]\n";
+        assert_eq!(details(npm, folder), [IconName::Folder]);
         // The same language can take other files.
         let language = |extensions: &str| {
             format!(

@@ -36,6 +36,9 @@ pub struct Folder {
     pub language: String,
     /// The programs of the permissions that are installed.
     pub programs: Vec<String>,
+    /// The programs of the permissions that come with the folder, and where each one is: from the
+    /// folder and with `/`.
+    pub folder_programs: Vec<(String, String)>,
     /// The files with the names of the permissions: the path from the folder, with `/`, and the
     /// text.
     pub files: Vec<(String, String)>,
@@ -168,6 +171,8 @@ enum Fields<'a> {
         name: &'a str,
         language: &'a str,
         programs: &'a [String],
+        #[serde(skip_serializing_if = "<[_]>::is_empty")]
+        folder_programs: &'a [(String, String)],
         /// The path and the length of each one, in bytes.
         files: Vec<(&'a str, usize)>,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -336,6 +341,7 @@ fn write(message: &Message, panels: &[String]) -> Result<Vec<u8>, PluginError> {
                 name: &folder.name,
                 language: &folder.language,
                 programs: &folder.programs,
+                folder_programs: &folder.folder_programs,
                 files: (folder.files.iter())
                     .map(|(path, text)| (path.as_str(), text.len()))
                     .collect(),
@@ -439,6 +445,7 @@ mod tests {
             name: "shop".into(),
             language: "es".into(),
             programs: vec!["npm".into()],
+            folder_programs: vec![("mvnw".into(), "a".into())],
             files: vec![("a/x".into(), "ñ\n".into()), ("b".into(), "{}".into())],
         };
         assert_eq!(
@@ -449,7 +456,8 @@ mod tests {
             }),
             concat!(
                 r#"{"type":"folder","panels":["orders"],"name":"shop","language":"es","#,
-                r#""programs":["npm"],"files":[["a/x",3],["b",2]],"data":{"a":"1"},"refresh":true}"#,
+                r#""programs":["npm"],"folder_programs":[["mvnw","a"]],"files":[["a/x",3],["b",2]],"#,
+                r#""data":{"a":"1"},"refresh":true}"#,
                 "\nñ\n{}"
             )
         );

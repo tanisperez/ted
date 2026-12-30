@@ -16,7 +16,7 @@
 //!
 //! The messages go one at a time and in order, so an answer is never older than the one shown.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -30,7 +30,7 @@ use ted_plugins::{
     ActiveFile, Answer, Folder, Item, Message, Notice, NoticeKind, PanelContent, PluginClient,
     PluginError, Request, Requests,
 };
-use ted_tasks::{find_program, forget_search_path, search_path};
+use ted_tasks::{find_in_folder, find_program, forget_search_path, search_path};
 use ted_workspace::{FolderWatcher, NamedFiles};
 use telaio_editor::views::editor::{EditorEvent, EditorView};
 
@@ -53,6 +53,35 @@ const CHANGES_PAUSE: Duration = Duration::from_millis(200);
 pub(super) fn path_in(root: &Path, path: &Path) -> Option<String> {
     let parts = (path.strip_prefix(root).ok()?.iter()).map(|part| part.to_string_lossy());
     Some(parts.collect::<Vec<_>>().join("/"))
+}
+
+/// The `programs` that come with the folder `root`, and where: in the folders of `files` and the ones
+/// above them. Blocking.
+fn programs_in_folder(
+    root: &Path,
+    programs: &[String],
+    files: &[(String, String)],
+) -> Vec<(String, String)> {
+    if programs.is_empty() {
+        return Vec::new();
+    }
+    let mut dirs = BTreeSet::from([""]);
+    for (path, _) in files {
+        dirs.extend(path.match_indices('/').map(|(at, _)| &path[..at]));
+    }
+    let mut found = Vec::new();
+    for program in programs {
+        for dir in &dirs {
+            // From the folder itself, so one over it does not count.
+            let path = root.join(dir);
+            let here = find_in_folder(program, root, &path)
+                .is_some_and(|file| file.parent() == Some(path.as_path()));
+            if here {
+                found.push((program.clone(), dir.to_string()));
+            }
+        }
+    }
+    found
 }
 
 /// What came of a long list. Its blocks are the rows from their number by [`ROW_BLOCK`].
@@ -585,11 +614,13 @@ impl PluginSession {
                             .collect()
                     }
                 };
+                let texts = files.read();
                 let folder = Folder {
                     name: root.as_deref().map_or_else(String::new, display_name),
                     language,
                     programs,
-                    files: files.read(),
+                    folder_programs: programs_in_folder(&dir, &permissions.run_in_folder, &texts),
+                    files: texts,
                 };
                 (files, folder, data)
             });

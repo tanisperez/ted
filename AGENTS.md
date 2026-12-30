@@ -226,7 +226,8 @@ ted-app ──> ted-workspace ──> telaio-text
   and `--dev-plugin`, which `views/dev_plugin.rs` loads again each time it is built.
 - `ted-tasks`: the programs ted runs for the plugins (#227): process groups on Unix and job objects
   on Windows, so stopping one stops what it started, also when a signal ends ted. The console's
-  buffer, the links of its lines and the `PATH` of the user's shell. No gpui, and nothing of
+  buffer, the links of its lines, the `PATH` of the user's shell and the programs that come with the
+  folder, as `mvnw`, never out of it (`find_in_folder`, #253). No gpui, and nothing of
   plugins: `views/tasks.rs` has the list and the trust of a folder, `views/console.rs` the console.
 - `plugins/internal/*` (#229): the features compiled with ted, a crate each, with its settings, its
   view and its own `locales`. Each one is an entity: `AppView` gives it the folder and the settings,

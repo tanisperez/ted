@@ -48,6 +48,9 @@ _version: 2
 "tasks.trust.text":
   en: "The %{plugin} plugin is about to run %{command}. The scripts of a project can do anything on your computer, so trust it only if you know where it comes from."
   es: "El plugin %{plugin} va a ejecutar %{command}. Los scripts de un proyecto pueden hacer cualquier cosa en tu equipo, así que confía solo si sabes de dónde viene."
+"tasks.trust.folder_text":
+  en: "The %{plugin} plugin is about to run %{command}, a program of this folder. It can do anything on your computer, so trust it only if you know where it comes from."
+  es: "El plugin %{plugin} va a ejecutar %{command}, un programa de esta carpeta. Puede hacer cualquier cosa en tu equipo, así que confía solo si sabes de dónde viene."
 "tasks.trust.accept":
   en: "Trust and run"
   es: "Confiar y ejecutar"

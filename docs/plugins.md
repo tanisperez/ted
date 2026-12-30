@@ -73,6 +73,7 @@ homepage = "https://ted.tanis.codes/plugins/npm"   # Optional
 
 [permissions]
 run = ["npm"]             # The programs it may run, by name
+run_in_folder = ["mvnw"]  # The ones that come with the open folder. See "Programs"
 read = ["package.json"]   # The files of the open folder it is given, by name
 http = ["https://example.com"]   # The servers it may ask
 editor = "read"           # Or "write". The open file, when one of its commands is used
@@ -380,6 +381,7 @@ The texts of the files follow the line of `folder`, one after another, with noth
 | `name` | The name of the open folder. Empty with a file alone |
 | `language` | The language of ted, `en` or `es`. The plugin writes its texts in it |
 | `programs` | The programs of `permissions.run` that are installed |
+| `folder_programs` | The programs of `permissions.run_in_folder` there are, if any: the name and the folder of each one, as in `[["mvnw", ""], ["mvnw", "web/api"]]` |
 | `files` | The files with a name of `permissions.read`: the path from the folder, with `/`, and the bytes of its text. Without `node_modules` nor what the explorer hides. 500 at most, of 1 MB each and 16 MB together |
 | `data` | What the plugin keeps for this folder, if there is something |
 | `refresh` | Whether what came from a server is old: the folder has just opened, or the user pressed the button to look again |
@@ -629,6 +631,21 @@ asking the plugin:
    files. It keeps the last 10 000 lines. There is no input.
 4. Stopping it stops everything it started. What is left after 3 seconds is killed. Changing folders
    and closing ted stop it too, after asking.
+
+A program of `permissions.run_in_folder` comes with the project, as the `mvnw` of Maven, and is not
+looked for in the `PATH`. For example, with `{"type": "run", "program": "mvnw", "args": ["test"],
+"dir": "web/api"}`:
+
+1. ted looks for `web/api/mvnw`, `web/mvnw` and `mvnw`, from the open folder, and runs the first one, in
+   `web/api`. On Windows it is `mvnw.cmd`.
+2. It never looks out of the open folder. A link that goes out of it is not taken, nor a file without
+   the execution bit.
+3. The message `folder` has said where there is one, in `folder_programs`, among the folders with a file
+   of the plugin and the ones above them. So the plugin knows whether to run `mvn` instead. With
+   `ted-plugin-api` it is `folder.has_program_in("mvnw", "web/api")`.
+
+The name cannot be in `run` too. When installing, it is said apart from the programs of the computer,
+and so is the question about the folder.
 
 ## Module
 

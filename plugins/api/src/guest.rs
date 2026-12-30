@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::context::Asked;
 use crate::{
-    Document, Event, File, Folder, Item, Notice, OpenFile, Panel, Plugin, Request, RequestError,
-    Response, Ted,
+    Document, Event, File, Folder, FolderProgram, Item, Notice, OpenFile, Panel, Plugin, Request,
+    RequestError, Response, Ted,
 };
 
 /// The message of the panic that stopped the plugin, with its place in the code.
@@ -72,6 +72,9 @@ enum Header {
         name: String,
         language: String,
         programs: Vec<String>,
+        /// The name and the folder of each one.
+        #[serde(default)]
+        folder_programs: Vec<(String, String)>,
         /// The path and the bytes of each one.
         files: Vec<(String, usize)>,
         #[serde(default)]
@@ -240,6 +243,7 @@ impl<P: Plugin> Guest<P> {
                 name,
                 language,
                 programs,
+                folder_programs,
                 files,
                 data,
                 refresh,
@@ -255,6 +259,9 @@ impl<P: Plugin> Guest<P> {
                     name,
                     language,
                     programs,
+                    folder_programs: (folder_programs.into_iter())
+                        .map(|(name, dir)| FolderProgram { name, dir })
+                        .collect(),
                 };
                 ted.set_folder(folder, data);
                 if refresh {
@@ -724,6 +731,37 @@ mod tests {
         };
         assert_eq!(answer(&mut guest, &change(60)), expected(5, 60));
         assert_eq!(answer(&mut guest, &change(70)), expected(6, 70));
+    }
+
+    /// Says from which folders it finds `mvnw`.
+    #[derive(Default)]
+    struct Finds;
+
+    impl Plugin for Finds {
+        fn panel(&mut self, _: &str, ted: &mut Ted) -> Panel {
+            let folder = ted.folder();
+            let dirs = ["", "web", "web/api", "webs", "core"];
+            let found = dirs.map(|dir| folder.has_program_in("mvnw", dir).to_string());
+            assert!(!folder.has_program_in("gradlew", "web"));
+            Panel::empty(Empty::new(Icon::Info, found.join(" ")))
+        }
+    }
+
+    #[test]
+    fn the_programs_of_the_folder() {
+        let mut guest = Guest::<Finds>::default();
+        let mut found = |programs: &str| {
+            let message = format!(
+                r#"{{"type":"folder","panels":["p"],"name":"","language":"en","programs":[],{programs}"files":[],"refresh":false}}"#
+            );
+            answer(&mut guest, &message)
+        };
+        let web = found(r#""folder_programs":[["mvnw","web"]],"#);
+        assert!(web.contains("false true true false false"), "{web}");
+        let root = found(r#""folder_programs":[["mvnw",""]],"#);
+        assert!(root.contains("true true true true true"), "{root}");
+        // A ted that does not say them.
+        assert!(found("").contains("false false false false false"));
     }
 
     #[test]

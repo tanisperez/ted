@@ -176,8 +176,20 @@ def permissions_of(manifest: dict) -> list[tuple[str, str, str]]:
     asked = manifest.get("permissions", {})
     found = []
     if run := asked.get("run"):
+        text = (
+            "The one of your computer, and only in folders you trust."
+            if asked.get("run_in_folder")
+            else "Nothing else, and only in folders you trust."
+        )
+        found.append(("terminal", f"Runs {', '.join(run)}", text))
+    if run := asked.get("run_in_folder"):
         found.append(
-            ("terminal", f"Runs {', '.join(run)}", "Nothing else, and only in folders you trust.")
+            (
+                "folder",
+                f"Runs {', '.join(run)} of the open folder",
+                "It is a program that comes with the project, not with your computer. Only in"
+                " folders you trust.",
+            )
         )
     if read := asked.get("read"):
         found.append(("file", f"Reads {', '.join(read)}", "Those of the open folder."))

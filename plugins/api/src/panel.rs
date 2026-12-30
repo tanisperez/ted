@@ -15,6 +15,8 @@ pub struct Folder {
     pub language: String,
     /// The programs of `permissions.run` that are installed.
     pub programs: Vec<String>,
+    /// The programs of `permissions.run_in_folder` there are.
+    pub folder_programs: Vec<FolderProgram>,
     /// The files with a name of `permissions.read`, without the ones of `node_modules` nor the
     /// ones git ignores. Those of the folder itself go first.
     pub files: Vec<File>,
@@ -32,6 +34,34 @@ impl Folder {
 
     pub fn has_program(&self, name: &str) -> bool {
         self.programs.iter().any(|program| program == name)
+    }
+
+    /// Whether a [`Run`] of `name`, one of `permissions.run_in_folder`, finds it from the folder
+    /// `dir`: ted looks for it there and in the folders above.
+    pub fn has_program_in(&self, name: &str, dir: &str) -> bool {
+        (self.folder_programs.iter()).any(|program| {
+            let over = |rest: &str| rest.is_empty() || rest.starts_with('/');
+            program.name == name
+                && (program.dir.is_empty() || dir.strip_prefix(&program.dir).is_some_and(over))
+        })
+    }
+}
+
+/// A program that comes with the open folder, as `mvnw`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FolderProgram {
+    pub name: String,
+    /// The folder it is in, from the open one and with `/`: empty for that one.
+    pub dir: String,
+}
+
+impl FolderProgram {
+    pub fn new(name: impl Into<String>, dir: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            dir: dir.into(),
+        }
     }
 }
 
@@ -224,7 +254,7 @@ pub struct RowButton {
 #[serde(tag = "type", rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum Action {
-    /// Runs a program of `permissions.run`, or stops it.
+    /// Runs a program of `permissions.run` or of `permissions.run_in_folder`, or stops it.
     Run(Run),
     /// Opens a file of the folder.
     Open {
@@ -254,7 +284,8 @@ pub enum Action {
 pub struct Run {
     pub program: String,
     pub args: Vec<String>,
-    /// Where it runs, from the open folder and with `/`: empty for that one.
+    /// Where it runs, from the open folder and with `/`: empty for that one. A program of
+    /// `permissions.run_in_folder` is looked for here and in the folders above.
     pub dir: String,
 }
 
