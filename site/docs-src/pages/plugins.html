@@ -1,0 +1,37 @@
+title: Plugins
+description: Installing plugins in ted, what each one may do, the folders you trust, and updates.
+---
+<h1>Plugins</h1>
+<p class="lead">A plugin adds something ted does not have, such as a language or a panel. ted starts just as fast with them: a plugin does not run until you use something of it.</p>
+
+<h2>Install one</h2>
+<p>In <strong>Settings</strong>, <strong>Plugins</strong>:</p>
+<ul>
+    <li><strong>Catalog</strong> has the plugins of <a href="https://ted.tanis.codes/plugins/">ted.tanis.codes/plugins</a>, with a search. <strong>Install</strong> says what the plugin may do and asks.</li>
+    <li><strong>Install from file…</strong> installs a <code>.tedplugin</code> file, with no connection. Do it only with a file from someone you trust.</li>
+</ul>
+<p><strong>Installed</strong> has the ones you have. The switch turns one off, and ted is as if it was not there; its settings stay. The bin removes it with its settings and what it kept. The commands of a plugin are in the global search and in <strong>Settings</strong>, <strong>Keyboard</strong>, where their keys can be changed.</p>
+
+<h2 id="permissions">What a plugin may do</h2>
+<p>A plugin cannot read your disk, run a program nor open a connection. It asks ted, and ted only does what the plugin said it needs, which you see before installing it:</p>
+<div class="table"><table>
+    <thead><tr><th>Permission</th><th>What it lets it do</th></tr></thead>
+    <tbody>
+        <tr><td>Runs npm</td><td>Run those programs, when you click, and only in folders you trust.</td></tr>
+        <tr><td>Reads package.json</td><td>See the files of the open folder with those names, and no others.</td></tr>
+        <tr><td>Connects to example.com</td><td>Ask that server, and no other address.</td></tr>
+        <tr><td>Reads the open file</td><td>See the file you are in, when you use one of its commands.</td></tr>
+        <tr><td>Reads and changes the open file</td><td>Change it too. <kbd>Ctrl</kbd> <kbd>Z</kbd> undoes it.</td></tr>
+        <tr><td>No permissions</td><td>None of these. The plugin of a language gets the text of the open files of that language.</td></tr>
+    </tbody>
+</table></div>
+<p>One that is broken or takes too long is stopped, and ted goes on.</p>
+
+<h2 id="trust">Folders you trust</h2>
+<p>The scripts of a project can do anything on your computer, whoever runs them. So the first time a plugin is about to run a program in a folder, ted asks whether you trust that folder. It asks once for each one, and trusting a folder says nothing about the ones inside it.</p>
+
+<h2>Updates</h2>
+<p>When the catalog has a newer version, <strong>Settings</strong>, <strong>Plugins</strong> has a button to update. If the new version may do something you have not accepted, ted shows what is new and asks; until you accept, you keep the one you have. ted looks for them when you open that page, unless <strong>Check for updates automatically</strong> is off.</p>
+
+<h2 id="jsp">JSP is now a plugin</h2>
+<p>Until ted 1.9, JSP was a feature of ted. If you had it on, ted offers its plugin over the first <code>.jsp</code> you open. Close the bar and it does not come back; the plugin is still in the catalog.</p>

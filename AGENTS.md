@@ -50,8 +50,6 @@ Expo/React Native conventions here.
   runs) is fine; write our own code. Only `gpui` itself is Apache-2.0.
 - Languages of the UI: **English** (source and fallback) and **Spanish**. Not Galician nor
   Italian.
-- Site docs of 2.0.0: `main` publishes `site/` at once, so what they say of 2.0.0 waits in the branch
-  `site-2.0.0`, to be merged with the release.
 - Website (decided on 2026-10-30, extended on 2026-11-19 for 0.7.0): `ted.tanis.codes`, a
   smaller copy of Postino's `site/` with screenshots only (no videos), deployed by `website.yml`,
   which also points the download buttons at the latest release (`release_links.py`). The user
