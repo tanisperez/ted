@@ -31,6 +31,12 @@ const ITEM_HEIGHT: f32 = 26.0;
 /// The chevron of a row that opens, and the space after it: what each level moves its rows.
 const CHEVRON: f32 = 12.0;
 const GAP: f32 = 7.0;
+/// The buttons of a row, and their icons.
+const BUTTON_SIZE: f32 = 22.0;
+const BUTTON_ICON: f32 = 13.0;
+/// The row under the pointer or with the cursor, as an opacity of the text: `hover` is hardly seen
+/// over a side panel (#250).
+const ROW_ACTIVE: f32 = 0.09;
 /// How many of the buttons of a row are in it. The others are in its menu.
 const ROW_BUTTONS: usize = 3;
 
@@ -442,11 +448,26 @@ impl PluginPanelView {
                     .text_size(px(11.0))
             })
             .child(item.detail.clone());
-        let run_icon = match running {
-            true => Icon::new(IconName::Square).text_color(palette.danger),
-            false => Icon::new(IconName::Play).text_color(palette.fg_subtle),
-        };
         let buttons = active && !item.buttons.is_empty();
+        let run_button = task.is_some().then(|| {
+            let (icon, color, text) = match running {
+                true => (IconName::Square, palette.danger, t!("tasks.stop")),
+                false => (IconName::Play, palette.success, t!("tasks.run")),
+            };
+            let action = item.action.clone();
+            IconButton::new(("plugin-run", place), icon)
+                .icon_size(BUTTON_ICON)
+                .box_size(BUTTON_SIZE)
+                .tint(color)
+                .tooltip(text)
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    cx.stop_propagation();
+                    view.cursor = Some(place);
+                    if let Some(action) = action.clone() {
+                        view.act(action, window, cx);
+                    }
+                }))
+        });
         div()
             .w_full()
             .h(px(ITEM_HEIGHT))
@@ -456,11 +477,11 @@ impl PluginPanelView {
                     .id(("plugin-row", place))
                     .size_full()
                     .pl(px(left))
-                    .pr(px(if buttons { 4.0 } else { 8.0 }))
+                    .pr(px(if buttons || task.is_some() { 4.0 } else { 8.0 }))
                     .gap(px(GAP))
                     .items_center()
                     .rounded(px(6.0))
-                    .when(active, |row| row.bg(palette.hover))
+                    .when(active, |row| row.bg(palette.fg.opacity(ROW_ACTIVE)))
                     .when(running, |row| row.bg(palette.accent_subtle))
                     .children(chevron)
                     .children(item.icon.map(|icon| {
@@ -489,9 +510,7 @@ impl PluginPanelView {
                                 .map(|badge| render_badge(badge, palette)),
                         )
                     })
-                    .when(task.is_some(), |row| {
-                        row.child(run_icon.flex_none().size(px(13.0)))
-                    })
+                    .children(run_button)
                     .on_hover(cx.listener(move |view, over: &bool, _, cx| {
                         if *over {
                             view.pinned = view.pinned.filter(|pinned| *pinned == place);
@@ -524,8 +543,8 @@ impl PluginPanelView {
                 SharedString::from(format!("plugin-row-{place}-{index}")),
                 plugin_icon(button.icon),
             )
-            .icon_size(13.0)
-            .box_size(22.0)
+            .icon_size(BUTTON_ICON)
+            .box_size(BUTTON_SIZE)
             .tooltip(button.text.clone())
             .on_click(cx.listener(move |view, _, window, cx| {
                 cx.stop_propagation();

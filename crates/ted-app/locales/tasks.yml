@@ -18,6 +18,9 @@ _version: 2
 "tasks.not_started":
   en: "Could not start: %{reason}"
   es: "No se ha podido iniciar: %{reason}"
+"tasks.run":
+  en: "Run"
+  es: "Ejecutar"
 "tasks.stop":
   en: "Stop"
   es: "Parar"
