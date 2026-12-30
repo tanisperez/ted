@@ -140,8 +140,8 @@ Expo/React Native conventions here.
   in #230) and npm are external. Official plugins live in `plugins/internal/` and `plugins/external/`,
   the catalog in `ted.tanis.codes/plugins`. Startup must not pay for them: only manifests are read,
   in the background. Maven is external too
-  (decided on 2026-12-30, 2.1.0, #255): it runs phases, and has no tree of dependencies. No Java
-  language server for now. `plugins/external` is a workspace of
+  (decided on 2026-12-30, 2.1.0, #255), a panel as IntelliJ's, only with what each `pom.xml` declares.
+  No Java language server for now. `plugins/external` is a workspace of
   its own, with its lock file, and `plugins/api` (`ted-plugin-api`) is the crate the plugins are
   written with. `make plugins` builds their packages and `make plugins-check` tests them, also
   loaded by ted-plugins. Both need the `wasm32-unknown-unknown` target.
