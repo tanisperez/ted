@@ -1,0 +1,16 @@
+{
+  "id": "jsp",
+  "about": "Colors for the scriptlets, the directives and the expression language of JSP pages, over those of their HTML. Ctrl+click goes to the included pages and to the Java classes.",
+  "keywords": "java html web taglib",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-30",
+      "notes": "First version.",
+      "url": "https://github.com/tanisperez/ted/releases/download/plugin-jsp-1.0.0/jsp-1.0.0.tedplugin",
+      "sha256": "89bf65208154c4071dd2ba5bc9f3ec00a4831dd0a5ed6b71352b8c34955344e7",
+      "size": 78094,
+      "manifest": "id = \"jsp\"\nname = \"JSP\"\nversion = \"1.0.0\"\napi = 1\nted = \"2.0\"\ndescription = \"Colors for the scriptlets, directives and EL of JSP pages, and go to definition on includes and classes.\"\nauthor = \"The ted project\"\nhomepage = \"https://ted.tanis.codes/plugins/jsp\"\n\n[[languages]]\nid = \"jsp\"\nname = \"JSP\"\nextensions = [\"jsp\", \"jspf\", \"jspx\", \"tag\"]\ncomment = [\"<%--\", \"--%>\"]\ngrammar = \"html\"\nicon = \"web\"\nanalyze = true\n\n[translations.es]\n\"Colors for the scriptlets, directives and EL of JSP pages, and go to definition on includes and classes.\" = \"Colores para los scriptlets, las directivas y el EL de las páginas JSP, e ir a la definición en los include y las clases.\"\n"
+    }
+  ]
+}
