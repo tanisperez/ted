@@ -246,14 +246,29 @@ impl AppView {
         }
     }
 
+    /// Runs `key`, or shows its output if it runs already.
+    pub(super) fn run_or_show(
+        &mut self,
+        key: TaskKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.tasks.read(cx).find_running(&key).map(|entry| entry.id) {
+            Some(id) => self.tasks.update(cx, |tasks, cx| tasks.show(id, cx)),
+            None => self.run_task(key, window, cx),
+        }
+    }
+
     /// Runs `key`, asking first in a folder not trusted yet.
     pub(crate) fn run_task(&mut self, key: TaskKey, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.open_folder().cloned() else {
             return;
         };
+        let id = key.panel.split('/').next().unwrap_or_default();
         let plugin = (self.plugin_panels.iter())
-            .find(|panel| panel.source.key() == key.panel)
-            .map(|panel| &panel.source.plugin);
+            .map(|panel| &panel.source.plugin)
+            .chain(self.plugin_commands.iter().map(|command| &command.plugin))
+            .find(|plugin| plugin.id().as_str() == id);
         let in_folder = plugin.is_some_and(|plugin| {
             let programs = &plugin.permissions.run_in_folder;
             programs.contains(&key.run.program)

@@ -24,7 +24,7 @@ use super::choice::{Choice, ChoiceStyle, ask};
 use super::plugin_catalog::{catalog_button, catalog_list};
 use super::plugin_controls::choice_list;
 use super::plugin_install::{manifest_problem, server_names};
-use super::plugin_panel::plugin_icon;
+use super::plugin_panel::{PanelIcon, plugin_icon};
 use super::root::AppView;
 use super::settings::switch;
 use crate::state::features::{Feature, FeatureInfo as _};
@@ -279,7 +279,7 @@ fn list(weak: &WeakEntity<AppView>, palette: &Palette, view: &AppView, cx: &App)
         .children(Feature::ALL.map(|feature| feature_card(weak, palette, view, feature)))
 }
 
-pub(super) fn card(palette: &Palette, icon: IconName, texts: Div) -> Div {
+pub(super) fn card(palette: &Palette, icon: impl Into<Icon>, texts: Div) -> Div {
     h_flex()
         .flex_none()
         .items_center()
@@ -415,13 +415,13 @@ fn name_of(plugin: &Installed) -> String {
 }
 
 /// The icon of its first panel or command, which is where the user sees the plugin.
-pub(super) fn icon_of(manifest: &Manifest) -> IconName {
+pub(super) fn icon_of(manifest: &Manifest) -> PanelIcon {
     let icon = (manifest.panels.first().map(|panel| panel.icon))
         .or_else(|| manifest.commands.first()?.icon);
     match icon {
         Some(icon) => plugin_icon(icon),
-        None if !manifest.languages.is_empty() => IconName::FileCode,
-        None => IconName::Puzzle,
+        None if !manifest.languages.is_empty() => IconName::FileCode.into(),
+        None => IconName::Puzzle.into(),
     }
 }
 

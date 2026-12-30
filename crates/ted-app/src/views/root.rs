@@ -272,6 +272,8 @@ pub struct AppView {
     /// The talk with each of their plugins in the open folder.
     pub(crate) plugin_sessions:
         HashMap<ted_plugins::PluginId, Entity<super::plugin_session::PluginSession>>,
+    /// For what the plugins ask for, which comes with no window.
+    pub(super) window: AnyWindowHandle,
     /// What their buttons in the gutter of each editor run (#252).
     pub(super) gutter_runs: HashMap<EntityId, super::plugin_gutter::GutterRuns>,
     /// What runs for them, and its output (#227).
@@ -420,6 +422,7 @@ impl AppView {
             plugin_notice: None,
             window_active: true,
             plugin_sessions: HashMap::new(),
+            window: window.window_handle(),
             gutter_runs: HashMap::new(),
             tasks,
             console,

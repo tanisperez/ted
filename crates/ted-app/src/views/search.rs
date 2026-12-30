@@ -36,7 +36,7 @@ use crate::state::launch::{Target, shorten_path};
 use crate::state::palette::{self, ActionId, MAX_FILE_RESULTS, Match, Mode, SymbolHit};
 use crate::theme::{Palette, PaletteExt};
 
-use super::plugin_panel::plugin_icon;
+use super::plugin_panel::{PanelIcon, plugin_icon};
 use super::root::AppView;
 use super::search_symbols::{Preview, SharedPreview, SymbolSource, render_symbols};
 use ted_ui::{file_icon, file_kind};
@@ -197,14 +197,14 @@ struct FileRow {
 enum RowAction {
     Ted(ActionId),
     /// A panel or a command of a plugin (#244), by its name in the keymap.
-    PluginPanel(SharedString, Lucide),
-    PluginCommand(SharedString, Lucide),
+    PluginPanel(SharedString, PanelIcon),
+    PluginCommand(SharedString, PanelIcon),
 }
 
 impl RowAction {
-    fn icon(&self) -> Lucide {
+    fn icon(&self) -> PanelIcon {
         match self {
-            RowAction::Ted(action) => action_icon(*action),
+            RowAction::Ted(action) => action_icon(*action).into(),
             RowAction::PluginPanel(_, icon) | RowAction::PluginCommand(_, icon) => *icon,
         }
     }
@@ -316,7 +316,7 @@ impl AppView {
         let commands = (self.plugin_commands.iter())
             .filter(|command| editor || !command.manifest.menu)
             .map(|command| {
-                let icon = command.manifest.icon.map_or(Lucide::Puzzle, plugin_icon);
+                let icon = (command.manifest.icon).map_or(Lucide::Puzzle.into(), plugin_icon);
                 let key = SharedString::from(command.key());
                 (&command.plugin, RowAction::PluginCommand(key, icon))
             });

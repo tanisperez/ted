@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::{Folder, Notice, OpenFile, Request};
+use crate::{Folder, Notice, OpenFile, Request, Run};
 
 /// ted, as the plugin sees it while it handles a message.
 #[derive(Debug, Default)]
@@ -27,6 +27,7 @@ pub(crate) struct Asked {
     pub edits: Vec<(Range<usize>, String)>,
     pub notice: Option<Notice>,
     pub show: Option<String>,
+    pub run: Option<Run>,
     pub store: BTreeMap<String, Option<String>>,
     pub store_folder: BTreeMap<String, Option<String>>,
 }
@@ -160,6 +161,23 @@ impl Ted {
     /// Shows the panel with the id `panel` of the manifest, with its first field ready to write.
     pub fn show_panel(&mut self, panel: impl Into<String>) {
         self.asked.show = Some(panel.into());
+    }
+
+    /// Runs a program of the permissions, as a click on a row does. Only in
+    /// [`Plugin::event`](crate::Plugin::event) and [`Plugin::command`](crate::Plugin::command): ted
+    /// stops a plugin that runs something when the user has not done anything.
+    pub fn run(&mut self, run: Run) {
+        self.asked.run = Some(run);
+    }
+
+    /// What this message runs. For the tests of a plugin.
+    pub fn running(&self) -> Option<&Run> {
+        self.asked.run.as_ref()
+    }
+
+    /// The panel this message shows. For the tests of a plugin.
+    pub fn shown_panel(&self) -> Option<&str> {
+        self.asked.show.as_deref()
     }
 
     pub(crate) fn take_asked(&mut self) -> Asked {

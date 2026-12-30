@@ -1,5 +1,11 @@
 # The panels of the plugins (#226).
 _version: 2
+"plugins.panel.fold":
+  en: "Close all"
+  es: "Cerrar todo"
+"plugins.panel.run_selected":
+  en: "Run the selected one"
+  es: "Ejecutar lo seleccionado"
 "plugins.panel.refresh":
   en: "Refresh"
   es: "Actualizar"

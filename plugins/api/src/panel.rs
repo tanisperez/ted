@@ -96,31 +96,46 @@ pub enum Icon {
     Bug,
     Calendar,
     Check,
+    #[serde(rename = "chevrons-down-up")]
+    ChevronsDownUp,
     Clock,
     Cloud,
+    #[serde(rename = "cloud-off")]
+    CloudOff,
     Code,
+    Cog,
     Copy,
     Database,
     Download,
     Edit,
     External,
     File,
+    #[serde(rename = "flask-conical-off")]
+    FlaskConicalOff,
     Folder,
+    #[serde(rename = "folder-cog")]
+    FolderCog,
     Globe,
     Info,
     Key,
+    Library,
     List,
     Lock,
     Mail,
+    /// The "m" of Maven, in the accent color.
+    Maven,
     Minus,
     Package,
     Play,
+    Plug,
     Plus,
     Refresh,
     Search,
     Send,
     Server,
     Settings,
+    #[serde(rename = "square-terminal")]
+    SquareTerminal,
     Star,
     Stop,
     Tag,
@@ -150,6 +165,12 @@ pub enum Tone {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct Panel {
+    /// The buttons under its title.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bar: Vec<BarItem>,
+    /// See [`Panel::select`].
+    #[serde(skip_serializing_if = "is_false")]
+    pub select: bool,
     /// The controls of each line. They stay in place while the rows scroll.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub controls: Vec<Vec<Control>>,
@@ -167,6 +188,78 @@ pub struct Panel {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub every: Option<u64>,
     pub empty: Option<Empty>,
+}
+
+/// What is in the bar of a panel. The texts are the tooltips: with an empty one, ted says what its
+/// own buttons do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum BarItem {
+    Button {
+        icon: Icon,
+        text: String,
+        action: Action,
+        /// Whether what it stands for is on.
+        #[serde(skip_serializing_if = "is_false")]
+        pressed: bool,
+        #[serde(skip_serializing_if = "is_false")]
+        disabled: bool,
+    },
+    /// Looks at the folder and the programs again, instead of the button of the title.
+    Refresh {
+        text: String,
+    },
+    /// Runs the selected row, or stops it.
+    Run {
+        text: String,
+    },
+    /// Closes every row.
+    Fold {
+        text: String,
+    },
+    Separator,
+    /// What follows goes to the right.
+    Space,
+}
+
+impl BarItem {
+    pub fn button(icon: Icon, text: impl Into<String>, action: Action) -> Self {
+        Self::Button {
+            icon,
+            text: text.into(),
+            action,
+            pressed: false,
+            disabled: false,
+        }
+    }
+
+    pub fn refresh(text: impl Into<String>) -> Self {
+        Self::Refresh { text: text.into() }
+    }
+
+    pub fn run(text: impl Into<String>) -> Self {
+        Self::Run { text: text.into() }
+    }
+
+    pub fn fold(text: impl Into<String>) -> Self {
+        Self::Fold { text: text.into() }
+    }
+
+    /// Whether what a button stands for is on, as skipping the tests.
+    pub fn pressed(mut self, on: bool) -> Self {
+        if let Self::Button { pressed, .. } = &mut self {
+            *pressed = on;
+        }
+        self
+    }
+
+    pub fn disabled(mut self, off: bool) -> Self {
+        if let Self::Button { disabled, .. } = &mut self {
+            *disabled = off;
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -197,6 +290,12 @@ pub struct Item {
     pub detail: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub badge: Option<Badge>,
+    /// See [`Item::check`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<bool>,
+    /// See [`Item::crossed`].
+    #[serde(skip_serializing_if = "is_false")]
+    pub crossed: bool,
     pub action: Option<Action>,
     /// More things to do with it, on the right.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -321,6 +420,18 @@ impl Panel {
         self.rows.push(Row::Item(item));
     }
 
+    /// The buttons under the title of the panel.
+    pub fn bar(&mut self, items: impl IntoIterator<Item = BarItem>) {
+        self.bar = items.into_iter().collect();
+    }
+
+    /// A click on a row that runs something only selects it. A double click, Enter, its button or
+    /// the one of the bar run it, and its button only shows in the row that is selected, under the
+    /// pointer or running. For a panel with many rows that run something.
+    pub fn select(&mut self) {
+        self.select = true;
+    }
+
     /// Adds a control in a line of its own.
     pub fn control(&mut self, control: impl Into<Control>) {
         self.controls.push(vec![control.into()]);
@@ -422,6 +533,19 @@ impl Item {
     pub fn button(mut self, icon: Icon, text: impl Into<String>, action: Action) -> Self {
         let text = text.into();
         self.buttons.push(RowButton { icon, text, action });
+        self
+    }
+
+    /// With a box before it, on or off. A click does the action, usually an [`Action::event`], and
+    /// the plugin says how the box is in the next panel.
+    pub fn check(mut self, on: bool) -> Self {
+        self.check = Some(on);
+        self
+    }
+
+    /// With its text crossed out: it does not count now.
+    pub fn crossed(mut self) -> Self {
+        self.crossed = true;
         self
     }
 

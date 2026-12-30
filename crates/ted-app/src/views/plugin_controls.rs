@@ -324,19 +324,31 @@ impl PluginPanelView {
                 label,
                 lines,
                 error,
+                prefix,
                 ..
             } => {
                 let invalid = !error.is_empty();
                 let input = match self.fields.get(id).map(|field| &field.input) {
                     Some(Editing::Line(state, _)) => {
                         let height = input_line_height(LINE_HEIGHT, window.scale_factor());
+                        let mono = cx.theme().mono_font_family.clone();
                         let input = Input::new(state)
                             .context_menu(no_input_menu())
                             .px(px(9.0))
                             .py_0()
                             .map(Styled::h_full)
                             .text_size(px(TEXT_SIZE))
-                            .line_height(px(height));
+                            .line_height(px(height))
+                            .when(!prefix.is_empty(), |input| {
+                                let prefix = div()
+                                    .flex_none()
+                                    .text_color(palette.fg_muted)
+                                    .child(prefix.clone());
+                                input
+                                    .font_family(mono)
+                                    .text_size(px(LABEL_SIZE))
+                                    .prefix(prefix)
+                            });
                         edit_menu_area(state)
                             .w_full()
                             .h(px(HEIGHT))

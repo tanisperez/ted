@@ -24,6 +24,9 @@ pub struct Text {
     pub label: String,
     /// Inside, while it is empty.
     pub placeholder: String,
+    /// Before what is written, as the name of a program. The field is of code then.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub prefix: String,
     /// What it has at first. Giving another one later replaces what the user wrote, so a plugin
     /// that wants to change it, or to empty it, keeps here the last one it got.
     pub value: String,
@@ -81,6 +84,11 @@ impl Text {
 
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = prefix.into();
         self
     }
 

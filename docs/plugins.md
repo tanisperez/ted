@@ -35,7 +35,8 @@ Another language than Rust works too, with a module as the one of [Module](#modu
 The official plugins live in `plugins/external`, a Cargo workspace apart from ted's, with their own
 versions. `plugins/api` is `ted-plugin-api`, the Rust crate they are written with: a plugin
 implements its `Plugin` trait, and the crate reads the messages and writes the answers described
-below. `npm` is an example of a panel, and `jsp` of a language.
+below. `npm` is an example of a panel, `maven` of one with a bar, checks and a tree, and `jsp` of a
+language.
 
 `make plugins` leaves each package in `plugins/external/target/packages`, and `make plugins-check`
 also tests them, on their own and loaded by ted. They need Rust's `wasm32-unknown-unknown` target:
@@ -278,11 +279,12 @@ they say with `place` (see "Rows"). It needs `permissions.read`. For example, wi
 3. The user writes a line above. The button goes down with its line.
 4. The user saves. The plugin gets the new text, and ted puts the buttons of its answer.
 
-The icons: `book`, `bug`, `calendar`, `check`, `clock`, `cloud`, `code`, `copy`, `database`,
-`download`, `edit`, `external`, `file`, `folder`, `globe`, `info`, `key`, `list`, `lock`, `mail`,
-`minus`, `package`, `play`, `plus`, `refresh`, `search`, `send`, `server`, `settings`, `star`,
-`stop`, `tag`, `terminal`, `trash`, `upload`, `user` and `warning`, which has the color of the
-warnings.
+The icons: `book`, `bug`, `calendar`, `check`, `chevrons-down-up`, `clock`, `cloud`, `cloud-off`,
+`code`, `cog`, `copy`, `database`, `download`, `edit`, `external`, `file`, `flask-conical-off`,
+`folder`, `folder-cog`, `globe`, `info`, `key`, `library`, `list`, `lock`, `mail`, `maven`, `minus`,
+`package`, `play`, `plug`, `plus`, `refresh`, `search`, `send`, `server`, `settings`,
+`square-terminal`, `star`, `stop`, `tag`, `terminal`, `trash`, `upload`, `user` and `warning`. In the
+rows, `warning` has the color of the warnings and `maven` the accent.
 
 ## Commands
 
@@ -427,6 +429,7 @@ The answer of any message can also have:
 | --- | --- |
 | `notice` | A line for the status bar: `text` and `kind`, which is `info`, `success` or `error`. There is one at a time. It goes after 5 seconds, or with a click. An error stays until the click or the next one |
 | `show` | The id of a panel of the plugin to show, with its first field ready to write |
+| `run` | A program to run, with the fields of a `run` action. See "Programs" |
 | `edits` | Changes of the open file. See below |
 | `store`, `store_folder` | What to keep, by its key, for the plugin and for the folder. `null` forgets one |
 
@@ -469,6 +472,8 @@ An `item` can have more than its `text`, its `detail` and its `action`:
 | Field | |
 | --- | --- |
 | `icon` | One of the icons of ted |
+| `check` | `true` or `false`: a box before it, on or off. A click does the `action`, usually an `event`, and the plugin gives the box as it is then |
+| `crossed` | Whether its text is crossed out: it does not count now |
 | `badge` | `text` and `tone`: `neutral`, `info`, `success`, `warning` or `danger` |
 | `buttons` | More things to do with it, each with `icon`, `text` and `action`. They show with the pointer over the row, three at most, and the others in a menu |
 | `children` | The rows under it, which are items too |
@@ -476,6 +481,45 @@ An `item` can have more than its `text`, its `detail` and its `action`:
 | `on_open` | The id of the event for when it opens, with the `id` of the row as its value. For rows the plugin does not have yet |
 | `id` | What tells it from the rows beside it. Without one it is its text |
 | `place` | The line it comes from: `path`, from the open folder and with `/`, and `line`, from 1. In a panel with `gutter`, that line has a button for its `run` |
+
+A row that runs something has its whole command as a tooltip. The arrows move through the rows, open
+them and close them, and Enter or the space bar does what a click does.
+
+With `"select": true` in the panel, a click on a row that runs something only selects it. A double
+click, Enter or its play button run it, and the button only shows in the row that is selected, under
+the pointer or running. It is for a panel with many of them, as the goals of Maven.
+
+### The bar
+
+`bar` is a line of icon buttons under the title of the panel:
+
+```json
+"bar": [
+  {"type": "refresh", "text": "Read the pom.xml files again"},
+  {"type": "separator"},
+  {"type": "run"},
+  {"type": "button", "icon": "flask-conical-off", "text": "Skip the tests",
+   "action": {"type": "event", "id": "skip", "value": ""}, "pressed": true},
+  {"type": "space"},
+  {"type": "fold"}
+]
+```
+
+| `type` | |
+| --- | --- |
+| `button` | `icon`, `text` for its tooltip and `action`, any of the ones of a row. `pressed` says that what it stands for is on, and it can be `disabled` |
+| `refresh` | Looks at the folder and the programs again. The button of the title goes |
+| `run` | Runs the selected row, or stops it. It is disabled with no row that runs something |
+| `fold` | Closes every row |
+| `separator` | A line between two buttons |
+| `space` | What follows goes to the right |
+
+`refresh`, `run` and `fold` are ted's: without a `text`, ted says what they do. For example, to skip the
+tests:
+
+1. The user presses the button, and the plugin gets the event `skip`.
+2. Its answer has the panel again, with that button `pressed`, the row `test` with `crossed` and
+   `-DskipTests` in the arguments of the others.
 
 ### Controls
 
@@ -490,7 +534,8 @@ An `item` can have more than its `text`, its `detail` and its `action`:
 ]
 ```
 
-- `text` can have a `label`, an `error` that shows under it, and `lines` to show more than one.
+- `text` can have a `label`, an `error` that shows under it, and `lines` to show more than one. With a
+  `prefix`, as `mvn`, it is a field of code with that before what is written.
 - `choice` can have a `label`.
 - `button` can be `disabled`. Enter in a field presses the `primary` one.
 
@@ -631,6 +676,17 @@ asking the plugin:
    files. It keeps the last 10 000 lines. There is no input.
 4. Stopping it stops everything it started. What is left after 3 seconds is killed. Changing folders
    and closing ted stop it too, after asking.
+
+An answer can have a `run` too, for a program whose arguments the user writes. For example, with a field
+and a button:
+
+1. The user writes `clean install` and presses Enter. The plugin gets the event of the `primary` button,
+   with what the field has.
+2. Its answer is `{"run": {"program": "mvn", "args": ["clean", "install"], "dir": ""}}`, and ted runs it as
+   a click on a row would. If the same one runs already, ted shows its output.
+
+It is only for an `event` or a `command`, which come from the user. In any other answer it is an error,
+and the plugin stops.
 
 A program of `permissions.run_in_folder` comes with the project, as the `mvnw` of Maven, and is not
 looked for in the `PATH`. For example, with `{"type": "run", "program": "mvnw", "args": ["test"],

@@ -28,7 +28,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 use ted_plugins::{
     ActiveFile, Answer, Folder, Item, Message, Notice, NoticeKind, PanelContent, PluginClient,
-    PluginError, Request, Requests,
+    PluginError, Request, Requests, Run,
 };
 use ted_tasks::{find_in_folder, find_program, forget_search_path, search_path};
 use ted_workspace::{FolderWatcher, NamedFiles};
@@ -108,6 +108,11 @@ pub(crate) enum SessionEvent {
     Notice(Notice),
     /// Show this panel of the plugin.
     ShowPanel(String),
+    /// Run this, for the panel or the command `from`.
+    Run {
+        from: String,
+        run: Run,
+    },
 }
 
 impl EventEmitter<SessionEvent> for PluginSession {}
@@ -716,6 +721,11 @@ impl PluginSession {
                     }
                     _ => None,
                 };
+                let from = match &message {
+                    Message::Event { panel, .. } => panel.clone(),
+                    Message::Command { id, .. } => id.clone(),
+                    _ => String::new(),
+                };
                 let folder = match &message {
                     Message::Folder { folder, .. } => Some(folder.clone()),
                     _ => None,
@@ -730,7 +740,7 @@ impl PluginSession {
                         if folder.is_some() {
                             session.answered_folder = folder;
                         }
-                        session.answered(answer, rows, cx);
+                        session.answered(answer, rows, from, cx);
                     }
                 });
             }
@@ -738,11 +748,13 @@ impl PluginSession {
         .detach();
     }
 
-    /// `asked` is the panel and the block of the rows asked for, if that was the message.
+    /// `asked` is the panel and the block of the rows asked for, if that was the message, and `from`
+    /// the panel or the command the user used.
     fn answered(
         &mut self,
         answer: Result<Answer, PluginError>,
         asked: Option<(String, usize)>,
+        from: String,
         cx: &mut Context<Self>,
     ) {
         match answer {
@@ -753,6 +765,7 @@ impl PluginSession {
                 edits,
                 notice,
                 show,
+                run,
                 // Written already.
                 store: _,
                 store_folder: _,
@@ -766,6 +779,9 @@ impl PluginSession {
                 }
                 if let Some(panel) = show {
                     cx.emit(SessionEvent::ShowPanel(panel));
+                }
+                if let Some(run) = run {
+                    cx.emit(SessionEvent::Run { from, run });
                 }
                 if let Some((panel, block)) = asked {
                     self.rows_came(&panel, block, rows);

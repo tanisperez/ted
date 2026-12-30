@@ -29,38 +29,69 @@ pub(crate) struct PanelSlot {
     pub view: Option<Entity<PluginPanelView>>,
 }
 
+/// An icon of the plugins as ted paints it: one of Lucide or ted's own drawing.
+#[derive(Clone, Copy)]
+pub(crate) enum PanelIcon {
+    Lucide(IconName),
+    Maven,
+}
+
+impl From<PanelIcon> for Icon {
+    fn from(icon: PanelIcon) -> Self {
+        match icon {
+            PanelIcon::Lucide(name) => Icon::new(name),
+            PanelIcon::Maven => Icon::default().data(include_bytes!("../../assets/maven.svg")),
+        }
+    }
+}
+
+impl From<IconName> for PanelIcon {
+    fn from(name: IconName) -> Self {
+        PanelIcon::Lucide(name)
+    }
+}
+
 /// The icon of ted for one of the plugins'.
-pub(crate) fn plugin_icon(icon: PluginIcon) -> IconName {
-    match icon {
+pub(crate) fn plugin_icon(icon: PluginIcon) -> PanelIcon {
+    PanelIcon::Lucide(match icon {
+        PluginIcon::Maven => return PanelIcon::Maven,
         PluginIcon::Book => IconName::Book,
         PluginIcon::Bug => IconName::Bug,
         PluginIcon::Calendar => IconName::Calendar,
         PluginIcon::Check => IconName::Check,
+        PluginIcon::ChevronsDownUp => IconName::ChevronsDownUp,
         PluginIcon::Clock => IconName::Clock,
         PluginIcon::Cloud => IconName::Cloud,
+        PluginIcon::CloudOff => IconName::CloudOff,
         PluginIcon::Code => IconName::Code,
+        PluginIcon::Cog => IconName::Cog,
         PluginIcon::Copy => IconName::Copy,
         PluginIcon::Database => IconName::Database,
         PluginIcon::Download => IconName::Download,
         PluginIcon::Edit => IconName::Pencil,
         PluginIcon::External => IconName::ExternalLink,
         PluginIcon::File => IconName::File,
+        PluginIcon::FlaskConicalOff => IconName::FlaskConicalOff,
         PluginIcon::Folder => IconName::Folder,
+        PluginIcon::FolderCog => IconName::FolderCog,
         PluginIcon::Globe => IconName::Globe,
         PluginIcon::Info => IconName::Info,
         PluginIcon::Key => IconName::KeyRound,
+        PluginIcon::Library => IconName::Library,
         PluginIcon::List => IconName::List,
         PluginIcon::Lock => IconName::Lock,
         PluginIcon::Mail => IconName::Mail,
         PluginIcon::Minus => IconName::Minus,
         PluginIcon::Package => IconName::Package,
         PluginIcon::Play => IconName::Play,
+        PluginIcon::Plug => IconName::Plug,
         PluginIcon::Plus => IconName::Plus,
         PluginIcon::Refresh => IconName::RefreshCw,
         PluginIcon::Search => IconName::Search,
         PluginIcon::Send => IconName::Send,
         PluginIcon::Server => IconName::Server,
         PluginIcon::Settings => IconName::Settings,
+        PluginIcon::SquareTerminal => IconName::SquareTerminal,
         PluginIcon::Star => IconName::Star,
         PluginIcon::Stop => IconName::Square,
         PluginIcon::Tag => IconName::Tag,
@@ -69,7 +100,7 @@ pub(crate) fn plugin_icon(icon: PluginIcon) -> IconName {
         PluginIcon::Upload => IconName::Upload,
         PluginIcon::User => IconName::User,
         PluginIcon::Warning => IconName::CircleAlert,
-    }
+    })
 }
 
 pub(crate) struct PluginPanelView {
@@ -155,15 +186,14 @@ impl PluginPanelView {
             _ => false,
         };
         if !same {
-            self.content = content;
-            self.layout_rows();
+            self.change_rows(|view| view.content = content);
             // A form has come, and what is after it are other rows.
             self.cursor = self.cursor.filter(|_| self.row_count() > 0);
         }
         cx.notify();
     }
 
-    fn refresh(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         self.session.update(cx, |session, cx| session.refresh(cx));
     }
 
@@ -276,13 +306,17 @@ impl Render for PluginPanelView {
             .items_center()
             .justify_between()
             .child(SectionLabel::new(self.source.manifest.title.clone()))
-            .child(
-                IconButton::new("plugin-refresh", IconName::RefreshCw)
-                    .icon_size(HEADER_ICON_SIZE)
-                    .box_size(HEADER_BUTTON_SIZE)
-                    .tooltip(t!("plugins.panel.refresh"))
-                    .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
-            );
+            // A bar may have its own.
+            .when(!self.bar_refreshes(), |header| {
+                header.child(
+                    IconButton::new("plugin-refresh", IconName::RefreshCw)
+                        .icon_size(HEADER_ICON_SIZE)
+                        .box_size(HEADER_BUTTON_SIZE)
+                        .tooltip(t!("plugins.panel.refresh"))
+                        .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
+                )
+            });
+        let bar = self.render_bar(&palette, cx).filter(|_| !stopped);
         let body = match empty {
             Some(empty) => empty,
             None => self.render_body(&palette, cx),
@@ -291,6 +325,7 @@ impl Render for PluginPanelView {
             .size_full()
             .bg(palette.chrome)
             .child(header)
+            .children(bar)
             .children(controls)
             .when(!only_controls, |panel| {
                 panel.child(
@@ -364,6 +399,18 @@ impl AppView {
         cx.subscribe(&session, move |view, _, event, cx| match event {
             SessionEvent::Notice(notice) => view.show_notice(notice.clone(), cx),
             SessionEvent::ShowPanel(panel) => view.show_plugin_panel(&format!("{id}/{panel}"), cx),
+            SessionEvent::Run { from, run } => {
+                let key = TaskKey {
+                    panel: format!("{id}/{from}"),
+                    run: run.clone(),
+                };
+                let (window, view) = (view.window, cx.weak_entity());
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, cx| {
+                        view.update(cx, |view, cx| view.run_or_show(key, window, cx))
+                    });
+                });
+            }
         })
         .detach();
         self.plugin_sessions

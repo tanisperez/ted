@@ -12,10 +12,10 @@ use thiserror::Error;
 
 use crate::data::{Changes, Values};
 use crate::host::LazyPlugin;
-use crate::panels::clean;
+use crate::panels::{check_run, clean};
 use crate::{
     EditorAccess, Host, Installed, Item, Manifest, PanelContent, Permissions, PluginId, Request,
-    RequestError, Response, Stopped,
+    RequestError, Response, Run, Stopped,
 };
 
 /// An installed plugin that ted talks to. Cheap to clone. It starts with its first message.
@@ -138,6 +138,8 @@ pub struct Answer {
     pub notice: Option<Notice>,
     /// The id of a panel of the plugin to show.
     pub show: Option<String>,
+    /// A program to run, as a click on a row does. Only for something the user has done.
+    pub run: Option<Run>,
     /// What it wants to keep, for itself and for the folder.
     pub store: Changes,
     pub store_folder: Changes,
@@ -253,8 +255,9 @@ impl PluginClient {
         root: Option<&Path>,
     ) -> Result<Answer, PluginError> {
         let answer = self.plugin.call_blocking(write(message, shown)?)?;
+        let asked = matches!(message, Message::Event { .. } | Message::Command { .. });
         let mut answer = self
-            .read(&answer)
+            .read(&answer, asked)
             .inspect_err(|problem| log::warn!("plugin {}: {problem}", self.plugin.id))?;
         let kept = |folder, changes| {
             if let Err(error) = self.plugin.store.write(folder, changes) {
@@ -294,7 +297,8 @@ impl PluginClient {
         self.plugin.restart();
     }
 
-    fn read(&self, answer: &[u8]) -> Result<Answer, PluginError> {
+    /// `asked` says whether the user has done something for it.
+    fn read(&self, answer: &[u8], asked: bool) -> Result<Answer, PluginError> {
         let mut answer: Answer = serde_json::from_slice(answer)
             .map_err(|error| PluginError::Answer(error.to_string()))?;
         for panel in answer.panels.values_mut() {
@@ -318,6 +322,13 @@ impl PluginClient {
                 }
                 last = edit.end;
             }
+        }
+        if let Some(run) = &answer.run {
+            if !asked {
+                let problem = "it runs a program that nobody asked for";
+                return Err(PluginError::Answer(problem.into()));
+            }
+            check_run(run, &self.permissions).map_err(PluginError::Answer)?;
         }
         if let Some(notice) = &mut answer.notice {
             clean(&mut notice.text);
@@ -546,7 +557,7 @@ mod tests {
                 ..Permissions::default()
             },
         };
-        let read = |answer: String| client.read(answer.as_bytes());
+        let read = |answer: String| client.read(answer.as_bytes(), true);
         assert_eq!(read("{}".into()), Ok(Answer::default()));
         assert!(read("[1".into()).is_err());
         let ask = |url: &str| read(format!(r#"{{"requests":[{{"id":"a","url":"{url}"}}]}}"#));
@@ -563,12 +574,21 @@ mod tests {
 
         let edits = r#"{"edits":[{"start":0,"end":2,"text":"x"},{"start":2,"end":2}]}"#;
         client.permissions.editor = Some(EditorAccess::Read);
-        assert!(client.read(edits.as_bytes()).is_err());
+        assert!(client.read(edits.as_bytes(), false).is_err());
         client.permissions.editor = Some(EditorAccess::Write);
-        assert_eq!(client.read(edits.as_bytes()).unwrap().edits.len(), 2);
+        assert_eq!(client.read(edits.as_bytes(), false).unwrap().edits.len(), 2);
         let mixed = br#"{"edits":[{"start":3,"end":4},{"start":0,"end":1}]}"#;
-        assert!(client.read(mixed).is_err());
-        let notice = client.read(br#"{"notice":{"text":"a\u202eb","kind":"error"}}"#);
+        assert!(client.read(mixed, false).is_err());
+        // Nothing runs by itself, nor without the permission.
+        client.permissions.run = vec!["mvn".into()];
+        let run = br#"{"run":{"program":"mvn","args":["test"]}}"#;
+        assert_eq!(
+            client.read(run, true).unwrap().run.unwrap().title(),
+            "mvn test"
+        );
+        assert!(client.read(run, false).is_err());
+        assert!(client.read(br#"{"run":{"program":"sh"}}"#, true).is_err());
+        let notice = client.read(br#"{"notice":{"text":"a\u202eb","kind":"error"}}"#, false);
         let notice = notice.unwrap().notice.unwrap();
         assert_eq!(
             (notice.text.as_str(), notice.kind),

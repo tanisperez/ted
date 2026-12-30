@@ -81,6 +81,11 @@ impl PluginPanel {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct PanelContent {
+    /// The buttons under its title.
+    pub bar: Vec<BarItem>,
+    /// A click on a row that runs something only selects it. A double click, Enter or its button
+    /// run it, and the button only shows in the row selected, under the pointer or running.
+    pub select: bool,
     /// The controls of each line.
     pub controls: Vec<Vec<Control>>,
     /// The rows under another one follow it, with one more `depth`.
@@ -96,6 +101,41 @@ pub struct PanelContent {
     pub every: Option<u64>,
     /// Shown when there is nothing else.
     pub empty: Option<Empty>,
+}
+
+/// What is in the bar of a panel. Without a `text`, ted says what its own buttons do.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum BarItem {
+    Button {
+        icon: Icon,
+        /// Its tooltip.
+        text: String,
+        action: Action,
+        /// Whether what it stands for is on.
+        #[serde(default)]
+        pressed: bool,
+        #[serde(default)]
+        disabled: bool,
+    },
+    /// Looks at the folder and the programs again. The title has no button for it then.
+    Refresh {
+        #[serde(default)]
+        text: String,
+    },
+    /// Runs the selected row, or stops it.
+    Run {
+        #[serde(default)]
+        text: String,
+    },
+    /// Closes every row.
+    Fold {
+        #[serde(default)]
+        text: String,
+    },
+    Separator,
+    /// What follows goes to the right.
+    Space,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -122,6 +162,10 @@ pub struct Item {
     pub text: String,
     pub detail: String,
     pub badge: Option<Badge>,
+    /// A box before it, on or off. A click on it does the action.
+    pub check: Option<bool>,
+    /// Its text is crossed out: it does not count now.
+    pub crossed: bool,
     /// What a click does.
     pub action: Option<Action>,
     pub buttons: Vec<RowButton>,
@@ -192,6 +236,9 @@ pub enum Control {
         label: String,
         #[serde(default)]
         placeholder: String,
+        /// Before what is written, as the name of a program. The field is of code then.
+        #[serde(default)]
+        prefix: String,
         #[serde(default)]
         value: String,
         /// How many it shows. A field of one line has 0 or 1.
@@ -369,6 +416,19 @@ impl PanelContent {
         rows.truncate(MAX_ROWS);
         self.rows = rows;
         self.total = self.total.map(|total| total.min(MAX_LONG));
+        self.bar.truncate(MAX_COLUMNS);
+        for item in &mut self.bar {
+            match item {
+                BarItem::Button { text, action, .. } => {
+                    clean(text);
+                    action.check(permissions)?;
+                }
+                BarItem::Refresh { text } | BarItem::Run { text } | BarItem::Fold { text } => {
+                    clean(text)
+                }
+                BarItem::Separator | BarItem::Space => {}
+            }
+        }
         self.check_controls()?;
         if let Some(table) = &mut self.table {
             table.check(permissions)?;
@@ -391,10 +451,12 @@ impl PanelContent {
                     id,
                     label,
                     placeholder,
+                    prefix,
                     error,
                     ..
                 } => {
                     clean(label);
+                    clean(prefix);
                     clean(placeholder);
                     clean(error);
                     id
@@ -553,7 +615,7 @@ impl Action {
     }
 }
 
-fn check_run(run: &Run, permissions: &Permissions) -> Result<(), String> {
+pub(crate) fn check_run(run: &Run, permissions: &Permissions) -> Result<(), String> {
     let programs = [&permissions.run, &permissions.run_in_folder];
     if !programs.iter().any(|names| names.contains(&run.program)) {
         return Err(format!("it has no permission to run {:?}", run.program));
@@ -734,6 +796,33 @@ mod tests {
         let button = r#"{"rows":[{"type":"item","text":"a","buttons":[
             {"icon":"play","text":"b","action":{"type":"run","program":"sh"}}]}]}"#;
         assert!(read(button).is_err());
+    }
+
+    #[test]
+    fn the_bar() {
+        let bar = |item: &str| read(&format!(r#"{{"bar":[{item}],"select":true}}"#));
+        let button = |action: &str| {
+            bar(&format!(
+                r#"{{"type":"button","icon":"cloud-off","text":"a\nb","action":{action},"pressed":true}}"#
+            ))
+        };
+        let content = button(r#"{"type":"event","id":"a"}"#).unwrap();
+        assert!(content.select);
+        let BarItem::Button {
+            icon,
+            text,
+            pressed: true,
+            disabled: false,
+            ..
+        } = &content.bar[0]
+        else {
+            panic!("it is not a button");
+        };
+        assert_eq!((*icon, text.as_str()), (Icon::CloudOff, "a b"));
+        assert!(button(r#"{"type":"run","program":"sh"}"#).is_err());
+        for kind in ["refresh", "run", "fold", "separator", "space"] {
+            assert!(bar(&format!(r#"{{"type":"{kind}"}}"#)).is_ok(), "{kind}");
+        }
     }
 
     #[test]

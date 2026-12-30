@@ -18,7 +18,7 @@ use ted_plugins::{
 
 use super::plugin_catalog::Catalog;
 use super::plugin_install::put;
-use super::plugin_panel::{PanelSlot, plugin_icon};
+use super::plugin_panel::{PanelIcon, PanelSlot, plugin_icon};
 use super::root::{AppView, SidePanel};
 use crate::actions::RunPluginCommand;
 use crate::state::config::config_dir;
@@ -43,7 +43,7 @@ pub(crate) struct PluginMenuEntry {
     pub title: SharedString,
     /// The command, as [`PluginCommand::key`] says it.
     pub command: SharedString,
-    pub icon: Option<IconName>,
+    pub icon: Option<PanelIcon>,
 }
 
 impl Global for PluginMenu {}

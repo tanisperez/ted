@@ -8,14 +8,15 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::scroll::ScrollbarAxis;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
 use ted_plugins::{Action, Badge, Icon as PluginIcon, Item, Order, Row, Table, Tone, visible_rows};
 use telaio_ui::components::{
-    DataCell, DataColumn, IconButton, SortOrder, VirtualDataTable, menu_choice_item,
-    rich_menu_width,
+    CheckState, DataCell, DataColumn, IconButton, SortOrder, TriCheckbox, VirtualDataTable,
+    menu_choice_item, rich_menu_width,
 };
 
 use super::plugin_panel::{PluginPanelView, plugin_icon};
@@ -54,13 +55,51 @@ fn tone_colors(tone: Tone, palette: &Palette) -> (Hsla, Hsla) {
 fn icon_color(icon: PluginIcon, palette: &Palette) -> Hsla {
     match icon {
         PluginIcon::Warning => palette.warning,
+        PluginIcon::Maven => palette.accent_text,
         _ => palette.fg_subtle,
     }
 }
 
 impl PluginPanelView {
-    /// Works out which rows show, after a change of the content or of what is open.
-    pub(super) fn layout_rows(&mut self) {
+    /// Makes `change` of the content or of what is open, and works out which rows show. The cursor
+    /// stays in its row, or goes to the one over it that still shows.
+    pub(super) fn change_rows(&mut self, change: impl FnOnce(&mut Self)) {
+        let before = self
+            .cursor
+            .and_then(|place| Some((place, self.key_at(place)?.to_string())));
+        change(self);
+        self.layout_rows();
+        // Without a key it is a row of a table or of a long list, by its place.
+        let Some((place, mut key)) = before else {
+            return;
+        };
+        self.cursor = loop {
+            let same = (0..self.visible.len()).filter(|at| self.key_at(*at) == Some(&key));
+            // Two rows of different headings may have the same key.
+            if let Some(found) = same.min_by_key(|at| at.abs_diff(place)) {
+                break Some(found);
+            }
+            match key.rfind('\n') {
+                Some(end) => key.truncate(end),
+                None => break None,
+            }
+        };
+    }
+
+    /// The key of the row in the place `place`, if it is an item sent whole.
+    fn key_at(&self, place: usize) -> Option<&str> {
+        match self.content.as_ref()?.rows.get(*self.visible.get(place)?)? {
+            Row::Item(item) => Some(&item.key),
+            Row::Heading { .. } => None,
+        }
+    }
+
+    /// Whether a click selects a row, and what it runs needs another.
+    fn selects(&self) -> bool {
+        self.content.as_ref().is_some_and(|content| content.select)
+    }
+
+    fn layout_rows(&mut self) {
         let rows = (self.content.as_ref()).map_or(&[][..], |content| &content.rows);
         self.visible = visible_rows(rows, |key| self.folds.get(key).copied());
         let height = |(place, index): (usize, &usize)| match rows[*index] {
@@ -87,7 +126,7 @@ impl PluginPanelView {
     }
 
     /// The row in the place `place` of the panel, if it is one with a text and an action.
-    fn item(&self, place: usize, cx: &App) -> Option<Item> {
+    pub(super) fn item(&self, place: usize, cx: &App) -> Option<Item> {
         let content = self.content.as_ref()?;
         if content.table.is_some() {
             return None;
@@ -105,8 +144,9 @@ impl PluginPanelView {
 
     /// Opens or closes a row.
     fn fold(&mut self, item: &Item, open: bool, cx: &mut Context<Self>) {
-        self.folds.insert(item.key.clone(), open);
-        self.layout_rows();
+        self.change_rows(|view| {
+            view.folds.insert(item.key.clone(), open);
+        });
         if let Some(event) = item.on_open.clone().filter(|_| open) {
             self.tell(event, item.own_id().to_string(), cx);
         }
@@ -117,8 +157,14 @@ impl PluginPanelView {
         self.folds.get(&item.key).copied().unwrap_or(item.open)
     }
 
-    /// A click on a row, or Enter.
-    fn press(&mut self, place: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Enter on a row, or a click: `clicks` says which one of the ones that go together.
+    fn press(
+        &mut self,
+        place: usize,
+        clicks: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.cursor = Some(place);
         cx.notify();
         let table = (self.content.as_ref()).and_then(|content| content.table.as_ref());
@@ -133,6 +179,8 @@ impl PluginPanelView {
             return;
         };
         match item.action.clone() {
+            // The first click has selected it.
+            Some(Action::Run(_)) if self.selects() && clicks.is_some_and(|clicks| clicks != 2) => {}
             Some(action) => self.act(action, window, cx),
             None if item.branch => self.fold(&item, !self.is_open(&item), cx),
             None => {}
@@ -187,7 +235,7 @@ impl PluginPanelView {
             },
             "enter" | "space" => {
                 if let Some(place) = place {
-                    self.press(place, window, cx);
+                    self.press(place, None, window, cx);
                 }
                 return cx.stop_propagation();
             }
@@ -303,7 +351,7 @@ impl PluginPanelView {
             .on_row_click({
                 let view = cx.weak_entity();
                 move |place, _, window, cx| {
-                    let _ = view.update(cx, |view, cx| view.press(place, window, cx));
+                    let _ = view.update(cx, |view, cx| view.press(place, Some(1), window, cx));
                 }
             });
         element = element.on_sort({
@@ -401,7 +449,8 @@ impl PluginPanelView {
         };
         let running =
             (task.as_ref()).is_some_and(|key| self.tasks.read(cx).find_running(key).is_some());
-        let selected = focused && self.cursor == Some(place);
+        let selects = self.selects();
+        let selected = (focused || selects) && self.cursor == Some(place);
         let active = self.hovered == Some(place) || self.pinned == Some(place) || selected;
         let acts = item.action.is_some() || item.branch;
         let left = match self.is_tree {
@@ -410,7 +459,8 @@ impl PluginPanelView {
             false if self.has_headings => 24.0,
             false => 8.0,
         };
-        let chevron = self.is_tree.then(|| {
+        // The box of a check takes its place.
+        let chevron = (self.is_tree && item.check.is_none()).then(|| {
             let icon = match self.is_open(item) {
                 true => IconName::ChevronDown,
                 false => IconName::ChevronRight,
@@ -435,6 +485,25 @@ impl PluginPanelView {
                         }))
                 })
         });
+        let check = item.check.map(|on| {
+            let action = item.action.clone();
+            let state = match on {
+                true => CheckState::Checked,
+                false => CheckState::Unchecked,
+            };
+            TriCheckbox::new(("plugin-check", place), state).on_click(cx.listener(
+                move |view, _, window, cx| {
+                    view.cursor = Some(place);
+                    if let Some(action) = action.clone() {
+                        view.act(action, window, cx);
+                    }
+                },
+            ))
+        });
+        let command = match &item.action {
+            Some(Action::Run(run)) => Some(SharedString::from(run.title())),
+            _ => None,
+        };
         let detail = div()
             .flex_1()
             .min_w_0()
@@ -449,7 +518,8 @@ impl PluginPanelView {
             })
             .child(item.detail.clone());
         let buttons = active && !item.buttons.is_empty();
-        let run_button = task.is_some().then(|| {
+        let shows_run = task.is_some() && (!selects || active || running);
+        let run_button = shows_run.then(|| {
             let (icon, color, text) = match running {
                 true => (IconName::Square, palette.danger, t!("tasks.stop")),
                 false => (IconName::Play, palette.success, t!("tasks.run")),
@@ -484,22 +554,41 @@ impl PluginPanelView {
                     .when(active, |row| row.bg(palette.fg.opacity(ROW_ACTIVE)))
                     .when(running, |row| row.bg(palette.accent_subtle))
                     .children(chevron)
-                    .children(item.icon.map(|icon| {
-                        Icon::new(plugin_icon(icon))
-                            .flex_none()
-                            .size(px(13.0))
-                            .text_color(icon_color(icon, palette))
-                    }))
+                    .children(check)
                     .child(
-                        div()
-                            .flex_none()
-                            .max_w(relative(0.6))
-                            .truncate()
-                            .text_size(px(12.5))
-                            .text_color(palette.fg)
-                            .child(item.text.clone()),
+                        h_flex()
+                            .id(("plugin-text", place))
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .gap(px(GAP))
+                            .items_center()
+                            .children(item.icon.map(|icon| {
+                                Icon::new(plugin_icon(icon))
+                                    .flex_none()
+                                    .size(px(if selects { 14.0 } else { 13.0 }))
+                                    .text_color(icon_color(icon, palette))
+                            }))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .max_w(relative(if item.detail.is_empty() { 1.0 } else { 0.6 }))
+                                    .truncate()
+                                    .text_size(px(12.5))
+                                    .text_color(palette.fg)
+                                    .when(item.crossed, |text| {
+                                        text.line_through().text_color(palette.fg_muted)
+                                    })
+                                    .child(item.text.clone()),
+                            )
+                            .child(detail)
+                            // Not over the buttons, which have their own.
+                            .when_some(command, |text, command| {
+                                text.tooltip(move |window, cx| {
+                                    Tooltip::new(command.clone()).build(window, cx)
+                                })
+                            }),
                     )
-                    .child(detail)
                     .when(buttons, |row| {
                         row.child(self.render_buttons(place, item, palette, cx))
                     })
@@ -521,9 +610,9 @@ impl PluginPanelView {
                         cx.notify();
                     }))
                     .when(acts, |row| row.cursor_pointer())
-                    .on_click(
-                        cx.listener(move |view, _, window, cx| view.press(place, window, cx)),
-                    ),
+                    .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
+                        view.press(place, Some(event.click_count()), window, cx)
+                    })),
             )
             .into_any_element()
     }

@@ -502,11 +502,11 @@ impl AppView {
         let hover = palette.hover;
         let hover_fg = palette.fg;
         let (id, icon) = match panel {
-            SidePanel::Files => (ElementId::from("status-files"), IconName::Files),
-            SidePanel::Git => ("status-git".into(), IconName::GitBranch),
+            SidePanel::Files => (ElementId::from("status-files"), IconName::Files.into()),
+            SidePanel::Git => ("status-git".into(), IconName::GitBranch.into()),
             SidePanel::Plugin(index) => (
                 ("status-plugin", index).into(),
-                (self.plugin_panels.get(index)).map_or(IconName::Package, |slot| {
+                (self.plugin_panels.get(index)).map_or(IconName::Package.into(), |slot| {
                     plugin_icon(slot.source.manifest.icon)
                 }),
             ),

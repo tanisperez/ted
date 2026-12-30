@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::context::Asked;
 use crate::{
     Document, Event, File, Folder, FolderProgram, Item, Notice, OpenFile, Panel, Plugin, Request,
-    RequestError, Response, Ted,
+    RequestError, Response, Run, Ted,
 };
 
 /// The message of the panic that stopped the plugin, with its place in the code.
@@ -152,6 +152,9 @@ struct Answer<'a> {
     /// A panel to show.
     #[serde(skip_serializing_if = "Option::is_none")]
     show: Option<String>,
+    /// A program to run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run: Option<Run>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     store: BTreeMap<String, Option<String>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -179,6 +182,7 @@ impl<'a> Answer<'a> {
             edits: edits.collect(),
             notice: asked.notice,
             show: asked.show,
+            run: asked.run,
             store: asked.store,
             store_folder: asked.store_folder,
         }
@@ -339,8 +343,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        Action, Analysis, Button, Check, Choice, Color, Column, Completion, Completions, Empty,
-        Hover, Icon, Link, Order, Run, Table, TableRow, Text, Tone,
+        Action, Analysis, BarItem, Button, Check, Choice, Color, Column, Completion, Completions,
+        Empty, Hover, Icon, Link, Order, Table, TableRow, Text, Tone,
     };
 
     /// Colors the whole text and links it to a file named as the language.
@@ -731,6 +735,62 @@ mod tests {
         };
         assert_eq!(answer(&mut guest, &change(60)), expected(5, 60));
         assert_eq!(answer(&mut guest, &change(70)), expected(6, 70));
+    }
+
+    /// Skips the tests, with a button and a row, and runs what is written.
+    #[derive(Default)]
+    struct Goals {
+        skip: bool,
+    }
+
+    impl Plugin for Goals {
+        fn event(&mut self, event: &Event, ted: &mut Ted) {
+            match event.id.as_str() {
+                "skip" => self.skip = !self.skip,
+                _ => ted.run(Run::new("mvn", event.text("goal").split(' '))),
+            }
+        }
+
+        fn panel(&mut self, _: &str, _: &mut Ted) -> Panel {
+            let skip = Action::event("skip", "");
+            let mut panel = Panel::default();
+            panel.bar([
+                BarItem::refresh("Again"),
+                BarItem::run(""),
+                BarItem::Separator,
+                BarItem::button(Icon::FlaskConicalOff, "Skip", skip.clone()).pressed(self.skip),
+                BarItem::Space,
+                BarItem::fold("Close"),
+            ]);
+            panel.select();
+            panel.item(Item::new("Skip").check(self.skip).action(skip));
+            let test = Item::new("test");
+            panel.item(if self.skip { test.crossed() } else { test });
+            panel
+        }
+    }
+
+    #[test]
+    fn a_bar_checks_and_running() {
+        let mut guest = Guest::<Goals>::default();
+        let mut event = |id: &str| {
+            let message = format!(
+                r#"{{"type":"event","panels":["p"],"panel":"p","id":"{id}","value":"","values":{{"goal":"clean install"}}}}"#
+            );
+            answer(&mut guest, &message)
+        };
+        assert_eq!(
+            event("skip"),
+            concat!(
+                r#"{"panels":{"p":{"bar":[{"type":"refresh","text":"Again"},{"type":"run","text":""},{"type":"separator"},"#,
+                r#"{"type":"button","icon":"flask-conical-off","text":"Skip","action":{"type":"event","id":"skip","value":""},"pressed":true},"#,
+                r#"{"type":"space"},{"type":"fold","text":"Close"}],"select":true,"#,
+                r#""rows":[{"type":"item","text":"Skip","detail":"","check":true,"action":{"type":"event","id":"skip","value":""}},"#,
+                r#"{"type":"item","text":"test","detail":"","crossed":true,"action":null}],"empty":null}}}"#
+            )
+        );
+        let run = r#""run":{"program":"mvn","args":["clean","install"],"dir":""}}"#;
+        assert!(event("go").ends_with(run));
     }
 
     /// Says from which folders it finds `mvnw`.
