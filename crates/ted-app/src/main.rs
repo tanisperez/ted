@@ -242,11 +242,15 @@ fn remember_window_size(
         height: opened.height.into(),
         maximized: false,
         explorer_width: None,
+        console_height: None,
         find_files: None,
         history: None,
     })));
     if let Some(width) = saved.and_then(|saved| saved.explorer_width) {
         view.update(cx, |view, cx| view.set_explorer_width(width, cx));
+    }
+    if let Some(height) = saved.and_then(|saved| saved.console_height) {
+        view.update(cx, |view, cx| view.set_console_height(height, cx));
     }
     if let Some(geometry) = saved.and_then(|saved| saved.find_files) {
         view.update(cx, |view, _| view.find_files_geometry = Some(geometry));
@@ -280,6 +284,7 @@ fn remember_window_size(
         if let Some(view) = closing.upgrade() {
             view.update(cx, |view, _| view.save_on_exit());
             state.explorer_width = Some(view.read(cx).explorer_width().round());
+            state.console_height = Some(view.read(cx).console_height().round());
         }
         state::window::save(&state)
     })

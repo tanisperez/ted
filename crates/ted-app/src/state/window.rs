@@ -1,6 +1,6 @@
 //! The size of the main window, remembered between sessions in `<config dir>/ted/window.toml`,
-//! next to the settings, with the width of the left panel. Only the size and whether it was
-//! maximized: the position is left to the
+//! next to the settings, with the width of the left panel and the height of the console. Only the
+//! size and whether it was maximized: the position is left to the
 //! window manager (Wayland does not allow choosing it). Reading or writing it never interrupts
 //! the user: errors are only logged.
 
@@ -24,6 +24,9 @@ pub struct WindowState {
     /// The width of the left panel (explorer, Git), `None` until it is first saved (#110).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explorer_width: Option<f32>,
+    /// The height of the console (#251), `None` until it is first saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console_height: Option<f32>,
     /// Where Find in files was dragged and resized to (#186), `None` until it is first moved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub find_files: Option<FindFilesGeometry>,
@@ -99,6 +102,22 @@ fn write_explorer_width(base: &Path, width: f32) {
     }
 }
 
+/// Saves the height of the console (#251), when a drag of its edge ends, as
+/// [`save_explorer_width`] does. Blocking I/O: call it off the main thread.
+pub fn save_console_height(height: f32) {
+    if let Some(base) = config_dir() {
+        write_console_height(&base, height);
+    }
+}
+
+fn write_console_height(base: &Path, height: f32) {
+    // With no saved window yet, it is saved with the size when the window closes.
+    if let Some(mut state) = read(base) {
+        state.console_height = Some(height);
+        write(base, &state);
+    }
+}
+
 /// Saves where Find in files was left (#186), when a drag of it ends, as
 /// [`save_explorer_width`] does. Blocking I/O: call it off the main thread.
 pub fn save_find_files(geometry: FindFilesGeometry) {
@@ -131,16 +150,18 @@ fn write_find_files(base: &Path, geometry: FindFilesGeometry) {
     }
 }
 
-/// What a closing window saves: its own size, and the panel width and the Find in files window
-/// saved last by any window ([`save_explorer_width`], [`save_find_files`]), its own only when
-/// none was saved yet.
+/// What a closing window saves: its own size, and the panel width, the console height and the Find
+/// in files window saved last by any window ([`save_explorer_width`], [`save_find_files`]), its own
+/// only when none was saved yet.
 fn closing(base: &Path, state: &WindowState) -> WindowState {
     let saved = read(base);
     let saved_width = saved.and_then(|saved| saved.explorer_width);
+    let saved_console = saved.and_then(|saved| saved.console_height);
     let saved_find = saved.and_then(|saved| saved.find_files);
     let saved_history = saved.and_then(|saved| saved.history);
     WindowState {
         explorer_width: saved_width.or(state.explorer_width),
+        console_height: saved_console.or(state.console_height),
         find_files: saved_find.or(state.find_files),
         history: saved_history.or(state.history),
         ..*state
@@ -188,6 +209,7 @@ mod tests {
             height,
             maximized: false,
             explorer_width: None,
+            console_height: None,
             find_files: None,
             history: None,
         }
@@ -202,6 +224,7 @@ mod tests {
             height: 700.0,
             maximized: true,
             explorer_width: Some(312.0),
+            console_height: Some(180.0),
             find_files: Some(FindFilesGeometry {
                 origin: Some([40.0, 60.5]),
                 size: Some([900.0, 520.0]),
@@ -238,6 +261,20 @@ mod tests {
         let saved = read(dir.path()).unwrap();
         assert_eq!(saved.explorer_width, Some(450.0));
         assert_eq!((saved.width, saved.height), (1300.0, 800.0));
+    }
+
+    #[test]
+    fn a_window_closing_keeps_the_console_height_saved_by_a_drag() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = WindowState {
+            console_height: Some(210.0),
+            ..state(1100.0, 700.0)
+        };
+        write(dir.path(), &closing(dir.path(), &own));
+        assert_eq!(read(dir.path()).unwrap().console_height, Some(210.0));
+        write_console_height(dir.path(), 300.0);
+        write(dir.path(), &closing(dir.path(), &own));
+        assert_eq!(read(dir.path()).unwrap().console_height, Some(300.0));
     }
 
     #[test]

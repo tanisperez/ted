@@ -274,7 +274,8 @@ pub struct AppView {
         HashMap<ted_plugins::PluginId, Entity<super::plugin_session::PluginSession>>,
     /// What runs for them, and its output (#227).
     pub(crate) tasks: Entity<super::tasks::Tasks>,
-    console: Entity<super::console::ConsoleView>,
+    pub(super) console: Entity<super::console::ConsoleView>,
+    pub(super) console_size: super::console::ConsoleSize,
     /// Checks the open file on disk when the window gets the focus back.
     _activation: Subscription,
     _focus_lost: Subscription,
@@ -415,6 +416,7 @@ impl AppView {
             plugin_sessions: HashMap::new(),
             tasks,
             console,
+            console_size: Default::default(),
             _activation: activation,
             _focus_lost: focus_lost,
         };
@@ -1622,21 +1624,7 @@ impl Render for AppView {
                             .child(panel),
                     )
                 })
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .child(content.min_w_0())
-                        .when(self.tasks.read(cx).open, |column| {
-                            column.child(
-                                div()
-                                    .flex_none()
-                                    .h(px(super::console::CONSOLE_HEIGHT))
-                                    .child(self.console.clone()),
-                            )
-                        }),
-                )
+                .child(self.render_with_console(content, cx))
                 // Last, so the handle is above both sides of the line it straddles.
                 .when(self.explorer_visible, |row| {
                     row.relative().child(self.render_resize_handle(cx))

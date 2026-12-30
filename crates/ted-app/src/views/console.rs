@@ -1,8 +1,10 @@
 //! The console under the document, with the output of the programs of the plugins (#227). Only the
 //! lines in view are laid out and searched for links.
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -14,14 +16,18 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use rust_i18n::t;
 use ted_tasks::{Color, Line, Link, Target, TaskState, links};
-use telaio_ui::components::IconButton;
+use telaio_ui::components::{IconButton, Splitter, SplitterDrag};
 
 use super::root::AppView;
 use super::scrollbars::scrollbar_overlay;
 use super::tasks::{TaskKey, TaskOutput, Tasks, state_text};
 use crate::theme::{Palette, PaletteExt};
 
+/// Its height until the user drags its edge, and the least it can have.
 pub(crate) const CONSOLE_HEIGHT: f32 = 210.0;
+const CONSOLE_HEIGHT_MIN: f32 = 90.0;
+/// The least the console leaves to the document, with its tabs.
+const DOCUMENT_HEIGHT_MIN: f32 = 140.0;
 const HEADER_HEIGHT: f32 = 34.0;
 const LINE_HEIGHT: f32 = 19.0;
 /// A line of the log that npm and others write before a command.
@@ -401,7 +407,95 @@ impl Render for ConsoleView {
     }
 }
 
+/// How high the console is, and what is needed to drag its edge.
+pub(crate) struct ConsoleSize {
+    height: f32,
+    dragging: bool,
+    /// The height the document and the console share, as laid out last.
+    room: Rc<Cell<f32>>,
+}
+
+impl Default for ConsoleSize {
+    fn default() -> Self {
+        Self {
+            height: CONSOLE_HEIGHT,
+            dragging: false,
+            room: Rc::new(Cell::new(f32::MAX)),
+        }
+    }
+}
+
+/// `height` with the least for the console and, if there is `room` for both, for the document.
+fn console_height_in(height: f32, room: f32) -> f32 {
+    let max = (room - DOCUMENT_HEIGHT_MIN).max(CONSOLE_HEIGHT_MIN);
+    height.clamp(CONSOLE_HEIGHT_MIN, max)
+}
+
 impl AppView {
+    /// The height of the console, saved with the window (#251).
+    pub fn console_height(&self) -> f32 {
+        self.console_size.height
+    }
+
+    /// Restores the saved height of the console.
+    pub fn set_console_height(&mut self, height: f32, cx: &mut Context<Self>) {
+        if height.is_finite() {
+            self.console_size.height = console_height_in(height, f32::MAX);
+            cx.notify();
+        }
+    }
+
+    /// The document, with the console under it while it is open.
+    pub(super) fn render_with_console(&self, document: Div, cx: &mut Context<Self>) -> Div {
+        let column = v_flex().flex_1().min_w_0().h_full();
+        if !self.tasks.read(cx).open {
+            return column.child(document.min_w_0());
+        }
+        let room = self.console_size.room.clone();
+        column
+            .on_children_prepainted(move |bounds, _, _| {
+                let heights = bounds.iter().map(|bounds| f32::from(bounds.size.height));
+                room.set(heights.sum());
+            })
+            .child(document.min_w_0().min_h(px(DOCUMENT_HEIGHT_MIN)))
+            .child(
+                div()
+                    .relative()
+                    // It gives way in a window made smaller, and has its height again later.
+                    .flex_shrink(1.0)
+                    .h(px(self.console_size.height))
+                    .min_h(px(CONSOLE_HEIGHT_MIN))
+                    .child(self.console.clone())
+                    // On its top edge, over the document too.
+                    .child(self.render_console_splitter(cx)),
+            )
+    }
+
+    fn render_console_splitter(&self, cx: &mut Context<Self>) -> Splitter {
+        Splitter::new("console-resize", Axis::Vertical)
+            .dragging(self.console_size.dragging)
+            .on_press(cx.listener(|this, _, _, cx| {
+                this.console_size.dragging = true;
+                cx.notify();
+            }))
+            .on_drag(cx.listener(|this, drag: &SplitterDrag, _, cx| {
+                // Its bottom edge does not move.
+                let height = f32::from(drag.length - drag.offset);
+                let size = &mut this.console_size;
+                size.height = console_height_in(height, size.room.get());
+                cx.notify();
+            }))
+            .on_release(cx.listener(|this, _, _, cx| {
+                this.console_size.dragging = false;
+                let height = this.console_size.height.round();
+                cx.background_spawn(
+                    async move { crate::state::window::save_console_height(height) },
+                )
+                .detach();
+                cx.notify();
+            }))
+    }
+
     pub(crate) fn console_event(
         &mut self,
         event: &ConsoleEvent,
@@ -456,7 +550,16 @@ fn plain(path: &Path) -> PathBuf {
 mod tests {
     use std::path::Path;
 
-    use super::plain;
+    use super::{CONSOLE_HEIGHT_MIN, DOCUMENT_HEIGHT_MIN, console_height_in, plain};
+
+    #[test]
+    fn the_console_and_the_document_have_a_least_height() {
+        assert_eq!(console_height_in(200.0, 600.0), 200.0);
+        assert_eq!(console_height_in(5.0, 600.0), CONSOLE_HEIGHT_MIN);
+        assert_eq!(console_height_in(590.0, 600.0), 600.0 - DOCUMENT_HEIGHT_MIN);
+        // No room for both.
+        assert_eq!(console_height_in(200.0, 100.0), CONSOLE_HEIGHT_MIN);
+    }
 
     #[test]
     fn paths_of_the_output() {
