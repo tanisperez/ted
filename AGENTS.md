@@ -11,7 +11,7 @@ only adds what is specific to ted, and wins where the two differ.
 ## Project
 
 ted is a native, lightweight text editor for Linux, Windows and macOS, written in Rust with
-`gpui` (through `gpui-kit`) and telaio. Postino (`~/dev/postino`) is the reference
+`gpui` (through `gpui-kit`) and telaio. Postino (`~/dev/vesper/postino`) is the reference
 implementation: copy its skeleton, conventions and patterns, and rename.
 
 **Speed is the product.** Opening a file, scrolling, typing and browsing a folder must feel
