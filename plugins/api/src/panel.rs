@@ -171,6 +171,8 @@ pub struct Item {
     /// More things to do with it, on the right.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<RowButton>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
     /// The rows under it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Item>,
@@ -187,6 +189,16 @@ pub struct Item {
 
 fn is_false(value: &bool) -> bool {
     !value
+}
+
+/// The line of a file of the folder that a row comes from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct Place {
+    /// From the open folder, with `/`.
+    pub path: String,
+    /// The first one is 1.
+    pub line: usize,
 }
 
 /// A short text with a color, at the end of a row.
@@ -379,6 +391,15 @@ impl Item {
     pub fn button(mut self, icon: Icon, text: impl Into<String>, action: Action) -> Self {
         let text = text.into();
         self.buttons.push(RowButton { icon, text, action });
+        self
+    }
+
+    /// It comes from the line `line` of the file `path`, the first one is 1. If it runs something
+    /// and the panel has `gutter = true` in the manifest, the line has the same button in the
+    /// editor.
+    pub fn place(mut self, path: impl Into<String>, line: usize) -> Self {
+        let path = path.into();
+        self.place = Some(Place { path, line });
         self
     }
 

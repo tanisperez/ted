@@ -259,12 +259,23 @@ id = "scripts"              # What the messages call it
 title = "npm"
 icon = "package"            # One of the icons below
 keys = { default = "Alt+3", mac = "Ctrl+3" }   # Optional
+gutter = true               # Optional
 ```
 
 Each panel has a button in the status bar and a command in Settings, Keyboard, in a group with the
 name of the plugin. The keys are a suggestion, written as in `settings.toml`: if another action has
 them, the command starts with none. The user can change them, and `settings.toml` keeps the change
 while the plugin is not there.
+
+With `gutter`, the rows of the panel that run something have a button in the editor too, on the line
+they say with `place` (see "Rows"). It needs `permissions.read`. For example, with the npm plugin:
+
+1. The user opens `web/package.json`, with the panel hidden. A file with a name of `permissions.read`
+   is open, so ted sends `folder`, with the id of the panel in `panels`.
+2. The row `dev` runs `npm run dev`, and its `place` is line 4 of `web/package.json`. That line has a
+   play button in the gutter, which does as the row. While `dev` runs, it is a stop button.
+3. The user writes a line above. The button goes down with its line.
+4. The user saves. The plugin gets the new text, and ted puts the buttons of its answer.
 
 The icons: `book`, `bug`, `calendar`, `check`, `clock`, `cloud`, `code`, `copy`, `database`,
 `download`, `edit`, `external`, `file`, `folder`, `globe`, `info`, `key`, `list`, `lock`, `mail`,
@@ -343,7 +354,8 @@ A plugin can keep texts by a key, for itself or for the open folder: `ted.store(
 
 A plugin with panels or commands is told what happens, and what it answers is always the same: the content of
 the panels that show now, and what it asks its servers. A message is one line of JSON. `type` says
-which one it is, and `panels` has the ids of the panels that show now, none if they are hidden.
+which one it is, and `panels` has the ids of the panels that show now, none if they are hidden. One
+with `gutter` is there too while a file of the plugin is open.
 
 | `type` | When | Fields |
 | --- | --- | --- |
@@ -461,6 +473,7 @@ An `item` can have more than its `text`, its `detail` and its `action`:
 | `open` | Whether they show at first. Then the user says |
 | `on_open` | The id of the event for when it opens, with the `id` of the row as its value. For rows the plugin does not have yet |
 | `id` | What tells it from the rows beside it. Without one it is its text |
+| `place` | The line it comes from: `path`, from the open folder and with `/`, and `line`, from 1. In a panel with `gutter`, that line has a button for its `run` |
 
 ### Controls
 

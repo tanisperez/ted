@@ -206,7 +206,8 @@ ted-app ──> ted-workspace ──> telaio-text
   A grammar of a plugin (#238) goes inside its module, with the `Grammar` of `ted-plugin-api`: never
   through tree-sitter's `wasm` feature, whose tables are read by C code that does not check them.
   wasmtime stays private to the crate. No gpui. Their panels (#226) are rows the plugin describes and ted paints
-  (`views/plugin_panel.rs`), from the files its permissions name. A row has an action (run, open,
+  (`views/plugin_panel.rs`), from the files its permissions name. A panel with `gutter` puts play buttons
+  in the editor (`views/plugin_gutter.rs`, #252), over the arrows of ted-definition's in telaio-editor. A row has an action (run, open,
   link, copy, event) and ted does it (#243). Every message has the same answer (`client.rs`), and
   `views/plugin_session.rs` sends them in order, one session for each plugin and folder. What a
   panel can have (#240) is painted by `views/plugin_controls.rs`, `plugin_rows.rs` and

@@ -36,7 +36,7 @@ pub use manifest::{
 pub use options::{OptionKind, OptionManifest, option_values};
 pub use package::{InstallError, Package, PackageError};
 pub use panels::{
-    Action, Badge, Cell, Column, Control, Empty, Item, Order, PanelContent, PluginCommand,
+    Action, Badge, Cell, Column, Control, Empty, Item, Order, PanelContent, Place, PluginCommand,
     PluginPanel, Row, RowButton, Run, Table, TableRow, Tone, commands, panels, visible_rows,
 };
 pub use runtime::{Limits, ModuleError, Plugin, Runtime, Stopped};

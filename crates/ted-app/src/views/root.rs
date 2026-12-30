@@ -272,6 +272,8 @@ pub struct AppView {
     /// The talk with each of their plugins in the open folder.
     pub(crate) plugin_sessions:
         HashMap<ted_plugins::PluginId, Entity<super::plugin_session::PluginSession>>,
+    /// What their buttons in the gutter of each editor run (#252).
+    pub(super) gutter_runs: HashMap<EntityId, super::plugin_gutter::GutterRuns>,
     /// What runs for them, and its output (#227).
     pub(crate) tasks: Entity<super::tasks::Tasks>,
     pub(super) console: Entity<super::console::ConsoleView>,
@@ -330,7 +332,11 @@ impl AppView {
         let check_updates = settings.check_updates;
         let tasks = cx.new(|_| super::tasks::Tasks::default());
         // The console, and the dot of the status bar.
-        cx.observe(&tasks, |_, _, cx| cx.notify()).detach();
+        cx.observe(&tasks, |view, _, cx| {
+            view.update_gutter_states(cx);
+            cx.notify();
+        })
+        .detach();
         let console = cx.new(|cx| super::console::ConsoleView::new(tasks.clone(), cx));
         cx.subscribe_in(&console, window, |view, _, event, window, cx| {
             view.console_event(event, window, cx)
@@ -414,6 +420,7 @@ impl AppView {
             plugin_notice: None,
             window_active: true,
             plugin_sessions: HashMap::new(),
+            gutter_runs: HashMap::new(),
             tasks,
             console,
             console_size: Default::default(),
@@ -1022,10 +1029,8 @@ impl AppView {
                     this.definitions
                         .update(cx, |definitions, cx| definitions.edited(editor, cx));
                 }
-                EditorEvent::GutterIcon { id, position, .. } => {
-                    this.definitions.update(cx, |definitions, cx| {
-                        definitions.on_gutter_arrow(editor, *id, *position, window, cx)
-                    })
+                EditorEvent::GutterIcon { id, kind, position } => {
+                    this.gutter_icon_clicked(editor, *id, *kind, *position, window, cx)
                 }
                 EditorEvent::FollowLink { offset } => {
                     this.definitions.update(cx, |definitions, cx| {
@@ -1347,6 +1352,7 @@ impl AppView {
                     cx.notify();
                 });
                 self.update_gutter(&editor, cx);
+                self.update_plugin_gutters(cx);
                 self.definitions
                     .update(cx, |definitions, cx| definitions.refresh(&editor, cx));
             }
@@ -1384,6 +1390,7 @@ impl AppView {
                 }
                 document.view = DocumentView::Editor(editor.clone());
                 self.update_gutter(&editor, cx);
+                self.update_plugin_gutters(cx);
                 self.definitions
                     .update(cx, |definitions, cx| definitions.refresh(&editor, cx));
                 if let Some(path) = editor.read(cx).state.path.clone() {

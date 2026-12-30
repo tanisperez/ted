@@ -125,6 +125,9 @@ pub struct Item {
     /// What a click does.
     pub action: Option<Action>,
     pub buttons: Vec<RowButton>,
+    /// The line it comes from. One that runs something has a button in its gutter, in a panel with
+    /// `gutter`.
+    pub place: Option<Place>,
     /// The rows under it. None in a checked answer: they follow it.
     pub children: Vec<Item>,
     /// Whether the rows under it show at first.
@@ -142,6 +145,15 @@ pub struct Item {
     /// Whether it opens and closes.
     #[serde(skip)]
     pub branch: bool,
+}
+
+/// A line of a file of the folder.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Place {
+    /// From the open folder, with `/`.
+    pub path: String,
+    /// From 1.
+    pub line: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

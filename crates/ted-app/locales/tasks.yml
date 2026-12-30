@@ -21,6 +21,12 @@ _version: 2
 "tasks.run":
   en: "Run"
   es: "Ejecutar"
+"tasks.run_command":
+  en: "Run %{command}"
+  es: "Ejecutar %{command}"
+"tasks.stop_command":
+  en: "Stop %{command}"
+  es: "Parar %{command}"
 "tasks.stop":
   en: "Stop"
   es: "Parar"

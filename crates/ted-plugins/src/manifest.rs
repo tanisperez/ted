@@ -182,6 +182,10 @@ pub struct PanelManifest {
     pub icon: Icon,
     #[serde(default)]
     pub keys: SuggestedKeys,
+    /// Its rows that run something have a button in the gutter of their file, so ted asks for it
+    /// while one of `permissions.read` is open.
+    #[serde(default)]
+    pub gutter: bool,
 }
 
 /// Something a plugin does when the user asks for it: in the global search, with its keys or in the
@@ -346,7 +350,7 @@ impl Manifest {
                 "has something that is not a server, as in \"https://example.com\"",
             ));
         }
-        let panels = check_panels(file.panels)?;
+        let panels = check_panels(file.panels, &file.permissions)?;
         let commands = check_commands(file.commands, &panels, &file.permissions)?;
         let mut manifest = Self {
             id: PluginId::new(&file.id).ok_or_else(|| {
@@ -413,7 +417,10 @@ impl Manifest {
 }
 
 /// Checks the panels of a plugin.
-fn check_panels(panels: Vec<PanelManifest>) -> Result<Vec<PanelManifest>, ManifestError> {
+fn check_panels(
+    panels: Vec<PanelManifest>,
+    permissions: &Permissions,
+) -> Result<Vec<PanelManifest>, ManifestError> {
     for (index, panel) in panels.iter().enumerate() {
         if PluginId::new(&panel.id).is_none() {
             return Err(field(
@@ -426,6 +433,9 @@ fn check_panels(panels: Vec<PanelManifest>) -> Result<Vec<PanelManifest>, Manife
         }
         check_text("panels.title", &panel.title, 40)?;
         check_keys("panels.keys", &panel.keys)?;
+        if panel.gutter && permissions.read.is_empty() {
+            return Err(field("panels.gutter", "needs `permissions.read`"));
+        }
     }
     Ok(panels)
 }
@@ -740,9 +750,13 @@ hover = true
                     default: Some("Alt+3".into()),
                     mac: Some("Ctrl+3".into()),
                 },
+                gutter: false,
             }]
         );
         assert!(parse(&format!("{NPM}{panel}")).is_ok());
+        let gutter = format!("{NPM}{panel}gutter = true\n");
+        assert!(parse(&gutter).unwrap().panels[0].gutter);
+        assert!(parse(&gutter.replace("read = ", "# ")).is_err());
         assert!(parse(&format!("{NPM}{panel}{panel}")).is_err());
         for (from, to) in [
             ("scripts", "../a"),

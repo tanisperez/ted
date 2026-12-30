@@ -1,4 +1,7 @@
-//! npm for ted: a panel with the scripts of each `package.json` of the folder. A click runs one.
+//! npm for ted: a panel with the scripts of each `package.json` of the folder. A click runs one, and
+//! so does the button of its line in the gutter.
+
+use std::collections::HashMap;
 
 use serde_json::Value;
 use ted_plugin_api::{Empty, File, Icon, Item, Panel, Plugin, Run, Ted};
@@ -69,10 +72,58 @@ fn add_package(panel: &mut Panel, file: &File, folder: &str, broken: &str) {
         return;
     }
     panel.heading(Icon::Package, named(package["name"].as_str()), detail);
+    let lines = script_lines(text);
     for (name, command) in scripts {
         let run = Run::new(NPM, ["run", name]).dir(dir);
-        panel.item(Item::new(name).detail(command).action(run.into()));
+        let item = Item::new(name).detail(command).action(run.into());
+        panel.item(match lines.get(name) {
+            Some(line) => item.place(&file.path, *line),
+            None => item,
+        });
     }
+}
+
+/// The line of each script in the text of a `package.json` that is valid, from 1. Of one written
+/// twice, the last, which is the one that counts.
+fn script_lines(text: &str) -> HashMap<String, usize> {
+    let mut lines = HashMap::new();
+    let (mut line, mut depth, mut in_scripts) = (1, 0, false);
+    // The last text, with its line. Before a colon it is a key.
+    let mut last = None;
+    let mut rest = text.char_indices();
+    while let Some((start, c)) = rest.next() {
+        match c {
+            '\n' => line += 1,
+            '"' => {
+                while let Some((at, c)) = rest.next() {
+                    match c {
+                        '\\' => drop(rest.next()),
+                        '"' => {
+                            last = serde_json::from_str::<String>(&text[start..=at]).ok();
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            ':' => match (depth, last.take()) {
+                (1, Some(key)) => {
+                    in_scripts = key == "scripts";
+                    if in_scripts {
+                        lines.clear();
+                    }
+                }
+                (2, Some(key)) if in_scripts => {
+                    lines.insert(key, line);
+                }
+                _ => {}
+            },
+            '{' | '[' => depth += 1,
+            '}' | ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    lines
 }
 
 /// The texts of the panel, each with its title and what is under it.
@@ -176,6 +227,34 @@ mod tests {
                 "test: vitest -> npm run test in \"packages/mail\"",
             ]
         );
+    }
+
+    #[test]
+    fn the_line_of_each_script() {
+        let text = r#"{
+  "config": { "scripts": { "no": "x" } },
+  "scripts": {
+    "de\"v": "echo \\", "two": "a: b",
+
+    "again": "1",
+    "again": "{ \"no\": 1 }"
+  },
+  "files": ["scripts"], "other": { "no": "" }
+}"#;
+        let mut lines: Vec<_> = script_lines(text).into_iter().collect();
+        lines.sort();
+        let line = |name: &str, line| (name.to_string(), line);
+        assert_eq!(lines, [line("again", 7), line("de\"v", 4), line("two", 4)]);
+        let panel = show(&[("a/package.json", text)], &["npm"]);
+        let places: Vec<_> = (panel.rows.iter())
+            .filter_map(|row| match row {
+                Row::Item(item) => item.place.as_ref(),
+                _ => None,
+            })
+            .map(|place| (place.path.as_str(), place.line))
+            .collect();
+        let path = "a/package.json";
+        assert_eq!(places, [(path, 4), (path, 4), (path, 7)]);
     }
 
     #[test]

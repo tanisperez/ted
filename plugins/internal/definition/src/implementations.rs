@@ -26,6 +26,9 @@ const REFRESH_AFTER: Duration = Duration::from_millis(400);
 /// A file over this size gets no arrows, as it is not in the index.
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 
+/// The icons that are arrows. The plugins may have others in the same editor.
+const KINDS: [GutterIconKind; 2] = [GutterIconKind::Implemented, GutterIconKind::Implements];
+
 /// The arrows of one editor.
 #[derive(Default)]
 pub(crate) struct Arrows {
@@ -230,7 +233,7 @@ impl Definitions {
         let Some(path) = path.filter(|_| shown) else {
             if self.arrows.remove(&id).is_some() {
                 editor.update(cx, |editor, cx| {
-                    editor.set_gutter_icons(Vec::new(), cx);
+                    editor.replace_gutter_icons(&KINDS, Vec::new(), cx);
                     editor.set_gutter_icons_column(false, cx);
                 });
             }
@@ -274,7 +277,9 @@ impl Definitions {
                 if let Some(arrows) = view.arrows.get_mut(&id) {
                     arrows.marks = marks;
                 }
-                editor.update(cx, |editor, cx| editor.set_gutter_icons(icons, cx));
+                editor.update(cx, |editor, cx| {
+                    editor.replace_gutter_icons(&KINDS, icons, cx)
+                });
             });
         });
         self.arrows.entry(id).or_default().task = Some(task);

@@ -254,6 +254,7 @@ impl AppView {
     /// The open tabs, their order or the active one changed: saves them in a moment, in the
     /// background.
     pub(crate) fn tabs_changed(&mut self, cx: &mut Context<Self>) {
+        self.update_plugin_gutters(cx);
         if self.session.saved.is_none() || self.session.showing.is_some() {
             return;
         }

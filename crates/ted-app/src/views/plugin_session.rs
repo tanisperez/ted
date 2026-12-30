@@ -49,6 +49,12 @@ const MAX_FILE: usize = 16 * 1024 * 1024;
 /// How long the files have to stay still before they are read again.
 const CHANGES_PAUSE: Duration = Duration::from_millis(200);
 
+/// `path` from the folder `root` and with `/`, as the plugins have it. `None` out of it.
+pub(super) fn path_in(root: &Path, path: &Path) -> Option<String> {
+    let parts = (path.strip_prefix(root).ok()?.iter()).map(|part| part.to_string_lossy());
+    Some(parts.collect::<Vec<_>>().join("/"))
+}
+
 /// What came of a long list. Its blocks are the rows from their number by [`ROW_BLOCK`].
 #[derive(Default)]
 struct LongList {
@@ -84,6 +90,10 @@ pub(crate) struct PluginSession {
     excludes: Vec<String>,
     /// The panels that show now.
     shown: Vec<String>,
+    /// The ones with buttons in the gutter of an open file, shown or not (#252).
+    gutter: Vec<String>,
+    /// The open files looked for because the plugin did not have them.
+    looked: HashSet<String>,
     /// What each panel shows, by its id.
     contents: HashMap<String, Rc<PanelContent>>,
     long: HashMap<String, LongList>,
@@ -99,6 +109,8 @@ pub(crate) struct PluginSession {
     data: ted_plugins::Values,
     /// What the plugin knows of the folder, and where it came from.
     folder: Option<(NamedFiles, Arc<Folder>)>,
+    /// The one of the last answer: what the panels show is of its files.
+    answered_folder: Option<Arc<Folder>>,
     /// What came from its servers is old, until the plugin is told.
     old: bool,
     /// Reading the files. A new one drops the one before.
@@ -136,6 +148,8 @@ impl PluginSession {
             root,
             excludes,
             shown: Vec::new(),
+            gutter: Vec::new(),
+            looked: HashSet::new(),
             contents: HashMap::new(),
             long: HashMap::new(),
             queued_events: 0,
@@ -145,6 +159,7 @@ impl PluginSession {
             waits_secrets,
             data: ted_plugins::Values::new(),
             folder: None,
+            answered_folder: None,
             old: true,
             loading: None,
             watching: None,
@@ -188,13 +203,87 @@ impl PluginSession {
     /// `panel` does not show any more. With none, nothing is watched.
     pub fn hide(&mut self, panel: &str, cx: &mut Context<Self>) {
         self.shown.retain(|shown| shown != panel);
-        if self.shown.is_empty() {
+        self.rest();
+        self.wait_ticks(cx);
+    }
+
+    /// Whether `panel` has buttons in the gutter of an open file: it is made then as if it showed.
+    pub fn set_gutter(&mut self, panel: &str, wanted: bool, cx: &mut Context<Self>) {
+        if self.gutter.iter().any(|other| other == panel) == wanted {
+            return;
+        }
+        if !wanted {
+            self.gutter.retain(|other| other != panel);
+            return self.rest();
+        }
+        let made = self.is_made(panel);
+        self.gutter.push(panel.to_string());
+        if made {
+            return;
+        }
+        if self.folder.is_some() {
+            self.tell(Message::Show, cx);
+        }
+        self.load(None, cx);
+    }
+
+    /// These files are open: looks for them, once each, if the plugin does not have them. One may
+    /// be in a folder that is new.
+    pub fn look_for(&mut self, paths: &[&String], cx: &mut Context<Self>) {
+        // The first look finds them all.
+        let Some((_, folder)) = &self.folder else {
+            return;
+        };
+        let new: Vec<_> = (paths.iter())
+            .filter(|path| !self.looked.contains(**path))
+            .filter(|path| !folder.files.iter().any(|(other, _)| other == **path))
+            .map(|path| path.to_string())
+            .collect();
+        if !new.is_empty() {
+            self.looked.extend(new);
+            self.load(None, cx);
+        }
+    }
+
+    /// The panels the plugin is asked for: the ones shown, and the ones of the gutter.
+    fn made(&self) -> Vec<String> {
+        let mut panels = self.shown.clone();
+        panels.extend(
+            (self.gutter.iter())
+                .filter(|panel| !self.shown.contains(panel))
+                .cloned(),
+        );
+        panels
+    }
+
+    fn is_made(&self, panel: &str) -> bool {
+        self.shown
+            .iter()
+            .chain(&self.gutter)
+            .any(|other| other == panel)
+    }
+
+    /// Whether nobody sees what the plugin answers.
+    fn is_idle(&self) -> bool {
+        self.shown.is_empty() && self.gutter.is_empty()
+    }
+
+    /// Stops looking at the files if no panel needs them.
+    fn rest(&mut self) {
+        if self.is_idle() {
             if self.commands.is_empty() {
                 self.loading = None;
             }
             self.watching = None;
         }
-        self.wait_ticks(cx);
+    }
+
+    /// The text the plugin had of the file `path` when it made what the panels show.
+    pub fn known_text(&self, path: &str) -> Option<&str> {
+        let folder = self.answered_folder.as_ref()?;
+        (folder.files.iter())
+            .find(|(other, _)| other == path)
+            .map(|(_, text)| text.as_str())
     }
 
     /// The user comes to this window, or goes.
@@ -264,16 +353,12 @@ impl PluginSession {
         }
         self.editor = Some((editor.downgrade(), state.buffer.version()));
         let path = state.path.as_deref().unwrap_or(Path::new(""));
-        let inside = (self.root.as_deref()).and_then(|root| path.strip_prefix(root).ok());
+        let inside = (self.root.as_deref()).and_then(|root| path_in(root, path));
         let mut file = ActiveFile {
-            path: match inside {
-                Some(inside) => {
-                    let parts = inside.iter().map(|part| part.to_string_lossy());
-                    parts.collect::<Vec<_>>().join("/")
-                }
-                None => (path.file_name())
-                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
-            },
+            path: inside.unwrap_or_else(|| {
+                (path.file_name())
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+            }),
             language: state.syntax.language.name().to_string(),
             cursor: state.selection().head,
             selections: (state.selections().iter())
@@ -328,7 +413,7 @@ impl PluginSession {
     ) {
         let command = Message::Command { id, value, file };
         // With no panel shown nobody has looked at the files.
-        let old = self.shown.is_empty() && !self.plugin.permissions.read.is_empty();
+        let old = self.is_idle() && !self.plugin.permissions.read.is_empty();
         if self.folder.is_some() && !old {
             return self.tell(command, cx);
         }
@@ -382,6 +467,7 @@ impl PluginSession {
         self.sent_events = self.queued_events;
         self.answered_events = self.queued_events;
         self.folder = None;
+        self.answered_folder = None;
         self.old = true;
         // Of the one before.
         self.queue.clear();
@@ -509,7 +595,7 @@ impl PluginSession {
             });
             let (files, folder, data) = load.await;
             let _ = this.update(cx, |session, cx| {
-                if !session.shown.is_empty() {
+                if !session.is_idle() {
                     session.watch(&files, cx);
                 }
                 session.data = data;
@@ -583,7 +669,7 @@ impl PluginSession {
                 let next = this.update(cx, |session, _| {
                     let message = session.next_message();
                     session.busy = message.is_some();
-                    let shown = session.shown.clone();
+                    let shown = session.made();
                     let root = session.root.clone();
                     message.map(|message| {
                         (message, shown, root, session.plugin.clone(), session.start)
@@ -599,6 +685,10 @@ impl PluginSession {
                     }
                     _ => None,
                 };
+                let folder = match &message {
+                    Message::Folder { folder, .. } => Some(folder.clone()),
+                    _ => None,
+                };
                 let answer =
                     cx.background_spawn(
                         async move { plugin.tell(&message, &shown, root.as_deref()) },
@@ -606,6 +696,9 @@ impl PluginSession {
                 let answer = answer.await;
                 let _ = this.update(cx, |session, cx| {
                     if session.start == start {
+                        if folder.is_some() {
+                            session.answered_folder = folder;
+                        }
                         session.answered(answer, rows, cx);
                     }
                 });

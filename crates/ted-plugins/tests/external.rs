@@ -7,8 +7,8 @@ use std::process::Command;
 
 use pretty_assertions::assert_eq;
 use ted_plugins::{
-    Action, DevPlugin, Folder, Host, Icon, Item, Message, Package, PluginId, Row, Run, Version,
-    add_languages, build, create, installed, panels,
+    Action, DevPlugin, Folder, Host, Icon, Item, Message, Package, Place, PluginId, Row, Run,
+    Version, add_languages, build, create, installed, panels,
 };
 use telaio_syntax::{ConfigTarget, Highlight, Language, SyntaxTree};
 use telaio_text::Buffer;
@@ -98,6 +98,10 @@ fn npm() {
                     args: vec!["run".into(), "dev".into()],
                     dir: "web".into(),
                 })),
+                place: Some(Place {
+                    path: "web/package.json".into(),
+                    line: 1,
+                }),
                 ..Item::default()
             }),
         ]

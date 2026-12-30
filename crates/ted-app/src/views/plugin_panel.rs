@@ -337,6 +337,7 @@ impl AppView {
             });
             session.update(cx, |session, cx| session.show(&panel, cx));
         }
+        self.update_plugin_gutters(cx);
     }
 
     /// The talk with `plugin` in the open folder, or with the file alone.
@@ -354,7 +355,11 @@ impl AppView {
         let waits = self.read_secrets(plugin.id(), cx);
         let session = cx.new(|_| PluginSession::new(client, root, excludes, active, waits));
         // Settings shows whether it has stopped.
-        cx.observe(&session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&session, |view, _, cx| {
+            view.show_plugin_gutters(cx);
+            cx.notify();
+        })
+        .detach();
         let id = plugin.id().clone();
         cx.subscribe(&session, move |view, _, event, cx| match event {
             SessionEvent::Notice(notice) => view.show_notice(notice.clone(), cx),

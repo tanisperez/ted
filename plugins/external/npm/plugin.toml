@@ -1,8 +1,8 @@
 id = "npm"
 name = "npm"
-version = "1.0.0"
+version = "1.1.0"
 api = 1
-ted = "2.0"
+ted = "2.1"
 description = "The scripts of every package.json, in a panel."
 author = "The ted project"
 homepage = "https://ted.tanis.codes/plugins/npm"
@@ -16,6 +16,7 @@ id = "scripts"
 title = "npm"
 icon = "package"
 keys = { default = "Alt+3", mac = "Ctrl+3" }
+gutter = true
 
 [translations.es]
 "The scripts of every package.json, in a panel." = "Los scripts de cada package.json, en un panel."
