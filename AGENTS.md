@@ -139,12 +139,14 @@ Expo/React Native conventions here.
   definition and format stay inside ted, the last two and Vim off in new installs. JSP (moved out
   in #230) and npm are external. Official plugins live in `plugins/internal/` and `plugins/external/`,
   the catalog in `ted.tanis.codes/plugins`. Startup must not pay for them: only manifests are read,
-  in the background. No Maven nor Java language server for now. `plugins/external` is a workspace of
+  in the background. Maven is external too
+  (decided on 2026-12-30, 2.1.0, #255): it runs phases, and has no tree of dependencies. No Java
+  language server for now. `plugins/external` is a workspace of
   its own, with its lock file, and `plugins/api` (`ted-plugin-api`) is the crate the plugins are
   written with. `make plugins` builds their packages and `make plugins-check` tests them, also
   loaded by ted-plugins. Both need the `wasm32-unknown-unknown` target.
 - Design: the prototype lives in a claude.ai Artifact, https://claude.ai/artifact/SVu8wEYoZsz3RLP9AxPUkr (pages `Ted Design`, `ted búsqueda`,
-  `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`, `ted colores`, `ted temas`, `ted 1.8.0`, `ted 1.9.0`, `ted 1.9.0 implementaciones`, `ted 1.9.0 teclado`, `ted 2.0.0 plugins`, `ted 2.0.0 npm`, `ted 2.0.0 catalogo`, `ted 2.0.0 controles`). UI changes are designed there first; read its pages with
+  `ted selector y plegado`, `ted icono app`, `ted document icon`, `ted 0.7.0`, `ted 1.0.0`, `ted 1.1.0`, `ted 1.2.0`, `ted 1.3.0`, `ted 1.4.0`, `ted 1.5.0`, `ted 1.6.0`, `ted colores`, `ted temas`, `ted 1.8.0`, `ted 1.9.0`, `ted 1.9.0 implementaciones`, `ted 1.9.0 teclado`, `ted 2.0.0 plugins`, `ted 2.0.0 npm`, `ted 2.0.0 catalogo`, `ted 2.0.0 controles`, `ted 2.1.0`). UI changes are designed there first; read its pages with
   the Artifact tool, never a local copy.
 - Soft wrap (#43): Alt+Z, the status bar toggle and the `word_wrap` setting for code. Markdown and
   plain text always wrap.
