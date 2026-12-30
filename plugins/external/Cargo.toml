@@ -2,7 +2,7 @@
 # their own versions and dependencies. `make plugins` builds their packages.
 [workspace]
 resolver = "3"
-members = ["../api", "jsp", "npm"]
+members = ["../api", "jsp", "maven", "npm"]
 
 [workspace.package]
 edition = "2024"
@@ -15,6 +15,8 @@ ted-plugin-api = { path = "../api" }
 serde = { version = "1", features = ["derive"] }
 # With the keys of an object in the order of the file, as npm needs them.
 serde_json = { version = "1", features = ["preserve_order"] }
+# The XML of a pom.xml, with the place of each element and of an error.
+roxmltree = "0.21"
 pretty_assertions = "1"
 
 [workspace.lints.clippy]

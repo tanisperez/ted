@@ -140,7 +140,8 @@ Expo/React Native conventions here.
   in #230) and npm are external. Official plugins live in `plugins/internal/` and `plugins/external/`,
   the catalog in `ted.tanis.codes/plugins`. Startup must not pay for them: only manifests are read,
   in the background. Maven is external too
-  (decided on 2026-12-30, 2.1.0, #255), a panel as IntelliJ's, only with what each `pom.xml` declares.
+  (decided on 2026-12-30, 2.1.0, #255), a panel as IntelliJ's, only with what each `pom.xml` declares:
+  `pom.rs` reads them and puts them together, `goals.rs` has the goals of the known plugins.
   No Java language server for now. `plugins/external` is a workspace of
   its own, with its lock file, and `plugins/api` (`ted-plugin-api`) is the crate the plugins are
   written with. `make plugins` builds their packages and `make plugins-check` tests them, also
@@ -208,7 +209,9 @@ ted-app ──> ted-workspace ──> telaio-text
   wasmtime stays private to the crate. No gpui. Their panels (#226) are rows the plugin describes and ted paints
   (`views/plugin_panel.rs`), from the files its permissions name. A panel with `gutter` puts play buttons
   in the editor (`views/plugin_gutter.rs`, #252), over the arrows of ted-definition's in telaio-editor. A row has an action (run, open,
-  link, copy, event) and ted does it (#243). Every message has the same answer (`client.rs`), and
+  link, copy, event) and ted does it (#243). The bar of a panel is `views/plugin_bar.rs` (#256): its
+  buttons to look again, run the selected row and close every one are ted's. With `select` a click on a
+  row that runs something only selects it. An answer to an event or a command can run a program. Every message has the same answer (`client.rs`), and
   `views/plugin_session.rs` sends them in order, one session for each plugin and folder. What a
   panel can have (#240) is painted by `views/plugin_controls.rs`, `plugin_rows.rs` and
   `plugin_drawing.rs`. The commands (#244) are entries of the keymap, as the panels, and any answer can

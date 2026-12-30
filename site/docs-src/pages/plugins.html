@@ -32,6 +32,18 @@ description: Installing plugins in ted, what each one may do, the folders you tr
 <p>With a plugin such as npm, the scripts of the project are in its panel. A click on one runs it, and its output goes to a console under the editor; another click stops it. The top edge of the console changes its height.</p>
 <p>The npm plugin also puts a play button beside each script when you open <code>package.json</code>, with the panel hidden too. It becomes a stop button while the script runs.</p>
 
+<h2 id="maven">Work with Maven</h2>
+<p>The Maven plugin has every module of the project in its panel, which <kbd>Alt</kbd> <kbd>4</kbd> shows (<kbd>Ctrl</kbd> <kbd>4</kbd> on macOS). Each module has its lifecycle, and the plugins and the dependencies that its <code>pom.xml</code> declares.</p>
+<ul>
+    <li><strong>Run a phase or a goal.</strong> A click only selects the row. A double click, <kbd>Enter</kbd> or a play button run it. Rest the pointer on the row to see the whole command.</li>
+    <li><strong>One module.</strong> It runs from the main folder of the project, and Maven builds first the modules it needs.</li>
+    <li><strong>The buttons over the tree</strong> read the files again, run the selected row, run a goal you write, skip the tests, work offline and close every row. The tests are skipped in <code>package</code>, <code>verify</code>, <code>install</code> and <code>deploy</code>.</li>
+    <li><strong>Profiles.</strong> The ones you check go with everything you run.</li>
+    <li><strong>Dependencies.</strong> A click goes to its line in <code>pom.xml</code>.</li>
+    <li><strong>Errors.</strong> A click on one in the console opens the file at its line.</li>
+</ul>
+<p>It uses the <code>mvnw</code> of the project if there is one, and the Maven of your computer if not. The goals show for the best known plugins; for any other, write the goal.</p>
+
 <h2 id="trust">Folders you trust</h2>
 <p>The scripts of a project can do anything on your computer, whoever runs them. So the first time a plugin is about to run a program in a folder, ted asks whether you trust that folder. It asks once for each one, and trusting a folder says nothing about the ones inside it.</p>
 

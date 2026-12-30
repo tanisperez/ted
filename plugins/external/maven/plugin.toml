@@ -1,0 +1,22 @@
+id = "maven"
+name = "Maven"
+version = "1.0.0"
+api = 1
+ted = "2.1"
+description = "The modules of a Maven project, with their lifecycle, plugins and dependencies."
+author = "The ted project"
+homepage = "https://ted.tanis.codes/plugins/maven"
+
+[permissions]
+run = ["mvn"]
+run_in_folder = ["mvnw"]
+read = ["pom.xml"]
+
+[[panels]]
+id = "projects"
+title = "Maven"
+icon = "maven"
+keys = { default = "Alt+4", mac = "Ctrl+4" }
+
+[translations.es]
+"The modules of a Maven project, with their lifecycle, plugins and dependencies." = "Los módulos de un proyecto de Maven, con su ciclo de vida, sus plugins y sus dependencias."

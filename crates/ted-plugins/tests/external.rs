@@ -114,6 +114,60 @@ fn npm() {
 
 #[test]
 #[ignore = "needs make plugins"]
+fn maven() {
+    let root = tempfile::tempdir().unwrap();
+    let host = Host::new(root.path());
+    let panel = panels(&host, &install("maven", root.path(), &host)).remove(0);
+    let shown = ["projects".to_string()];
+    let pom = |name: &str, more: &str| {
+        format!("<project><artifactId>{name}</artifactId>{more}</project>")
+    };
+    let message = Message::Folder {
+        folder: Folder {
+            name: "shop".into(),
+            language: "en".into(),
+            programs: Vec::new(),
+            folder_programs: vec![("mvnw".into(), String::new())],
+            files: vec![
+                (
+                    "pom.xml".into(),
+                    pom("shop", "<modules><module>web</module></modules>"),
+                ),
+                ("web/pom.xml".into(), pom("web", "")),
+            ],
+        }
+        .into(),
+        data: Default::default(),
+        refresh: true,
+    };
+    let answer = panel.plugin.tell(&message, &shown, None).unwrap();
+    let content = &answer.panels["projects"];
+    assert!(content.select && !content.bar.is_empty());
+    let run = |args: &[&str]| Run {
+        program: "mvnw".into(),
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+        dir: String::new(),
+    };
+    let runs = |wanted: &Run| {
+        (content.rows.iter()).any(
+            |row| matches!(row, Row::Item(item) if item.action == Some(Action::Run(wanted.clone()))),
+        )
+    };
+    assert!(runs(&run(&["test"])));
+    assert!(runs(&run(&["test", "-pl", "web", "-am"])));
+
+    let event = Message::Event {
+        panel: "projects".into(),
+        id: "run".into(),
+        value: String::new(),
+        values: [("goal".to_string(), "clean install".to_string())].into(),
+    };
+    let answer = panel.plugin.tell(&event, &shown, None).unwrap();
+    assert_eq!(answer.run, Some(run(&["clean", "install"])));
+}
+
+#[test]
+#[ignore = "needs make plugins"]
 fn jsp() {
     let root = tempfile::tempdir().unwrap();
     let host = Host::new(root.path());

@@ -1,0 +1,6 @@
+# What the catalog says of the plugin, besides its plugin.toml.
+about = "Run the lifecycle and the plugins of every module from a panel, with the wrapper of the project or your own Maven. Pick profiles, skip the tests, work offline, and go from a dependency to its line in pom.xml or from an error to the code."
+keywords = "java maven mvnw pom lifecycle modules run build test console"
+
+[notes]
+"1.0.0" = "First version."
