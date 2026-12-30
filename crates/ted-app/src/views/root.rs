@@ -1022,7 +1022,7 @@ impl AppView {
                     this.definitions
                         .update(cx, |definitions, cx| definitions.edited(editor, cx));
                 }
-                EditorEvent::GutterIcon { id, position } => {
+                EditorEvent::GutterIcon { id, position, .. } => {
                     this.definitions.update(cx, |definitions, cx| {
                         definitions.on_gutter_arrow(editor, *id, *position, window, cx)
                     })
