@@ -1,0 +1,16 @@
+{
+  "id": "maven",
+  "about": "Run the lifecycle and the plugins of every module from a panel, with the wrapper of the project or your own Maven. Pick profiles, skip the tests, work offline, and go from a dependency to its line in pom.xml or from an error to the code.",
+  "keywords": "java maven mvnw pom lifecycle modules run build test console",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-31",
+      "notes": "First version.",
+      "url": "https://github.com/tanisperez/ted/releases/download/plugin-maven-1.0.0/maven-1.0.0.tedplugin",
+      "sha256": "bb4fe3178afde6d59285e83f25a41c7efdd7fd0ae5b2811c0eadfd9e44750b2e",
+      "size": 119288,
+      "manifest": "id = \"maven\"\nname = \"Maven\"\nversion = \"1.0.0\"\napi = 1\nted = \"2.1\"\ndescription = \"The modules of a Maven project, with their lifecycle, plugins and dependencies.\"\nauthor = \"The ted project\"\nhomepage = \"https://ted.tanis.codes/plugins/maven\"\n\n[permissions]\nrun = [\"mvn\"]\nrun_in_folder = [\"mvnw\"]\nread = [\"pom.xml\"]\n\n[[panels]]\nid = \"projects\"\ntitle = \"Maven\"\nicon = \"maven\"\nkeys = { default = \"Alt+4\", mac = \"Ctrl+4\" }\n\n[translations.es]\n\"The modules of a Maven project, with their lifecycle, plugins and dependencies.\" = \"Los módulos de un proyecto de Maven, con su ciclo de vida, sus plugins y sus dependencias.\"\n"
+    }
+  ]
+}
