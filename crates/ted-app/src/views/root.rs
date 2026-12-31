@@ -234,8 +234,9 @@ pub struct AppView {
     pub(crate) find_files_open: bool,
     /// A match to select in a file once it has loaded (Find in files).
     pub(crate) pending_reveal: Option<(PathBuf, std::ops::Range<usize>)>,
-    /// A line to put the cursor on in a file once it has loaded (F4 in the diff tab).
-    pub(crate) pending_line: Option<(PathBuf, usize)>,
+    /// A line and a column to put the cursor on in a file once it has loaded (F4 in the diff tab,
+    /// the links of the console).
+    pub(crate) pending_place: Option<(PathBuf, (usize, usize))>,
     /// The bounds of the active tab in the last frame, where `Shift+F10` opens its menu.
     pub(crate) tab_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     /// Files or folders dragged from outside over the window: how many files, and whether a
@@ -404,7 +405,7 @@ impl AppView {
             find_files: None,
             find_files_open: false,
             pending_reveal: None,
-            pending_line: None,
+            pending_place: None,
             tab_bounds: Rc::default(),
             keyboard_menu: None,
             external_drag: None,

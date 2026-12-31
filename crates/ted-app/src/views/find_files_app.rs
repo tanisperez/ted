@@ -179,12 +179,12 @@ impl AppView {
             select_range(editor, offset, window, cx);
         }
         if self
-            .pending_line
+            .pending_place
             .as_ref()
             .is_some_and(|(pending, _)| pending == path)
-            && let Some((_, line)) = self.pending_line.take()
+            && let Some((_, place)) = self.pending_place.take()
         {
-            cursor_to_line(editor, line, window, cx);
+            cursor_to(editor, place, window, cx);
         }
     }
 
@@ -362,20 +362,18 @@ struct ReplaceJob {
     files: Vec<(PathBuf, Vec<usize>)>,
 }
 
-/// Selects `offset` in `editor`, scrolled into view, and gives it the focus.
-/// Puts the cursor at the start of `line` (0 based), centered once the editor has its layout,
-/// and focuses the editor (F4 in the diff tab).
-pub(crate) fn cursor_to_line(
+/// Puts the cursor on a line and a column (from 0, the column in characters), centered once the
+/// editor has its layout, and focuses the editor (F4 in the diff tab, the links of the console).
+/// Past the end of the text or of the line, it stays at the end.
+pub(crate) fn cursor_to(
     editor: &Entity<telaio_editor::views::editor::EditorView>,
-    line: usize,
+    (line, column): (usize, usize),
     window: &mut Window,
     cx: &mut App,
 ) {
     editor.update(cx, |editor, cx| {
-        let line = line.min(editor.state.buffer.line_count().saturating_sub(1));
-        editor
-            .state
-            .set_cursor(telaio_text::Position::new(line, 0), false);
+        let position = crate::state::place::place_in(&editor.state.buffer, line, column);
+        editor.state.set_cursor(position, false);
         editor.state.center_cursor();
         cx.notify();
     });
@@ -383,6 +381,7 @@ pub(crate) fn cursor_to_line(
     focus.focus(window, cx);
 }
 
+/// Selects `offset` in `editor`, scrolled into view, and gives it the focus.
 fn select_range(
     editor: &Entity<telaio_editor::views::editor::EditorView>,
     offset: Range<usize>,

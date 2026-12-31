@@ -217,10 +217,10 @@ impl PluginPanelView {
                 if path.is_dir() {
                     return;
                 }
-                let line = line.map(|line| line.saturating_sub(1));
+                let place = line.map(|line| (line.saturating_sub(1), 0));
                 let _ = self
                     .app
-                    .update(cx, |app, cx| app.open_at_line(path, line, window, cx));
+                    .update(cx, |app, cx| app.open_at(path, place, window, cx));
             }
             Action::Link { url } => cx.open_url(&url),
             Action::Copy { text } => cx.write_to_clipboard(ClipboardItem::new_string(text)),

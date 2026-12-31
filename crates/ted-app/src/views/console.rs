@@ -40,6 +40,8 @@ pub(crate) enum ConsoleEvent {
         candidates: Vec<PathBuf>,
         /// From 0.
         line: usize,
+        /// In characters, from 0.
+        column: usize,
     },
     /// The button to run it again.
     Repeat(TaskKey),
@@ -273,7 +275,7 @@ impl ConsoleView {
     fn follow(&mut self, target: Target, cx: &mut Context<Self>) {
         match target {
             Target::Url(url) => cx.open_url(&url),
-            Target::File { path, line, .. } => {
+            Target::File { path, line, column } => {
                 let tasks = self.tasks.read(cx);
                 let Some(entry) = tasks.shown() else { return };
                 let dir = entry.key.run.dir_in(&entry.root);
@@ -281,6 +283,7 @@ impl ConsoleView {
                 cx.emit(ConsoleEvent::Open {
                     candidates,
                     line: line - 1,
+                    column: column.map_or(0, |column| column.saturating_sub(1)),
                 });
             }
         }
@@ -504,8 +507,12 @@ impl AppView {
     ) {
         match event {
             ConsoleEvent::Repeat(key) => self.run_task(key.clone(), window, cx),
-            ConsoleEvent::Open { candidates, line } => {
-                let (candidates, line) = (candidates.clone(), *line);
+            ConsoleEvent::Open {
+                candidates,
+                line,
+                column,
+            } => {
+                let (candidates, place) = (candidates.clone(), (*line, *column));
                 cx.spawn_in(window, async move |this, cx| {
                     let name = candidates.first().map(|path| name_of(path));
                     let found = cx
@@ -514,7 +521,7 @@ impl AppView {
                         })
                         .await;
                     let _ = this.update_in(cx, |view, window, cx| match found {
-                        Some(path) => view.open_at_line(plain(&path), Some(line), window, cx),
+                        Some(path) => view.open_at(plain(&path), Some(place), window, cx),
                         None => {
                             let text = t!("tasks.no_file", name = name.unwrap_or_default());
                             window.push_notification(Notification::warning(text.into_owned()), cx);

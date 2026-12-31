@@ -169,14 +169,15 @@ impl AppView {
         let Some(Target::Folder(root)) = &self.target else {
             return;
         };
-        self.open_at_line(root.join(path), line, window, cx);
+        self.open_at(root.join(path), line.map(|line| (line, 0)), window, cx);
     }
 
-    /// Opens the file `path`, or its tab, with the cursor on `line`, from 0.
-    pub(crate) fn open_at_line(
+    /// Opens the file `path`, or its tab, with the cursor on a line and a column, both from 0 and
+    /// the column in characters.
+    pub(crate) fn open_at(
         &mut self,
         path: std::path::PathBuf,
-        line: Option<usize>,
+        place: Option<(usize, usize)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -187,13 +188,13 @@ impl AppView {
             let document = self.documents.items().get(index)?;
             document.editor().cloned().map(|editor| (index, editor))
         });
-        match (loaded, line) {
-            (Some((index, editor)), Some(line)) => {
+        match (loaded, place) {
+            (Some((index, editor)), Some(place)) => {
                 self.activate_document(index, window, cx);
-                super::super::find_files_app::cursor_to_line(&editor, line, window, cx);
+                super::super::find_files_app::cursor_to(&editor, place, window, cx);
             }
-            (_, line) => {
-                self.pending_line = line.map(|line| (path.clone(), line));
+            (_, place) => {
+                self.pending_place = place.map(|place| (path.clone(), place));
                 self.open_path(&path, window, cx);
             }
         }
