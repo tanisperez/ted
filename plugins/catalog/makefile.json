@@ -1,0 +1,16 @@
+{
+  "id": "makefile",
+  "about": "A play button beside each target of a Makefile, and a panel with the targets of every Makefile of the folder. The output goes to a console under the editor, and a click on a path opens the file at its line.",
+  "keywords": "make gnumakefile targets goals rules run build console",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-31",
+      "notes": "First version.",
+      "url": "https://github.com/tanisperez/ted/releases/download/plugin-makefile-1.0.0/makefile-1.0.0.tedplugin",
+      "sha256": "b682717b3098d3739ef8dd0adf2a36f33711f23081b6ee002fc8b862371a9a66",
+      "size": 79502,
+      "manifest": "id = \"makefile\"\nname = \"Makefile\"\nversion = \"1.0.0\"\napi = 1\nted = \"2.1\"\ndescription = \"Run the targets of every Makefile, from its lines or from a panel.\"\nauthor = \"The ted project\"\nhomepage = \"https://ted.tanis.codes/plugins/makefile\"\n\n[permissions]\nrun = [\"make\"]\nread = [\"Makefile\", \"makefile\", \"GNUmakefile\"]\n\n[[panels]]\nid = \"targets\"\ntitle = \"Make\"\nicon = \"cog\"\nkeys = { default = \"Alt+5\", mac = \"Ctrl+5\" }\ngutter = true\n\n[translations.es]\n\"Run the targets of every Makefile, from its lines or from a panel.\" = \"Ejecuta los objetivos de cada Makefile, desde sus líneas o desde un panel.\"\n"
+    }
+  ]
+}
