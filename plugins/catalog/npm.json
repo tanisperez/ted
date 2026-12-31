@@ -4,6 +4,15 @@
   "keywords": "node javascript typescript scripts run console",
   "versions": [
     {
+      "version": "1.1.0",
+      "date": "2026-12-31",
+      "notes": "A play button beside each script in package.json.",
+      "url": "https://github.com/tanisperez/ted/releases/download/plugin-npm-1.1.0/npm-1.1.0.tedplugin",
+      "sha256": "475514d0d6dd068a4383a69b0c481b2a5c6d7908faa379378b64156b6214d0ad",
+      "size": 77740,
+      "manifest": "id = \"npm\"\nname = \"npm\"\nversion = \"1.1.0\"\napi = 1\nted = \"2.1\"\ndescription = \"The scripts of every package.json, in a panel.\"\nauthor = \"The ted project\"\nhomepage = \"https://ted.tanis.codes/plugins/npm\"\n\n[permissions]\nrun = [\"npm\"]\nread = [\"package.json\"]\n\n[[panels]]\nid = \"scripts\"\ntitle = \"npm\"\nicon = \"package\"\nkeys = { default = \"Alt+3\", mac = \"Ctrl+3\" }\ngutter = true\n\n[translations.es]\n\"The scripts of every package.json, in a panel.\" = \"Los scripts de cada package.json, en un panel.\"\n"
+    },
+    {
       "version": "1.0.0",
       "date": "2026-12-30",
       "notes": "First version.",
