@@ -76,6 +76,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "makefile"
+version = "1.0.0"
+dependencies = [
+ "pretty_assertions",
+ "ted-plugin-api",
+]
+
+[[package]]
 name = "maven"
 version = "1.0.0"
 dependencies = [

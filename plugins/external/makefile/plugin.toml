@@ -1,0 +1,22 @@
+id = "makefile"
+name = "Makefile"
+version = "1.0.0"
+api = 1
+ted = "2.1"
+description = "Run the targets of every Makefile, from its lines or from a panel."
+author = "The ted project"
+homepage = "https://ted.tanis.codes/plugins/makefile"
+
+[permissions]
+run = ["make"]
+read = ["Makefile", "makefile", "GNUmakefile"]
+
+[[panels]]
+id = "targets"
+title = "Make"
+icon = "cog"
+keys = { default = "Alt+5", mac = "Ctrl+5" }
+gutter = true
+
+[translations.es]
+"Run the targets of every Makefile, from its lines or from a panel." = "Ejecuta los objetivos de cada Makefile, desde sus líneas o desde un panel."

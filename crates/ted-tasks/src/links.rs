@@ -133,9 +133,12 @@ fn number(text: &str) -> Option<usize> {
 }
 
 /// Whether `path` ends in a name with an extension, which starts with a letter: not `12` nor
-/// `127.0.0.1`.
+/// `127.0.0.1`. Or in a Makefile, which make names in its errors (`[Makefile:12: test] Error 1`).
 fn is_file(path: &str) -> bool {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    if matches!(name, "Makefile" | "makefile" | "GNUmakefile") {
+        return true;
+    }
     name.rsplit_once('.').is_some_and(|(_, extension)| {
         extension.starts_with(|c: char| c.is_ascii_alphabetic())
             && extension.chars().all(char::is_alphanumeric)
@@ -181,6 +184,19 @@ mod tests {
             found(r"C:\p\a.js:9:1"),
             [(r"C:\p\a.js:9:1", file(r"C:\p\a.js", 9, 1))]
         );
+    }
+
+    #[test]
+    fn makefiles() {
+        assert_eq!(
+            found("make: *** [Makefile:12: test] Error 1"),
+            [("Makefile:12", file("Makefile", 12, None))]
+        );
+        assert_eq!(
+            found("lib/makefile:3: *** missing separator.  Stop."),
+            [("lib/makefile:3", file("lib/makefile", 3, None))]
+        );
+        assert_eq!(found("test:12: Makefile: 3"), []);
     }
 
     #[test]

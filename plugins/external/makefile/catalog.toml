@@ -1,0 +1,6 @@
+# What the catalog says of the plugin, besides its plugin.toml.
+about = "A play button beside each target of a Makefile, and a panel with the targets of every Makefile of the folder. The output goes to a console under the editor, and a click on a path opens the file at its line."
+keywords = "make gnumakefile targets goals rules run build console"
+
+[notes]
+"1.0.0" = "First version."

@@ -76,6 +76,9 @@ impl NamedFiles {
                     true => name.clone(),
                     false => format!("{dir}/{name}"),
                 };
+                if self.has_alike(name) && !is_named(&self.root.join(dir), name) {
+                    continue;
+                }
                 let Some(text) = read(&self.root.join(&path)) else {
                     continue;
                 };
@@ -89,6 +92,17 @@ impl NamedFiles {
         }
         files
     }
+
+    /// Whether another name only differs in its case, as `Makefile` and `makefile`.
+    fn has_alike(&self, name: &str) -> bool {
+        (self.names.iter()).any(|other| other != name && other.eq_ignore_ascii_case(name))
+    }
+}
+
+/// Whether `dir` has a file with that very name. Windows and macOS open `Makefile` as `makefile`
+/// too, and the same file would come twice.
+fn is_named(dir: &Path, name: &str) -> bool {
+    fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|entry| entry.file_name() == name))
 }
 
 fn read(path: &Path) -> Option<String> {
@@ -139,6 +153,16 @@ mod tests {
         assert_eq!(files.read().len(), 1);
         fs::write(root.join("a/b/package.json"), "again").unwrap();
         assert_eq!(files.read()[1].1, "again");
+    }
+
+    #[test]
+    fn names_that_differ_in_their_case() {
+        let tmp = tempfile::tempdir().unwrap();
+        let names = ["Makefile".into(), "makefile".into()];
+        fs::write(tmp.path().join("makefile"), "a:").unwrap();
+        let files = NamedFiles::find(tmp.path(), &[], &names);
+        // Once, and with its own name, also where the case does not count.
+        assert_eq!(files.read(), [("makefile".to_string(), "a:".to_string())]);
     }
 
     #[test]

@@ -35,8 +35,8 @@ Another language than Rust works too, with a module as the one of [Module](#modu
 The official plugins live in `plugins/external`, a Cargo workspace apart from ted's, with their own
 versions. `plugins/api` is `ted-plugin-api`, the Rust crate they are written with: a plugin
 implements its `Plugin` trait, and the crate reads the messages and writes the answers described
-below. `npm` is an example of a panel, `maven` of one with a bar, checks and a tree, and `jsp` of a
-language.
+below. `npm` and `makefile` are examples of a panel with buttons in the gutter, `maven` of one with a
+bar, checks and a tree, and `jsp` of a language.
 
 `make plugins` leaves each package in `plugins/external/target/packages`, and `make plugins-check`
 also tests them, on their own and loaded by ted. They need Rust's `wasm32-unknown-unknown` target:

@@ -114,6 +114,53 @@ fn npm() {
 
 #[test]
 #[ignore = "needs make plugins"]
+fn makefile() {
+    let root = tempfile::tempdir().unwrap();
+    let host = Host::new(root.path());
+    let panel = panels(&host, &install("makefile", root.path(), &host)).remove(0);
+    assert!(panel.manifest.gutter);
+    let message = Message::Folder {
+        folder: Folder {
+            name: "shop".into(),
+            language: "en".into(),
+            programs: vec!["make".into()],
+            folder_programs: Vec::new(),
+            files: vec![("docs/Makefile".into(), "A = 1\nhtml: a.md\n".into())],
+        }
+        .into(),
+        data: Default::default(),
+        refresh: true,
+    };
+    let answer = (panel.plugin.tell(&message, &["targets".into()], None)).unwrap();
+    assert_eq!(
+        answer.panels["targets"].rows,
+        [
+            Row::Heading {
+                icon: Some(Icon::Cog),
+                text: "docs".into(),
+                detail: "docs".into(),
+            },
+            Row::Item(Item {
+                key: "html".into(),
+                text: "html".into(),
+                detail: "a.md".into(),
+                action: Some(Action::Run(Run {
+                    program: "make".into(),
+                    args: vec!["html".into()],
+                    dir: "docs".into(),
+                })),
+                place: Some(Place {
+                    path: "docs/Makefile".into(),
+                    line: 2,
+                }),
+                ..Item::default()
+            }),
+        ]
+    );
+}
+
+#[test]
+#[ignore = "needs make plugins"]
 fn maven() {
     let root = tempfile::tempdir().unwrap();
     let host = Host::new(root.path());

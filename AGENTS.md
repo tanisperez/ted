@@ -142,6 +142,8 @@ Expo/React Native conventions here.
   in the background. Maven is external too
   (decided on 2026-12-30, 2.1.0, #255), a panel as IntelliJ's, only with what each `pom.xml` declares:
   `pom.rs` reads them and puts them together, `goals.rs` has the goals of the known plugins.
+  Makefile is external too (decided on 2026-12-31, 2.1.0, #257): play buttons in the gutter and a
+  panel as npm's. `parse.rs` reads the targets from the text and expands no variable.
   No Java language server for now. `plugins/external` is a workspace of
   its own, with its lock file, and `plugins/api` (`ted-plugin-api`) is the crate the plugins are
   written with. `make plugins` builds their packages and `make plugins-check` tests them, also
