@@ -13,14 +13,13 @@ mod views;
 
 rust_i18n::i18n!("locales", fallback = "en");
 
-use std::cell::Cell;
 use std::path::Path;
 use std::process::ExitCode;
-use std::rc::Rc;
 
 use gpui_kit::component::Root;
 use gpui_kit::*;
 use ted_cli::IDENTITY;
+use telaio_app::window::SizeTracker;
 use telaio_app::{logging, window};
 use telaio_ui::Translucency;
 
@@ -137,7 +136,7 @@ fn main() -> ExitCode {
         window_options.window_background = Translucency::window_background(settings.translucency());
         let saved_window = state::window::load();
         if let Some(saved) = saved_window {
-            window_options.window_bounds = Some(saved_window_bounds(&saved, sizes, cx));
+            window_options.window_bounds = Some(saved.size().bounds(sizes, cx));
         }
 
         cx.spawn(async move |cx| {
@@ -199,25 +198,6 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Where a window with a saved size opens: centered, as the first time.
-fn saved_window_bounds(saved: &WindowState, sizes: window::WindowSizes, cx: &App) -> WindowBounds {
-    let visible = cx.primary_display().map(|display| display.visible_bounds());
-    let (width, height) = saved.fitted(
-        visible.map(|area| (f32::from(area.size.width), f32::from(area.size.height))),
-        sizes.min,
-    );
-    let size = size(px(width), px(height));
-    let bounds = match visible {
-        Some(area) => Bounds::centered_at(area.center(), size),
-        None => Bounds::new(point(px(0.0), px(0.0)), size),
-    };
-    if saved.maximized {
-        WindowBounds::Maximized(bounds)
-    } else {
-        WindowBounds::Windowed(bounds)
-    }
-}
-
 /// Keeps the window's last size in memory while it changes and saves it when the window closes,
 /// however it closes. Nothing runs while the window is not being resized.
 fn remember_window_size(
@@ -226,26 +206,7 @@ fn remember_window_size(
     window: &mut Window,
     cx: &mut App,
 ) {
-    // On X11 gpui asks to maximize before the window is mapped, and the request is lost.
-    if saved.is_some_and(|saved| saved.maximized) && cx.compositor_name() == "X11" {
-        window.on_next_frame(|window, _| {
-            if !window.is_maximized() {
-                window.zoom_window();
-            }
-        });
-    }
-
-    let wayland = cx.compositor_name() == "Wayland";
-    let opened = reopening_size(wayland, window);
-    let last = Rc::new(Cell::new(saved.unwrap_or(WindowState {
-        width: opened.width.into(),
-        height: opened.height.into(),
-        maximized: false,
-        explorer_width: None,
-        console_height: None,
-        find_files: None,
-        history: None,
-    })));
+    let size = SizeTracker::follow(saved.map(|saved| saved.size()), window, cx);
     if let Some(width) = saved.and_then(|saved| saved.explorer_width) {
         view.update(cx, |view, cx| view.set_explorer_width(width, cx));
     }
@@ -258,29 +219,9 @@ fn remember_window_size(
     if let Some(layout) = saved.and_then(|saved| saved.history) {
         view.update(cx, |view, _| view.history_layout = layout);
     }
-
-    let resized = last.clone();
-    view.update(cx, |_, cx| {
-        cx.observe_window_bounds(window, move |_, window, _| {
-            // A minimized window has no usable size: keep the state it had before (Postino #290).
-            let size = reopening_size(wayland, window);
-            if !state::window::usable_size(size.width.into(), size.height.into()) {
-                return;
-            }
-            let mut state = resized.get();
-            state.maximized = window.is_maximized();
-            // A maximized or fullscreen window keeps the size it goes back to.
-            if !state.maximized && !window.is_fullscreen() {
-                state.width = size.width.into();
-                state.height = size.height.into();
-            }
-            resized.set(state);
-        })
-        .detach();
-    });
     let closing = view.downgrade();
     cx.on_window_closed(move |cx, _| {
-        let mut state = last.get();
+        let mut state = saved.unwrap_or_default().with_size(size.now());
         if let Some(view) = closing.upgrade() {
             view.update(cx, |view, _| view.save_on_exit());
             state.explorer_width = Some(view.read(cx).explorer_width().round());
@@ -289,17 +230,6 @@ fn remember_window_size(
         state::window::save(&state)
     })
     .detach();
-}
-
-/// The size that opens the window as it is now, so it neither grows nor shrinks on every run. The
-/// shadow of the client side decorations counts differently: gpui adds it around the size a window
-/// opens with on X11, and takes it out of that size on Wayland. Elsewhere there is no shadow.
-fn reopening_size(wayland: bool, window: &Window) -> Size<Pixels> {
-    if wayland {
-        window.bounds().size
-    } else {
-        window.inner_window_bounds().get_bounds().size
-    }
 }
 
 /// Logs where and how ted runs: the first lines of every session, and the ones a bug report

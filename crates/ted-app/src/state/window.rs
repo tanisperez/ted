@@ -8,6 +8,7 @@ use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use telaio_app::window::SavedSize;
 
 use super::config::config_dir;
 
@@ -15,7 +16,7 @@ use super::config::config_dir;
 const WINDOW_FILE: &str = "window.toml";
 
 /// The window as it was left, in logical pixels. A maximized window keeps the size it goes back to.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct WindowState {
     pub width: f32,
     pub height: f32,
@@ -53,23 +54,22 @@ pub struct FindFilesGeometry {
     pub preview_height: Option<f32>,
 }
 
-/// Whether `width` x `height` is a size a window can have. A minimized window on Windows reports
-/// a negative one (its empty client area minus the frame), which reopened as the minimum
-/// (Postino #290).
-pub fn usable_size(width: f32, height: f32) -> bool {
-    width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0
-}
-
 impl WindowState {
-    /// The size to open with: as saved, but inside the visible area of the display (the display
-    /// may be another one now, `None` when the OS does not report it yet) and never under the
-    /// window's minimum size.
-    pub fn fitted(&self, visible: Option<(f32, f32)>, min: (f32, f32)) -> (f32, f32) {
-        let (max_width, max_height) = visible.unwrap_or((f32::MAX, f32::MAX));
-        (
-            self.width.min(max_width).max(min.0),
-            self.height.min(max_height).max(min.1),
-        )
+    pub fn size(&self) -> SavedSize {
+        SavedSize {
+            width: self.width,
+            height: self.height,
+            maximized: self.maximized,
+        }
+    }
+
+    pub fn with_size(self, size: SavedSize) -> Self {
+        WindowState {
+            width: size.width,
+            height: size.height,
+            maximized: size.maximized,
+            ..self
+        }
     }
 }
 
@@ -171,7 +171,7 @@ fn closing(base: &Path, state: &WindowState) -> WindowState {
 fn read(base: &Path) -> Option<WindowState> {
     let content = fs::read_to_string(base.join(WINDOW_FILE)).ok()?;
     match toml::from_str::<WindowState>(&content) {
-        Ok(state) if usable_size(state.width, state.height) => Some(state),
+        Ok(state) if state.size().is_usable() => Some(state),
         Ok(_) => {
             log::warn!("ignoring {WINDOW_FILE}: the size is not a positive number");
             None
@@ -200,8 +200,6 @@ fn write(base: &Path, state: &WindowState) {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
-
-    const MIN: (f32, f32) = (760.0, 480.0);
 
     fn state(width: f32, height: f32) -> WindowState {
         WindowState {
@@ -325,28 +323,8 @@ mod tests {
     #[test]
     fn a_minimized_size_is_not_usable_and_not_loaded() {
         // What a window minimized on Windows saved (Postino #290).
-        assert!(!usable_size(-16.0, -8.0));
-        assert!(!usable_size(0.0, 700.0));
-        assert!(!usable_size(f32::INFINITY, 700.0));
-        assert!(usable_size(1100.0, 700.0));
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(WINDOW_FILE), "width = -16.0\nheight = -8.0").unwrap();
         assert_eq!(read(dir.path()), None);
-    }
-
-    #[test]
-    fn the_size_is_kept_when_it_fits() {
-        let fitted = state(1100.0, 700.0).fitted(Some((1920.0, 1080.0)), MIN);
-        assert_eq!(fitted, (1100.0, 700.0));
-        assert_eq!(state(1100.0, 700.0).fitted(None, MIN), (1100.0, 700.0));
-    }
-
-    #[test]
-    fn the_size_fits_a_smaller_display_and_respects_the_minimum() {
-        let fitted = state(2500.0, 1400.0).fitted(Some((1920.0, 1080.0)), MIN);
-        assert_eq!(fitted, (1920.0, 1080.0));
-        assert_eq!(state(100.0, 100.0).fitted(None, MIN), MIN);
-        // A display under the minimum: the minimum wins, as the window could not be smaller.
-        assert_eq!(state(1000.0, 800.0).fitted(Some((640.0, 400.0)), MIN), MIN);
     }
 }
